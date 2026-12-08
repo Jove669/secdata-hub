@@ -37,3 +37,6 @@ tmp/
 *.swp
 .DS_Store
 Thumbs.db
+
+# ---- 智能体本地记忆（保留在磁盘，不纳入版本库）----
+.workbuddy/
