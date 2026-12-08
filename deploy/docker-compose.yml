@@ -1,0 +1,88 @@
+# SecData Hub 本地开发栈（P0）
+#
+# 用法（在仓库根目录）：
+#   docker compose -f deploy/docker-compose.yml up -d
+#   docker compose -f deploy/docker-compose.yml ps
+#   docker compose -f deploy/docker-compose.yml down          # 保留数据卷
+#   docker compose -f deploy/docker-compose.yml down -v       # 连数据一起删（慎用）
+#
+# 端口暴露原则（ARCHITECTURE §10）：PG / Redis 只绑 127.0.0.1，不对外网开放。
+# 前端与 collector 的接入端口在后续阶段加入；P0 只有 postgres / redis / backend。
+
+name: secdata-hub
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: secdata-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-secdata}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secdata}
+      POSTGRES_DB: ${POSTGRES_DB:-secdata}
+      # 统一 UTC，避免容器时区导致时间字段漂移
+      TZ: UTC
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-secdata} -d ${POSTGRES_DB:-secdata}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: secdata-redis
+    restart: unless-stopped
+    # AOF 必须开启：重启后 Pending 与消息才有恢复的可能（DR-10 需实测）
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    container_name: secdata-backend
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      # 覆盖 .env 中指向 localhost 的地址：容器内必须走服务名
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-secdata}:${POSTGRES_PASSWORD:-secdata}@postgres:5432/${POSTGRES_DB:-secdata}
+      REDIS_URL: redis://redis:6379/0
+      APP_ENV: ${APP_ENV:-dev}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      # 用 python 而非 curl：镜像里没有 curl
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).status == 200 else 1)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  postgres-data:
+  redis-data:

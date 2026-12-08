@@ -1,0 +1,28 @@
+# SecData Hub 后端镜像（P0）
+# 单镜像多进程：backend / collector / processor / dispatcher 共用同一依赖，
+# 通过不同启动命令运行（见 docs/ARCHITECTURE.md §2、DEC-012）。
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /app
+
+# 依赖层单独缓存：先拷依赖声明，再拷源码
+COPY pyproject.toml ./
+COPY backend ./backend
+COPY collector ./collector
+COPY processor ./processor
+COPY dispatcher ./dispatcher
+
+RUN pip install --upgrade pip && pip install "."
+
+# 非 root 运行
+RUN useradd --create-home --uid 10001 appuser && chown -R appuser:appuser /app
+USER appuser
+
+EXPOSE 8000
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

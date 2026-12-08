@@ -1,0 +1,75 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "secdata-hub"
+version = "0.1.0"
+description = "SecData Hub - 面向 MSSP 的多租户安全数据接入与标准化平台（P0 工程骨架）"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "pydantic>=2.9",
+  "pydantic-settings>=2.6",
+  "sqlalchemy[asyncio]>=2.0.36",
+  "asyncpg>=0.30",
+  "alembic>=1.14",
+  "redis>=5.2",
+  "structlog>=24.4",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.3",
+  "pytest-asyncio>=0.24",
+  "pytest-cov>=6.0",
+  "httpx>=0.28",
+  "ruff>=0.8",
+]
+
+# 单仓多包：一次安装后 `app`（管理 API）、`collector`、`processor`、`dispatcher`
+# 四个进程共用一个 Python 分发包，分别用不同的启动命令运行。
+# 见 docs/ARCHITECTURE.md §2（进程拓扑）与 DEC-012。
+[tool.setuptools]
+package-dir = { app = "backend/app", collector = "collector", processor = "processor", dispatcher = "dispatcher" }
+packages = [
+  "app",
+  "app.api",
+  "app.api.v1",
+  "app.core",
+  "app.models",
+  "collector",
+  "collector.common",
+  "processor",
+  "processor.common",
+  "dispatcher",
+  "dispatcher.common",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra"
+markers = [
+  "unit: 无外部依赖的单元测试（默认执行）",
+  "integration: 需要真实 PostgreSQL/Redis",
+  "e2e: 需要完整栈（compose 全起）",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["backend/migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC"]
+ignore = ["B008"]  # FastAPI 惯用 `x: T = Depends(...)` 作为默认值，不视为错误
+
+[tool.ruff.lint.isort]
+# 四个包通过 pyproject 的 package-dir 映射安装，ruff 推断不到，需显式声明为第一方
+known-first-party = ["app", "collector", "processor", "dispatcher"]
+
+[tool.ruff.format]
+quote-style = "double"

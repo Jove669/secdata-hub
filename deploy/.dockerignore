@@ -1,0 +1,17 @@
+# 构建上下文 = 仓库根目录（见 docker-compose.yml 的 build.context: ..）
+.git/
+.gitignore
+.workbuddy/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+frontend/node_modules/
+frontend/dist/
+docs/
+sample-data/
+logs/
+.env
+.env.*
+!.env.example
