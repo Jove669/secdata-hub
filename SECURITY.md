@@ -18,8 +18,11 @@ SecData Hub 是安全数据接入平台，安全问题是这个项目最不该�
 ## 怎么报告
 
 - **不要**开公开 issue、不要发 PR 直接修。
-- 通过邮件私下报告：`144923965+Jove669@users.noreply.github.com`（邮件标题带上 `[SECURITY]`）。
-- 仓库公开后，优先使用 GitHub 的 **Private vulnerability reporting**（Security → Report a vulnerability）。
+- 仓库公开后，使用 GitHub 的 **Private vulnerability reporting**：
+  `Security` 页 → `Report a vulnerability`（只有维护者可见）。
+- 若该按钮尚不可用（仓库未公开或功能未开启），请开一个**不含细节**的 issue，
+  标题写 `请求私下安全联系渠道`，正文不要描述漏洞内容，维护者会来建立私下通道。
+- 本项目不公开维护者邮箱，所有安全沟通走 GitHub 私密通道。
 
 请尽量包含：
 

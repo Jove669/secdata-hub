@@ -9,7 +9,7 @@ description = "面向 MSSP 场景的多租户安全日志接入与标准化平�
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.11"
-authors = [{ name = "Jove", email = "144923965+Jove669@users.noreply.github.com" }]
+authors = [{ name = "Jove" }]
 keywords = ["logging", "syslog", "security", "multi-tenant", "fastapi", "redis-streams", "portfolio"]
 classifiers = [
   "Development Status :: 3 - Alpha",

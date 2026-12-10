@@ -19,7 +19,7 @@
 
 ### Added
 
-- `LICENSE`（MIT）
+- `LICENSE`（MIT），版权署名 `Jove`
 - `CONTRIBUTING.md` / `SECURITY.md` / `CODE_OF_CONDUCT.md` / 本文件
 - `.github/workflows/ci.yml`：后端（ruff + pytest，Python 3.11/3.12/3.13 矩阵）与前端（typecheck / format / build）两个 job
 - `.github/ISSUE_TEMPLATE/`（Bug / Feature）与 `pull_request_template.md`
@@ -36,6 +36,12 @@
 - `.gitignore` 补密钥与临时目录模式（`*.pem` / `*.key` / `secrets/` 等）
 - 脚本补执行位（`scripts/*.sh`），Linux/macOS 可直接 `./scripts/check.sh`
 - 空目录补 `.gitkeep`，使 clone 后的目录结构与文档描述一致
+- 版本号 `0.1.0` → `0.2.0`；分支 `master` → `main`
+
+### Security
+
+- 安全漏洞与行为准则举报**不使用公开邮箱**，统一走 GitHub 私密渠道（Security → Report a vulnerability），避免维护者邮箱被爬取
+- `pyproject.toml` 的 `authors` 不再包含邮箱字段
 
 ### Fixed
 
