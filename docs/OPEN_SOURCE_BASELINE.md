@@ -100,10 +100,13 @@
 
 | 位置 | 命令 | 覆盖 |
 |---|---|---|
-| 本地（快） | `./scripts/check.sh` | ruff lint + format、pytest `-m unit`、前端 typecheck + prettier |
+| 本地（快） | `./scripts/check.sh` | **PII/凭证扫描（工作区 + 全部历史）**、ruff lint + format、pytest `-m unit`、前端 typecheck + prettier |
 | 本地（全） | `./scripts/check.sh --full` | 上述 + 前端构建 |
-| CI | `.github/workflows/ci.yml` | 上述全部，Python 3.11/3.12/3.13 三版本 |
+| 本地（跳过隐私扫描） | `./scripts/check.sh --no-pii` | 仅当确认误报时使用 |
+| CI | `.github/workflows/ci.yml` | lint + test + build，Python 3.11/3.12/3.13 三版本（**不含 PII 扫描**：名单是本机文件，CI 无法也不能携带） |
 | 未纳入 CI | `pytest -m integration` | 需要真实 PG/Redis；由人本地跑，结果写进 `TEST_PLAN.md` |
+
+**PII 扫描为什么只在本地**：名单里是维护者的真实姓名/邮箱，放进 CI 等于把要保护的东西公开。CI 跑通用模式也就够了（本仓库最终会加，见 §6）。
 
 **为什么集成测试不进 CI**：GitHub Actions 起 service container 能做，但会增加 CI 复杂度与时长，且当前阶段收益低于成本。等 P5（消息可靠性）有真实集成需求时再评估——这条本身就是个待决项，记在这里而不是假装已经解决。
 

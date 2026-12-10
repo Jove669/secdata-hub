@@ -184,3 +184,5 @@
 5. 新增文件不登记到对应目录 README 或 `INDEX.md`。
 6. 提交里混入格式化无关改动（会掩盖真实 diff）。
 7. 用 `TODO` 代替任务拆分（进度进 `DEVELOPMENT_PLAN.md`，未定项进各文档「待决事项」）。
+8. **提交真实姓名、私人邮箱、学号、手机号**：身份信息用 `Jove` 这类项目名，邮箱用 GitHub noreply；提交前跑 `./scripts/check.sh` 的 PII 扫描（同时检查历史）。
+9. 把 `.pii-denylist` 提交进仓库——它是本机名单，入库等于换个地方泄露。

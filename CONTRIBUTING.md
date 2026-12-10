@@ -47,12 +47,26 @@ SECDATA_INTEGRATION=1 python -m pytest -m integration
 它等价于：
 
 ```bash
-ruff check . && ruff format --check .
-python -m pytest -m unit -q
-cd frontend && npm run typecheck && npm run format:check
+# 1) 隐私与凭证扫描（工作区已跟踪文件 + 全部历史提交）
+# 2) ruff check / ruff format --check
+# 3) pytest -m unit
+# 4) 前端 vue-tsc --noEmit / prettier --check
 ```
 
 CI 会跑同一套（外加 Python 3.11/3.12/3.13 矩阵与前端构建）。**CI 不绿不合并。**
+
+### 3.1 隐私名单（首次克隆后建议配置一次）
+
+扫描器会读仓库根目录的 `.pii-denylist`（**已被 `.gitignore` 排除，不入库**）：
+
+```bash
+cp .pii-denylist.example .pii-denylist
+# 然后填入你的真实姓名、私人邮箱、学号等不希望公开的字符串
+```
+
+命中时 `check.sh` 会指出「工作区文件」或「历史提交」——**历史命中意味着改文件已经没用了，必须重写那条提交**。
+
+误报可以在该行加 `pii-ignore` 注释跳过。
 
 ---
 

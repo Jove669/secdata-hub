@@ -26,6 +26,8 @@
 - `docs/CONVENTIONS.md`：目录、命名、分支、提交、API、数据库、环境变量、文档版本规范
 - `docs/OPEN_SOURCE_BASELINE.md`：门面建设方案、优先级分档、GitHub 仓库设置清单
 - `scripts/check.sh`：一条命令跑完本地全部门禁
+- **`scripts/check.sh` 内置隐私与凭证扫描**：自定义名单 `.pii-denylist`（本机文件，不入库）+ 通用模式（QQ/163 邮箱、私钥、AWS/GitHub/Google 令牌），同时扫**工作区文件与全部历史提交**；误报可用 `pii-ignore` 跳过
+- `.pii-denylist.example`：隐私名单模板与使用说明
 
 ### Changed
 
