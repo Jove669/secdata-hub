@@ -1,8 +1,8 @@
 # SecData Hub 开发计划与进度
 
-> 文档版本：V1.4
-> 文档状态：**执行中（P0 完成，P1 未开始）**
-> 最后更新：2026-12-08
+> 文档版本：V1.5
+> 文档状态：**执行中（P0 完成，P1 未开始；定位见 `PROJECT_CHARTER.md`）**
+> 最后更新：2026-12-10
 > 上级索引：[INDEX.md](INDEX.md)　｜　路线图来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 16 章
 
 **这份文件是「现在到哪了」的唯一准据。** 每次任务开始前先看 §1 进度表；任务结束必须更新勾选、进度表、变更日志。文档与代码不一致时，以本文件的勾选状态 + 代码实际存在为准。
@@ -240,6 +240,7 @@
 
 | 日期 | 内容 | 影响文档 |
 |---|---|---|
+| 2026-12-10 | **定位调整（`DEC-013`）**：项目改为求职作品集，不再追求商业价值；`PRODUCT_PLAN` §15 停用；新增 `docs/PROJECT_CHARTER.md`（定位、能力矩阵、阶段优先级、简历素材规则）。**精力分配**：P3/P5/P1 做透，P2/P7 压缩，P8 演练与压测不可省；阶段执行顺序不变（有依赖） | PROJECT_CHARTER（新建）、PRODUCT_PLAN V1.4（§15 停用）、README（定位与许可）、INDEX、AGENTS §1 §2.0 |
 | 2026-12-08 | **P0 落地完成**：Python 单分发包（四进程）+ FastAPI 骨架 + 探针 + 异步 DB/Redis 基础设施 + Alembic 空基线 + Pytest（14 passed / 3 skipped）+ Vite/Vue3 前端骨架 + compose/Dockerfile + 三个数据面入口 + dev/migrate/seed 脚本。新增 `DEC-012`；新增 `docs/P0_BASELINE.md` 作为阶段交付说明。未验证：compose 起栈、真实 PG 迁移、3 条集成测试 | P0_BASELINE（新建）、ARCHITECTURE §2.1 + DEC-012、DEPENDENCIES（状态改为已引入）、README（快速开始）、INDEX、TEST_PLAN §8 |
 | 2026-12-08 | 确认 Playwright 为正式依赖（`DEC-011` / `ADR-002`）：V1 只要求 Chromium，Pytest 继续负责后端、Playwright 只做前端 E2E，Mock 不得替代 A5/A6 验收。P1-21 扩为"Playwright 落地"；**P0 范围不变**（浏览器与 E2E 不进 P0） | ADR-002（新建）、DEPENDENCIES.md（新建）、PRODUCT_PLAN §6、README 技术栈、TEST_PLAN §1 §2 §7.1 §8、AGENTS §1 §2.1 §5 §6、ARCHITECTURE DEC-011、frontend/README |
 | 2026-12-08 | 确认方案 A（`DEC-010` / `ADR-001`）：服务端严格轮转**不设宽限窗口**，前端四层协调（同标签单飞 / Web Locks 跨标签互斥 / BroadcastChannel 广播 / 软锁降级）。P1 新增 19–21 三项任务（认证请求层、跨标签协调、前端认证测试）；测试新增 10 条用例与 §7.1 专项验收 A1–A9；确认生产必须 HTTPS（Web Locks 需 secure context） | ADR-001（新建）、ARCHITECTURE §9.5 + DEC-010、API_SPEC §2.3、README（前端认证契约 + HTTPS 前提）、frontend/README、TEST_PLAN、learning-notes/004、INDEX |
