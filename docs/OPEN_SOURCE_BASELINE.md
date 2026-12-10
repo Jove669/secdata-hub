@@ -47,11 +47,12 @@
 
 | # | 项 | 说明 |
 |---|---|---|
-| C1 | 仓库描述 + topics | 描述一句话；topics：`syslog` `fastapi` `redis-streams` `multi-tenant` `security-logging` |
-| C2 | 分支保护 | **已配置（Rulesets，2026-12-10）**：见下 §1.1 |
-| C3 | Private vulnerability reporting | Settings → Security → 开启（`SECURITY.md` 引用了它） |
-| C4 | Secret scanning + Push protection | 免费公开仓库可用，必须开 |
-| C5 | Issue 模板生效验证 | 建一个测试 issue 看模板是否被渲染 |
+| C1 | 仓库描述 + topics | **描述已完成；topics 待补**：`syslog` `fastapi` `redis-streams` `multi-tenant` `security-logging` `portfolio` |
+| C2 | 分支保护 | **已完成（Rulesets，2026-12-10）**：见下 §1.1 |
+| C3 | Private vulnerability reporting | **已完成**：Security 页显示 `Private vulnerability reporting · Installed` |
+| C4 | Secret scanning + Push protection | **Secret scanning alerts 已 Enabled**（公开仓库默认开启）；Push protection 同为公开仓库默认开启，未单独核验 |
+| C5 | Issue 模板生效验证 | **已完成**：新建 issue 页面只出现 Bug / Feature 两个模板，无空白 issue |
+| C6 | Dependabot alerts（可选） | 建议开启（只告警、不提 PR）；**Dependabot version updates 保持关闭**，避免 PR 噪音 |
 
 ### 1.1 分支保护的实际配置与验证（2026-12-10）
 
