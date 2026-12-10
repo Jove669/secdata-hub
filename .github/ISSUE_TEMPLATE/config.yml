@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: 安全漏洞（请勿公开）
-    url: https://github.com/OWNER/REPO/security/advisories/new
+    url: https://github.com/Jove669/secdata-hub/security/advisories/new
     about: 按 SECURITY.md 私下报告，不要在 issue 中披露未修复的漏洞
   - name: 项目定位与范围
-    url: https://github.com/OWNER/REPO/blob/main/docs/PROJECT_CHARTER.md
+    url: https://github.com/Jove669/secdata-hub/blob/main/docs/PROJECT_CHARTER.md
     about: 提交建议前先确认它是否属于当前阶段

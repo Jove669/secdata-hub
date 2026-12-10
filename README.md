@@ -4,7 +4,7 @@
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)](pyproject.toml)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](frontend/package.json)
 [![Status](https://img.shields.io/badge/status-alpha-orange)](CHANGELOG.md)
-[![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/ci.yml)
+[![CI](https://github.com/Jove669/secdata-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/Jove669/secdata-hub/actions/workflows/ci.yml)
 
 面向 MSSP 场景的私有化、多租户安全日志接入与标准化平台。统一接入不同企业客户的安全设备日志，完成解析、标准化、质量监控，并向客户现有 SIEM / SOC 转发。
 
@@ -105,6 +105,11 @@ secdata-hub/
 - Python ≥ 3.11（本次在 3.13 上验证）
 - Node ≥ 20（本次在 22 上验证）
 - Docker + Docker Compose（用于 PG / Redis；**未安装时只能跑单元测试**）
+
+```bash
+git clone https://github.com/Jove669/secdata-hub.git
+cd secdata-hub
+```
 
 ### 1. 配置
 

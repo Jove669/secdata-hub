@@ -38,10 +38,10 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/OWNER/REPO"
-Documentation = "https://github.com/OWNER/REPO/blob/main/docs/INDEX.md"
-Changelog = "https://github.com/OWNER/REPO/blob/main/CHANGELOG.md"
-"Issue Tracker" = "https://github.com/OWNER/REPO/issues"
+Homepage = "https://github.com/Jove669/secdata-hub"
+Documentation = "https://github.com/Jove669/secdata-hub/blob/main/docs/INDEX.md"
+Changelog = "https://github.com/Jove669/secdata-hub/blob/main/CHANGELOG.md"
+"Issue Tracker" = "https://github.com/Jove669/secdata-hub/issues"
 
 [project.optional-dependencies]
 dev = [
