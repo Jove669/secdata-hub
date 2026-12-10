@@ -48,10 +48,45 @@
 | # | 项 | 说明 |
 |---|---|---|
 | C1 | 仓库描述 + topics | 描述一句话；topics：`syslog` `fastapi` `redis-streams` `multi-tenant` `security-logging` |
-| C2 | 分支保护 | `main`：禁止直接 push、要求 PR、要求 CI 通过 |
+| C2 | 分支保护 | **已配置（Rulesets，2026-12-10）**：见下 §1.1 |
 | C3 | Private vulnerability reporting | Settings → Security → 开启（`SECURITY.md` 引用了它） |
 | C4 | Secret scanning + Push protection | 免费公开仓库可用，必须开 |
 | C5 | Issue 模板生效验证 | 建一个测试 issue 看模板是否被渲染 |
+
+### 1.1 分支保护的实际配置与验证（2026-12-10）
+
+GitHub 现有两套并行机制：经典 **Branch protection rules**（Settings → Branches）与新版 **Rulesets**（Settings → Rules → Rulesets）。本项目采用 **Rulesets**。
+
+配置结果：
+
+| 字段 | 值 |
+|---|---|
+| Ruleset 名称 | `main` |
+| Enforcement status | **Active** |
+| Target branches | `main`（Applies to 1 target） |
+| Bypass list | 空（管理员也不能绕过） |
+| Rules | 4 条：Require a pull request / Require status checks / Restrict deletions / Block force pushes |
+| Required checks | `backend (py3.11)`、`backend (py3.12)`、`backend (py3.13)`、`frontend` |
+
+**验证方式（不能只截图确认）**：向 `main` 直推一次，必须被服务端拒绝。
+
+```text
+$ git push origin main
+remote: error: GH013: Repository rule violations found for refs/heads/main.
+remote: - Changes must be made through a pull request.
+remote: - 4 of 4 required status checks are expected.
+ ! [remote rejected] main -> main (push declined due to repository rule violations)
+```
+
+**踩过的三个坑（按出现顺序）**：
+
+| # | 现象 | 真因 |
+|---|---|---|
+| 1 | 改完设置直接 push 成功 | 规则未保存（按钮在页面最底部，中途没有浮动保存条） |
+| 2 | 保存后 push 仍成功 | **Target branches 为空**（"Applies to 0 targets"），规则存在但不覆盖任何分支，静默 no-op |
+| 3 | 用 `git push --dry-run` 验证 | dry-run 不触发服务端 pre-receive 钩子，返回假"成功" |
+
+**教训**：验证保护类配置，唯一可靠的方法是**让系统拒绝你一次**；`--dry-run`、界面截图、"看起来勾上了"都不算证据。
 
 ---
 
