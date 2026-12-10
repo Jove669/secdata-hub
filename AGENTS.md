@@ -147,6 +147,8 @@ PostgreSQL、Redis（Streams）、FastAPI、Vue 3 + TypeScript、SQLAlchemy 2、
 | 状态机取值或流转规则变化 | `ARCHITECTURE.md` 第 5 章 + `DATA_MODEL.md` 枚举字典 + `TEST_PLAN.md` 状态流转用例 | 三处同时改 |
 | 认证 / 令牌 / 前端会话协调机制变化 | `ARCHITECTURE.md` §9 + `docs/adr/`（新建或更新 ADR）+ `frontend/README.md` + `API_SPEC.md` §1.7 §2 + `TEST_PLAN.md` `TC-AUTH` | 改动必须同时给出「服务端契约」与「客户端义务」两侧；只改一侧视为未完成 |
 | 新增 / 移除第三方依赖 | `DEPENDENCIES.md`（+ 受影响文档） | 先在清单登记（用途、引入阶段、状态、确认依据 `DEC`/`ADR`），再改依赖文件；许可证不明的需标注 |
+| 门面文件、CI、协作流程变化 | `OPEN_SOURCE_BASELINE.md` + `CONTRIBUTING.md` + `CHANGELOG.md` | 三处同步；门面文件必须对应真实约束，不做摆设 |
+| 命名、目录职责、分支/提交规则变化 | `CONVENTIONS.md`（命名唯一来源） | 不能只在代码里改，文档与 linter 规则要一起动 |
 | 测试运行器、测试分层或验收口径变化 | `TEST_PLAN.md` + `DEPENDENCIES.md` | 更新 §1 分工表与对应验收项；不得让一个运行器"代测"不属于它的层 |
 | 配置项、环境变量、端口、部署组件变化 | `README.md` 快速开始 + `deploy/` 内的配置 + `ARCHITECTURE.md` 部署拓扑 | 端口表必须与 compose 文件一致 |
 | 新增测试或测试策略变化 | `TEST_PLAN.md` | 更新用例矩阵与覆盖状态 |
@@ -157,6 +159,7 @@ PostgreSQL、Redis（Streams）、FastAPI、Vue 3 + TypeScript、SQLAlchemy 2、
 ### 5.1 文档写作规范
 
 - 每份文档头部固定四行：**版本 / 状态 / 最后更新 / 上级索引**。
+- **命名与目录归属以 `docs/CONVENTIONS.md` 为唯一来源**；本文件与各 README 只做引用，不另立规则。
 - 状态取值只有三种：`设计草案（未实现）` / `部分实现` / `已实现（与代码一致）`。**状态必须诚实**，代码没有的功能不写进"已实现"。
 - 已确定的内容写陈述句；未确定的内容放在该文档末尾的「待决事项」里，标注阻塞哪个阶段。
 - 不写"TODO: 后续再说"这类无主待办——要么进 `DEVELOPMENT_PLAN.md` 任务清单，要么进「待决事项」。

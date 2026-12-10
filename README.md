@@ -1,6 +1,14 @@
 # SecData Hub
 
-面向 MSSP 的私有化、多租户安全数据接入与标准化平台。统一接入不同企业客户的安全设备日志，完成解析、标准化、质量监控，并向客户现有 SIEM / SOC 转发。
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)](pyproject.toml)
+[![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](frontend/package.json)
+[![Status](https://img.shields.io/badge/status-alpha-orange)](CHANGELOG.md)
+[![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/ci.yml)
+
+面向 MSSP 场景的私有化、多租户安全日志接入与标准化平台。统一接入不同企业客户的安全设备日志，完成解析、标准化、质量监控，并向客户现有 SIEM / SOC 转发。
+
+> **English**: A multi-tenant security-log ingestion and normalization platform built as a **portfolio project** — demonstrating engineering process (requirement breakdown, module boundaries, reliability, testing, documentation) rather than commercial readiness. Asynchronous FastAPI + PostgreSQL + Redis Streams, four cooperating processes, single-machine Docker Compose deployment.
 
 > **本仓库当前状态：P0 工程初始化已完成，业务功能尚未实现。**
 > 已完成：可运行的后端骨架（探针 + 异步 DB/Redis 基础设施 + Alembic 基线）、前端工程骨架（Vite + Vue3 + TS + Element Plus + Pinia）、Docker Compose 编排、三个数据面进程入口、14 项单元测试。
@@ -47,13 +55,25 @@ SecData Hub 不是 SIEM，也不替代客户现有分析平台。它位于**日�
 ```
 secdata-hub/
 ├── README.md                  # 人类入口：这是什么、怎么跑
+├── LICENSE                    # MIT
+├── CONTRIBUTING.md            # 贡献流程、门禁、会被拒的 PR
+├── SECURITY.md                # 漏洞范围与私下报告方式
+├── CODE_OF_CONDUCT.md         # 行为准则
+├── CHANGELOG.md               # 版本变更（Keep a Changelog）
 ├── AGENTS.md                  # AI 编码工具入口：规则、约束、文档同步义务
 ├── pyproject.toml             # 单分发包：四进程依赖 + ruff/pytest 配置
 ├── alembic.ini                # 迁移配置（纯 ASCII，URL 来自环境变量）
 ├── .env.example               # 环境变量样例（P0 读取 / P1 预留 两段）
+├── .github/
+│   ├── workflows/ci.yml       # 后端矩阵 + 前端三检查
+│   ├── ISSUE_TEMPLATE/        # Bug / Feature 模板
+│   └── pull_request_template.md
 ├── docs/
 │   ├── INDEX.md               # 文档地图、阅读顺序、同步矩阵
-│   ├── PRODUCT_PLAN.md        # 产品计划书（做什么、为什么）
+│   ├── PROJECT_CHARTER.md     # 项目定位、能力矩阵、优先级、简历素材规则
+│   ├── CONVENTIONS.md         # 目录与命名约定（文件/代码/DB/API/分支/提交）
+│   ├── OPEN_SOURCE_BASELINE.md# 门面建设方案与落地状态
+│   ├── PRODUCT_PLAN.md        # 需求基线（做什么、为什么）
 │   ├── ARCHITECTURE.md        # 技术架构（进程拓扑、链路、可靠性）
 │   ├── DATA_MODEL.md          # 数据库详细设计
 │   ├── API_SPEC.md            # API 接口规范
@@ -72,7 +92,7 @@ secdata-hub/
 ├── dispatcher/                # 转发进程（P0 仅入口）
 ├── frontend/                  # Vite + Vue3 + TS + Element Plus + Pinia
 ├── deploy/                    # docker-compose、Dockerfile、prometheus、grafana
-├── scripts/                   # dev.sh / migrate.sh / seed.py
+├── scripts/                   # dev.sh / migrate.sh / seed.py / check.sh
 └── sample-data/               # 演示日志样本与生成器（P3 填充）
 ```
 
@@ -203,4 +223,15 @@ cd frontend && npm install && npm run dev
 
 **合规边界（不因定位变化而放宽）**：产品仅处理设备主动发送或客户明确授权的日志，**不包含任何网络监听、流量镜像或数据截获能力**，此边界不可由任何需求突破。
 
-**许可证**：待定（按作品集定位建议 MIT 或 Apache-2.0）。确认后补 `LICENSE` 文件与 `pyproject.toml` / `package.json` 的 license 字段——当前仓库尚无许可证，**在补齐前不应公开发布**。
+**许可证**：[MIT](LICENSE)。可自由使用、修改、商用，保留版权声明即可。
+
+## 参与与规范
+
+| 你想做什么 | 看哪份 |
+|---|---|
+| 提 bug / 提建议 | [Issue 模板](.github/ISSUE_TEMPLATE/) |
+| 提交代码 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| 报告安全漏洞 | [SECURITY.md](SECURITY.md)（**不要开公开 issue**） |
+| 了解命名与提交规范 | [docs/CONVENTIONS.md](docs/CONVENTIONS.md) |
+| 看改了什么 | [CHANGELOG.md](CHANGELOG.md) |
+| 本地跑门禁 | `./scripts/check.sh`（与 CI 同一套检查） |

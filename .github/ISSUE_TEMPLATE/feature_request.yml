@@ -1,0 +1,53 @@
+name: 功能建议
+description: 提出功能或改进建议（注意：项目按阶段推进，不会跳到后续阶段）
+title: "[feat] "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **提交前请先确认**：该功能是否属于当前阶段？
+        阶段划分见 [docs/DEVELOPMENT_PLAN.md](../../docs/DEVELOPMENT_PLAN.md)，范围边界见 [docs/PRODUCT_PLAN.md](../../docs/PRODUCT_PLAN.md) §2。
+        计划外的功能会先被记录，不会立即实现。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决什么问题
+      description: 描述场景与痛点，不要一上来写"请加一个 X 功能"
+      placeholder: "当前只能按设备看接收量，排查某类日志时无法按 event_type 过滤"
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议方案
+      description: 你希望怎么解决？如果考虑过替代方案，也写出来
+    validations:
+      required: false
+
+  - type: dropdown
+    id: stage
+    attributes:
+      label: 你认为属于哪个阶段
+      options:
+        - P1 认证/租户/权限
+        - P2 设备与接入配置
+        - P3 Collector 与原始日志
+        - P4 解析引擎与模板
+        - P5 消息处理可靠性
+        - P6 下游转发
+        - P7 质量看板与报告
+        - P8 测试/部署/演示
+        - 不属于 V1 范围（仅讨论）
+    validations:
+      required: true
+
+  - type: textarea
+    id: tradeoff
+    attributes:
+      label: 代价 / 风险
+      description: 这个改动会让什么变复杂？会增加依赖吗？会削弱哪条安全约束？
+    validations:
+      required: false

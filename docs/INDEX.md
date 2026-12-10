@@ -1,6 +1,6 @@
 # 文档地图与索引
 
-> 文档版本：V1.5
+> 文档版本：V1.6
 > 文档状态：**生效**
 > 最后更新：2026-12-10
 > 上级入口：[README.md](../README.md)　｜　AI 规则：[AGENTS.md](../AGENTS.md)
@@ -16,6 +16,8 @@
 | [README.md](../README.md) | 这是什么产品、怎么跑起来、目录长什么样 | 不写详细设计 |
 | [AGENTS.md](../AGENTS.md) | AI 工作规则、红线、完成定义、文档同步纪律 | 不写产品与技术细节 |
 | [PROJECT_CHARTER.md](PROJECT_CHARTER.md) | **项目定位**：是什么/不是什么、目标、工程能力矩阵、阶段优先级、简历素材规则 | 不写功能细节与技术方案 |
+| [CONVENTIONS.md](CONVENTIONS.md) | **命名与结构约定**：目录职责、文件/代码/DB/API/环境变量命名、分支与提交 | 不写产品需求 |
+| [OPEN_SOURCE_BASELINE.md](OPEN_SOURCE_BASELINE.md) | 开源门面方案与落地状态：优先级分档、门禁、GitHub 手动清单、未验证项 | 不写业务流程 |
 | [PRODUCT_PLAN.md](PRODUCT_PLAN.md) | **做什么、为什么做、给谁做、V1 边界、商业假设** | 不写字段类型、不写接口出入参 |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 进程拓扑、链路、状态机、可靠性语义、可观测性、决策记录 | 不写具体表字段、不写 HTTP 参数 |
 | [DATA_MODEL.md](DATA_MODEL.md) | 表、字段、类型、约束、索引、枚举、保留策略、迁移规范 | 不写业务动机、不写接口 |
@@ -71,10 +73,12 @@ AGENTS.md（规则）
 
 | 文档 | 版本 | 状态 | 覆盖阶段 | 最后更新 |
 |---|---|---|---|---|
-| README.md | V1.2 | 生效（快速开始已可用） | 全局 | 2026-12-10 |
-| AGENTS.md | V1.1 | 生效 | 全局 | 2026-12-08 |
-| docs/INDEX.md | V1.5 | 生效 | 全局 | 2026-12-10 |
+| README.md | V1.3 | 生效（含徽章、许可、参与入口） | 全局 | 2026-12-10 |
+| AGENTS.md | V1.2 | 生效 | 全局 | 2026-12-10 |
+| docs/INDEX.md | V1.6 | 生效 | 全局 | 2026-12-10 |
 | PROJECT_CHARTER.md | V1.0 | **生效（当前定位）** | 全局 | 2026-12-10 |
+| CONVENTIONS.md | V1.0 | **生效（命名唯一来源）** | 全局 | 2026-12-10 |
+| OPEN_SOURCE_BASELINE.md | V1.0 | **已落地**（含推迟项） | 全局 | 2026-12-10 |
 | PRODUCT_PLAN.md | V1.4 | 需求基线（§15 已停用） | 全局 | 2026-12-10 |
 | ARCHITECTURE.md | V1.4 | **部分实现**（P0 骨架已落地） | P0–P8 | 2026-12-08 |
 | DATA_MODEL.md | V1.1 | 设计草案（无业务表，仅空基线迁移） | P1–P6 | 2026-12-08 |
@@ -157,6 +161,7 @@ PRODUCT_PLAN.md（产品范围）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-10 | V1.6 | 开源门面落地：登记 `CONVENTIONS.md`（命名唯一来源）与 `OPEN_SOURCE_BASELINE.md`；README/AGENTS/DEVELOPMENT_PLAN 同步；新增 P0.5 阶段 |
 | 2026-12-10 | V1.5 | 按 `DEC-013` 调整项目定位为求职作品集：新增 `PROJECT_CHARTER.md` 并注册为定位唯一来源；`PRODUCT_PLAN` §15 标注停用（V1.4）；README 许可章节改写 |
 | 2026-12-08 | V1.4 | P0 落地：登记 `P0_BASELINE.md`；文档状态表全面更新（ARCHITECTURE → 部分实现、TEST_PLAN → 部分执行、DEVELOPMENT_PLAN → P0 完成）；新增 `DEC-012` |
 | 2026-12-08 | V1.3 | 登记 `DEPENDENCIES.md`（依赖唯一登记处）与 `ADR-002`（Playwright / `DEC-011`）；文档状态表更新 |

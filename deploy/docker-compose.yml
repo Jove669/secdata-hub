@@ -18,7 +18,8 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-secdata}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secdata}
+      # 必填：未设置时 compose 直接报错退出，避免静默使用默认弱口令（见 CHANGELOG 0.2.0）
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未设置：请 cp .env.example .env 并修改密码}
       POSTGRES_DB: ${POSTGRES_DB:-secdata}
       # 统一 UTC，避免容器时区导致时间字段漂移
       TZ: UTC
@@ -59,7 +60,7 @@ services:
       - ../.env
     environment:
       # 覆盖 .env 中指向 localhost 的地址：容器内必须走服务名
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-secdata}:${POSTGRES_PASSWORD:-secdata}@postgres:5432/${POSTGRES_DB:-secdata}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-secdata}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未设置}@postgres:5432/${POSTGRES_DB:-secdata}
       REDIS_URL: redis://redis:6379/0
       APP_ENV: ${APP_ENV:-dev}
     ports:

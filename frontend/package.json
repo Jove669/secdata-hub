@@ -1,9 +1,13 @@
 {
   "name": "secdata-hub-frontend",
   "private": true,
-  "version": "0.1.0",
+  "license": "MIT",
+  "version": "0.2.0",
   "type": "module",
-  "description": "SecData Hub 管理界面（P0 工程骨架）",
+  "description": "SecData Hub 管理界面（求职作品集项目，非商业产品）",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",

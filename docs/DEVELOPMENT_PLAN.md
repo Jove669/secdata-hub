@@ -1,7 +1,7 @@
 # SecData Hub 开发计划与进度
 
-> 文档版本：V1.5
-> 文档状态：**执行中（P0 完成，P1 未开始；定位见 `PROJECT_CHARTER.md`）**
+> 文档版本：V1.6
+> 文档状态：**执行中（P0 与 P0.5 完成，P1 未开始）**
 > 最后更新：2026-12-10
 > 上级索引：[INDEX.md](INDEX.md)　｜　路线图来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 16 章
 
@@ -14,6 +14,7 @@
 | 阶段 | 名称 | 状态 | 开始 | 完成 | 备注 |
 |---|---|---|---|---|---|
 | P0 | 工程初始化 | 🟩 已完成（P0-12 除外） | 2026-12-08 | 2026-12-08 | 见 [P0_BASELINE.md](P0_BASELINE.md)；compose 与真实 PG 未验证 |
+| P0.5 | 开源门面与规范化 | 🟩 已完成（CI 未实跑） | 2026-12-10 | 2026-12-10 | 见 [OPEN_SOURCE_BASELINE.md](OPEN_SOURCE_BASELINE.md) |
 | P1 | 认证 / 租户 / 权限 | ⬜ 未开始 | — | — | 决策已定稿（`DEC-006`~009），可开工 |
 | P2 | 设备与接入配置 | ⬜ 未开始 | — | — | 依赖 `OPEN-001` 部分结论 |
 | P3 | Collector 与原始日志 | ⬜ 未开始 | — | — | 依赖 `OPEN-001` `OPEN-002` |
@@ -77,6 +78,41 @@
 > **P0-12 未做**：属可选任务，是否启用见 `P0_BASELINE.md` §5.2 Q1。因此 P0 整体标为「完成（P0-12 除外）」。
 
 **阶段收尾**：更新 README 快速开始与端口表（与 compose 一致）、ARCHITECTURE §10、DEVELOPMENT_PLAN 进度表。
+
+---
+
+### P0.5 开源门面与初期规范化（2026-12-10）
+
+**目标**：不做业务功能，把"能被公开、能被验证、能有规矩"的基础补齐。方案与分档见 [OPEN_SOURCE_BASELINE.md](OPEN_SOURCE_BASELINE.md)。
+
+- [x] `P0.5-01` `LICENSE`（MIT）+ `pyproject` / `package.json` 元数据（license / readme / authors / keywords / classifiers / urls）
+- [x] `P0.5-02` `CONTRIBUTING.md`（环境、门禁、提交规范、PR 要求、会被拒的 PR 类型）
+- [x] `P0.5-03` `SECURITY.md`（范围内/范围外、私下报告、响应预期、安全基线）
+- [x] `P0.5-04` `CODE_OF_CONDUCT.md`
+- [x] `P0.5-05` `CHANGELOG.md`（Keep a Changelog，0.1.0 / 0.2.0）
+- [x] `P0.5-06` CI：`.github/workflows/ci.yml`（后端 ruff+pytest × Python 3.11/3.12/3.13；前端 typecheck/format/build）
+- [x] `P0.5-07` Issue 模板（Bug / Feature）+ `config.yml`（禁用空白 issue）+ PR 模板
+- [x] `P0.5-08` `docs/CONVENTIONS.md`（目录职责、文件/代码/DB/API 命名、分支与提交）
+- [x] `P0.5-09` `scripts/check.sh`（本地门禁，与 CI 同套检查）
+- [x] `P0.5-10` 脚本执行位 `100755`、`.gitignore` 补密钥模式、空目录补 `.gitkeep`
+- [x] `P0.5-11` compose `POSTGRES_PASSWORD` 改为必填，`.env.example` 去掉弱默认值
+- [x] `P0.5-12` 分支 `master` → `main`（与 CI 触发分支一致）
+- [x] `P0.5-13` 版本号 0.1.0 → 0.2.0（`pyproject` / `package.json` / `CHANGELOG`）
+
+**推迟（不阻塞）**：覆盖率阈值（P5 后）、CODEOWNERS（有第二贡献者）、Dependabot（推送到 GitHub 后）、Release 流程（P5 后）、README 截图/GIF（P3/P5 有可演示链路后）。
+
+**验收（已执行）**
+
+```text
+$ ./scripts/check.sh
+[ OK ] ruff check / ruff format --check
+[ OK ] pytest -m unit   → 14 passed, 3 deselected
+[ OK ] vue-tsc --noEmit
+[ OK ] prettier --check
+门禁全部通过。
+```
+
+**未验证**：CI 未在 GitHub 上实际运行（无 remote）；`docker compose config` 对必填变量的报错行为未验证（本机无 Docker）。
 
 ---
 
@@ -240,6 +276,7 @@
 
 | 日期 | 内容 | 影响文档 |
 |---|---|---|
+| 2026-12-10 | **P0.5 开源门面落地**：MIT 许可证与元数据、CONTRIBUTING/SECURITY/CODE_OF_CONDUCT/CHANGELOG、CI（后端矩阵 + 前端三检查）、Issue/PR 模板、CONVENTIONS、check.sh 门禁、脚本执行位、compose 口令必填、空目录占位、分支改 main、版本 0.2.0。本地门禁实测全绿（14 passed / 3 deselected）。未验证：CI 实跑、compose 变量报错 | OPEN_SOURCE_BASELINE（新建）、CONVENTIONS（新建）、README、INDEX、CHANGELOG、AGENTS §5 |
 | 2026-12-10 | **定位调整（`DEC-013`）**：项目改为求职作品集，不再追求商业价值；`PRODUCT_PLAN` §15 停用；新增 `docs/PROJECT_CHARTER.md`（定位、能力矩阵、阶段优先级、简历素材规则）。**精力分配**：P3/P5/P1 做透，P2/P7 压缩，P8 演练与压测不可省；阶段执行顺序不变（有依赖） | PROJECT_CHARTER（新建）、PRODUCT_PLAN V1.4（§15 停用）、README（定位与许可）、INDEX、AGENTS §1 §2.0 |
 | 2026-12-08 | **P0 落地完成**：Python 单分发包（四进程）+ FastAPI 骨架 + 探针 + 异步 DB/Redis 基础设施 + Alembic 空基线 + Pytest（14 passed / 3 skipped）+ Vite/Vue3 前端骨架 + compose/Dockerfile + 三个数据面入口 + dev/migrate/seed 脚本。新增 `DEC-012`；新增 `docs/P0_BASELINE.md` 作为阶段交付说明。未验证：compose 起栈、真实 PG 迁移、3 条集成测试 | P0_BASELINE（新建）、ARCHITECTURE §2.1 + DEC-012、DEPENDENCIES（状态改为已引入）、README（快速开始）、INDEX、TEST_PLAN §8 |
 | 2026-12-08 | 确认 Playwright 为正式依赖（`DEC-011` / `ADR-002`）：V1 只要求 Chromium，Pytest 继续负责后端、Playwright 只做前端 E2E，Mock 不得替代 A5/A6 验收。P1-21 扩为"Playwright 落地"；**P0 范围不变**（浏览器与 E2E 不进 P0） | ADR-002（新建）、DEPENDENCIES.md（新建）、PRODUCT_PLAN §6、README 技术栈、TEST_PLAN §1 §2 §7.1 §8、AGENTS §1 §2.1 §5 §6、ARCHITECTURE DEC-011、frontend/README |

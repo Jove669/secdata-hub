@@ -1,0 +1,69 @@
+name: Bug 报告
+description: 报告一个可复现的缺陷（安全漏洞请勿走此模板，见 SECURITY.md）
+title: "[bug] "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。请尽量让这份报告**可复现**——没有复现步骤的缺陷很难修。
+        > 安全漏洞请按 [SECURITY.md](../../SECURITY.md) 私下报告，不要开公开 issue。
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 现象
+      description: 实际发生了什么？期望发生什么？
+      placeholder: |
+        实际：/readyz 返回 200 但 PostgreSQL 已停止
+        期望：返回 503，且 dependencies.postgres.ok = false
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤
+      description: 从干净环境开始的命令序列。涉及日志时请贴脱敏后的样例。
+      placeholder: |
+        1. docker compose -f deploy/docker-compose.yml up -d
+        2. docker compose stop postgres
+        3. curl -i localhost:8000/readyz
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected-scope
+    attributes:
+      label: 涉及的阶段与模块
+      description: 参考 docs/DEVELOPMENT_PLAN.md 的阶段编号
+      placeholder: "阶段 P0 / backend/app/api/health.py"
+    validations:
+      required: false
+
+  - type: input
+    id: environment
+    attributes:
+      label: 环境
+      placeholder: "OS、Python、Node、Docker 版本；commit hash"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / 截图（已脱敏）
+      description: 不要贴包含真实 IP、客户名、Token 的内容
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已确认这不是安全漏洞（若是，我会私下报告）
+          required: true
+        - label: 我已在文档（docs/）中查找过，未找到"这是已知限制"的说明
+          required: false

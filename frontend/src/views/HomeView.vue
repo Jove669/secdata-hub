@@ -35,7 +35,9 @@ onMounted(async () => {
           </el-tag>
         </el-descriptions-item>
         <el-descriptions-item label="当前阶段">P0 工程初始化</el-descriptions-item>
-        <el-descriptions-item label="业务功能">尚未实现（P1 起按 DEVELOPMENT_PLAN 推进）</el-descriptions-item>
+        <el-descriptions-item label="业务功能"
+          >尚未实现（P1 起按 DEVELOPMENT_PLAN 推进）</el-descriptions-item
+        >
         <el-descriptions-item label="文档入口">docs/INDEX.md</el-descriptions-item>
       </el-descriptions>
     </el-card>

@@ -1,0 +1,138 @@
+# 开源门面与初期规范化：实施方案与落地状态
+
+> 文档版本：V1.0
+> 文档状态：**已落地（2026-12-10）**，含未完成项与推迟项
+> 最后更新：2026-12-10
+> 上级索引：[INDEX.md](INDEX.md)　｜　定位：[PROJECT_CHARTER.md](PROJECT_CHARTER.md)　｜　版本记录：[CHANGELOG.md](../CHANGELOG.md) 0.2.0
+
+本文解决一个问题：**项目要在明年 3 月收工时能直接作为公开仓库展示，现在缺哪些"门面"和"规矩"，哪些必须现在补、哪些可以等模块开发时再补。**
+
+原则：**门面不是装饰。** 每一份门面文件都必须对应一个真实约束或真实流程，否则就是摆设。
+
+---
+
+## 1. 优先级分档
+
+### A. 现在完成（本次已做，见 §3）
+
+理由：这些是**一旦有外部访问就会暴露缺陷**的东西，且补的成本极低（每项 < 1 小时）。
+
+| # | 项 | 解决什么 | 验收 |
+|---|---|---|---|
+| A1 | 许可证（MIT）+ 元数据字段 | 没有许可证 = 默认保留所有权利，公开仓库无法被合法使用 | `LICENSE` 存在；`pyproject`/`package.json` 有 license；GitHub 能识别 |
+| A2 | 项目定位说明（已有 `PROJECT_CHARTER`）+ README 更新 | 访客 30 秒内判断"这是什么、完成到哪、能不能用" | README 首屏含状态、定位、许可证、快速开始 |
+| A3 | 贡献规范 `CONTRIBUTING.md` | 外部人不知道从哪下手、提什么 PR 会被拒 | 含环境搭建、门禁命令、提交规范、PR 要求 |
+| A4 | 安全策略 `SECURITY.md` | 安全项目没有漏洞披露渠道 = 严重缺陷 | 含范围/非范围、私下报告方式、响应预期 |
+| A5 | 行为准则 `CODE_OF_CONDUCT.md` | issue/PR 出现冲突时没有处理依据 | 含期望行为、不可接受行为、处理流程 |
+| A6 | Issue / PR 模板 | 收到的报告质量决定维护成本 | 模板强制要求复现步骤、阶段、验证输出 |
+| A7 | CI（lint + test + build） | 没有 CI 就无法自证"测试是真的" | PR 上能看到两个 job 的结果 |
+| A8 | 命名与结构约定 `CONVENTIONS.md` | 命名散落各处，越写越乱 | 目录/文件/代码/DB/API/分支/提交全覆盖 |
+| A9 | 本地门禁 `scripts/check.sh` | CI 只在上传时跑，本地没有一致的门禁 | 与 CI 同一套检查，一条命令 |
+| A10 | 版本记录 `CHANGELOG.md` | 面试官/访客想知道"什么时候做了什么" | Keep a Changelog 格式，含已知限制 |
+
+### B. 模块开发阶段再补（现在做会变成空壳）
+
+| # | 项 | 为什么推迟 | 触发时机 |
+|---|---|---|---|
+| B1 | 覆盖率门槛（`--fail-under`） | 现在只有 14 个测试，设阈值是假精确 | P5 完成、核心链路有测试后，从 60% 起 |
+| B2 | `CODEOWNERS` | 单人项目，指给自己没有意义 | 有第二个贡献者时 |
+| B3 | Dependabot / Renovate | 现在依赖少、无 remote，只会制造噪音 | 仓库推到 GitHub 且 P1 完成 |
+| B4 | Release / tag 流程（release-please 等） | 还没有可发布的东西 | 第一次对外"可用版本"（预计 P5 后） |
+| B5 | 架构图/截图/演示 GIF 进 README | 现在只有骨架，截图没有信息量 | P3/P5 有可演示链路后 |
+| B6 | 英文 README | 春招面向国内，当前中文更有效 | 若要投外企/远程岗位 |
+| B7 | 性能基准与压测报告 | 无数据，不能先写结论 | P8（`TEST_PLAN.md` §6） |
+| B8 | GitHub Pages 文档站 | 文档是给开发者看的，`docs/` 已够 | 文档 > 20 份时再考虑 |
+
+### C. 必须由人在 GitHub 界面完成（脚本无法代做）
+
+| # | 项 | 说明 |
+|---|---|---|
+| C1 | 仓库描述 + topics | 描述一句话；topics：`syslog` `fastapi` `redis-streams` `multi-tenant` `security-logging` |
+| C2 | 分支保护 | `main`：禁止直接 push、要求 PR、要求 CI 通过 |
+| C3 | Private vulnerability reporting | Settings → Security → 开启（`SECURITY.md` 引用了它） |
+| C4 | Secret scanning + Push protection | 免费公开仓库可用，必须开 |
+| C5 | Issue 模板生效验证 | 建一个测试 issue 看模板是否被渲染 |
+
+---
+
+## 2. 目录与命名约定（摘要）
+
+完整规则见 [CONVENTIONS.md](CONVENTIONS.md)，这里只列**最容易犯的三类错**：
+
+| 场景 | 错误做法 | 正确做法 |
+|---|---|---|
+| 新建文件 | 随手放 `backend/app/utils.py` | 按职责放 `core/`（基础设施）或 `modules/`（领域） |
+| 命名 | `test_final_v2.py`、`tmp.py`、中文文件名 | `test_<对象>.py`；临时文件不入库 |
+| 提交 | `update`、`fix bug`、一次提交改 20 个文件 | `feat(p3): ...`，一个提交一件事 |
+
+---
+
+## 3. 本次实际落地清单（可核对）
+
+| 文件 | 作用 |
+|---|---|
+| `LICENSE` | MIT |
+| `CONTRIBUTING.md` | 环境、门禁、提交、PR 要求、会被拒的 PR 类型 |
+| `SECURITY.md` | 漏洞范围/非范围、私下报告、响应预期、安全基线 |
+| `CODE_OF_CONDUCT.md` | 期望/禁止行为、处理流程（改编自 Contributor Covenant 2.1） |
+| `CHANGELOG.md` | 0.1.0（P0）/ 0.2.0（门面）/ Unreleased |
+| `.github/workflows/ci.yml` | backend（ruff + pytest，3.11/3.12/3.13 矩阵）· frontend（typecheck/format/build） |
+| `.github/ISSUE_TEMPLATE/{bug_report,feature_request}.yml` + `config.yml` | 结构化 issue，禁止空白 issue |
+| `.github/pull_request_template.md` | 阶段、数据/接口变化、验证输出、7 项自查 |
+| `docs/CONVENTIONS.md` | 目录职责、文件/代码/DB/API/环境变量命名、分支与提交 |
+| `docs/OPEN_SOURCE_BASELINE.md` | 本文（方案 + 状态 + 手动清单） |
+| `scripts/check.sh` | 本地门禁，与 CI 同套检查；`--full` 额外跑前端构建 |
+
+配套修复（都是上一轮审计发现的问题）：
+
+- `pyproject.toml` 补 `license` / `readme` / `authors` / `keywords` / `classifiers` / `urls`，版本升至 0.2.0
+- `frontend/package.json` 补 `license` 与 `engines.node`
+- `docker-compose.yml` 的 `POSTGRES_PASSWORD` 改为**必填**（`${VAR:?提示}`），未设置直接报错，不再静默使用弱口令
+- `.env.example` 默认值改为 `change_me_before_first_run` 并注明必填
+- `.gitignore` 补 `*.pem` / `*.key` / `secrets/` / `.hypothesis/` 等
+- `scripts/*.sh` 补执行位（`100755`），Linux/macOS 可直接 `./scripts/check.sh`
+- 空目录补 `.gitkeep`（`deploy/prometheus`、`deploy/grafana`、`collector/syslog` 等），使 clone 后结构与文档一致
+- 分支从 `master` 重命名为 `main`（与 CI 触发分支、GitHub 默认分支一致）
+
+---
+
+## 4. 门禁说明
+
+| 位置 | 命令 | 覆盖 |
+|---|---|---|
+| 本地（快） | `./scripts/check.sh` | ruff lint + format、pytest `-m unit`、前端 typecheck + prettier |
+| 本地（全） | `./scripts/check.sh --full` | 上述 + 前端构建 |
+| CI | `.github/workflows/ci.yml` | 上述全部，Python 3.11/3.12/3.13 三版本 |
+| 未纳入 CI | `pytest -m integration` | 需要真实 PG/Redis；由人本地跑，结果写进 `TEST_PLAN.md` |
+
+**为什么集成测试不进 CI**：GitHub Actions 起 service container 能做，但会增加 CI 复杂度与时长，且当前阶段收益低于成本。等 P5（消息可靠性）有真实集成需求时再评估——这条本身就是个待决项，记在这里而不是假装已经解决。
+
+---
+
+## 5. 验收（自己核对一遍）
+
+```bash
+./scripts/check.sh          # 全绿
+git ls-files -s scripts/*.sh   # 应为 100755
+git ls-files | grep -c LICENSE  # 应为 1
+python -c "import tomllib;d=tomllib.load(open('pyproject.toml','rb'));print(d['project']['license'])"
+```
+
+GitHub 侧（C1–C5）需要在推送后手动确认，**未完成前不宣称"已开源就绪"**。
+
+---
+
+## 6. 未验证 / 遗留
+
+| 项 | 原因 | 何时验证 |
+|---|---|---|
+| CI 实际运行结果 | 本机无 GitHub remote，workflow 未被执行 | 推到 GitHub 后第一次 PR |
+| `docker compose config` 对必填变量的报错行为 | 本机无 Docker | 装 Docker 后跑一次 `docker compose -f deploy/docker-compose.yml config`（不设 `POSTGRES_PASSWORD` 时应报错） |
+| 分支保护、secret scanning | 需要仓库后台操作 | 见 §1 C 清单 |
+| 覆盖率 | 未设阈值（有意） | P5 后 |
+
+## 变更记录
+
+| 日期 | 版本 | 变更 |
+|---|---|---|
+| 2026-12-10 | V1.0 | 首次建立：优先级 A/B/C 分档、落地清单、门禁说明、验收方式、未验证项 |

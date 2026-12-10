@@ -1,0 +1,68 @@
+# 变更记录
+
+格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
+版本号在 `0.x` 阶段按「阶段完成」递增，不承诺 SemVer 稳定。
+
+> 记录规则：只记**已完成且可验证**的变更。计划中的内容写进 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md)，不写在这里。
+
+## [Unreleased]
+
+### 计划中
+
+- P1 认证 / 租户 / 权限（见 `docs/DEVELOPMENT_PLAN.md` P1）
+
+---
+
+## [0.2.0] - 2026-12-10
+
+开源门面与初期规范化。**无业务功能变更**。
+
+### Added
+
+- `LICENSE`（MIT）
+- `CONTRIBUTING.md` / `SECURITY.md` / `CODE_OF_CONDUCT.md` / 本文件
+- `.github/workflows/ci.yml`：后端（ruff + pytest，Python 3.11/3.12/3.13 矩阵）与前端（typecheck / format / build）两个 job
+- `.github/ISSUE_TEMPLATE/`（Bug / Feature）与 `pull_request_template.md`
+- `docs/CONVENTIONS.md`：目录、命名、分支、提交、API、数据库、环境变量、文档版本规范
+- `docs/OPEN_SOURCE_BASELINE.md`：门面建设方案、优先级分档、GitHub 仓库设置清单
+- `scripts/check.sh`：一条命令跑完本地全部门禁
+
+### Changed
+
+- 项目定位调整为**求职作品集**（`DEC-013`）：`PRODUCT_PLAN.md` §15 商业模式与市场验证停用
+- `pyproject.toml` 补 `license` / `readme` / `authors` / `keywords` / `classifiers` / `urls`
+- `frontend/package.json` 补 `license`，声明 `engines.node`
+- `docker-compose.yml`：`POSTGRES_PASSWORD` 改为**必填**（未设置时 compose 直接报错，不再静默使用默认弱口令）
+- `.gitignore` 补密钥与临时目录模式（`*.pem` / `*.key` / `secrets/` 等）
+- 脚本补执行位（`scripts/*.sh`），Linux/macOS 可直接 `./scripts/check.sh`
+- 空目录补 `.gitkeep`，使 clone 后的目录结构与文档描述一致
+
+### Fixed
+
+- 仓库缺少许可证与协作文件，无法作为公开仓库使用
+- `docs/PRODUCT_PLAN.md` 的定价/市场验证内容与作品集定位冲突
+
+---
+
+## [0.1.0] - 2026-12-08
+
+P0 工程初始化完成。
+
+### Added
+
+- 单 Python 分发包承载四个进程：`backend`（管理 API）、`collector`、`processor`、`dispatcher`（`DEC-012`）
+- FastAPI 骨架：`/healthz`（不查依赖）/ `/readyz`（查 PG + Redis）、请求 ID 中间件、CORS、结构化日志
+- 基础设施：Pydantic Settings 单一配置入口、异步 SQLAlchemy 引擎与会话、Redis 客户端与探活
+- Alembic 空基线迁移（`0001`），`upgrade` / `downgrade` 离线验证通过
+- Pytest 分层（`unit` / `integration` / `e2e`），14 项单元测试通过、3 项集成用例按依赖可用性跳过
+- 前端骨架：Vite + Vue 3 + TypeScript + Element Plus + Pinia，构建通过
+- `deploy/docker-compose.yml`（PostgreSQL 16 / Redis 7 / backend，含 healthcheck 与健康依赖）、`Dockerfile.backend`
+- `scripts/dev.sh` / `migrate.sh` / `seed.py`（种子数据占位）
+- 文档体系：`PRODUCT_PLAN` / `ARCHITECTURE` / `DATA_MODEL` / `API_SPEC` / `TEST_PLAN` / `DEVELOPMENT_PLAN` / `INDEX` / `DEPENDENCIES` / `P0_BASELINE` / 2 份 ADR / 4 篇学习笔记
+- 决策记录 `DEC-001`~`012`（含 3 项明确标注残留风险）
+
+### Known limitations
+
+- `docker compose up` 与对真实 PostgreSQL 的迁移**未验证**（开发机无 Docker）
+- 三条集成测试未执行
+- 未配置 CI（本次 0.2.0 补上）

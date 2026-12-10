@@ -30,6 +30,22 @@ tmp/
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+*.dump
+*.sqlite
+*.sqlite3
+
+# ---- 测试与缓存 ----
+.hypothesis/
+.tox/
+.nox/
+frontend/playwright-report/
+frontend/test-results/
+frontend/.eslintcache
 
 # ---- 编辑器 / 系统 ----
 .idea/
