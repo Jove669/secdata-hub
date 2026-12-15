@@ -1,6 +1,6 @@
 # SecData Hub 数据库详细设计
 
-> 文档版本：V1.11
+> 文档版本：V1.12
 > 文档状态：设计草案（未实现）
 > 最后更新：2026-12-15
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　实体来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 9 章
@@ -405,13 +405,13 @@ CREATE UNIQUE INDEX uq_tenant_members_active
 另加 `CHECK (payload_purged_at IS NULL OR status IN ('normalized', 'quarantined', 'dead_letter'))`。有清理标记的记录不能再转回待处理。
 
 索引（初版，按 `EXPLAIN ANALYZE` 调整）：
-- `idx_raw_events_tenant_time (tenant_id, received_at DESC)`
-- `idx_raw_events_device_time (device_id, received_at DESC)`
+- `idx_raw_events_tenant_time (tenant_id, received_at DESC, id DESC)`
+- `idx_raw_events_device_time (tenant_id, device_id, received_at DESC, id DESC)`
 - `idx_raw_events_enqueue_due (next_enqueue_at, id) WHERE status = 'raw_persisted'`，按期补投并复核 `next_attempt_at`
 - `idx_raw_events_lease_due (lease_expires_at, id) WHERE status = 'processing'`，到期回收
 - `idx_raw_events_dead_letter (tenant_id, processed_at DESC, id) WHERE status = 'dead_letter'`，按租户核验处理死信
 - `idx_raw_events_created_brin (created_at)`（超大数据量时考虑 BRIN，待压测决定）
-- `idx_raw_events_retention (tenant_id, received_at, id)` 支持按租户、接收时间和 ID 分页选取。实施时与租户时间索引一起评估执行计划及重复成本。
+- `idx_raw_events_time (received_at DESC, id DESC)` 用于已授权的跨租户时间窗口。单租户清理按时间与 ID 升序选取时，复用 `idx_raw_events_tenant_time` 反向扫描，不重复规划 `idx_raw_events_retention`。
 
 #### 原始正文与元数据
 
@@ -459,10 +459,11 @@ CREATE UNIQUE INDEX uq_tenant_members_active
 | destination_count | integer | NULL, CHECK ≥ 0 | 已确定的目标数，未路由时为 NULL |
 
 索引：
-- `idx_norm_events_tenant_time (tenant_id, event_time DESC)`
-- `idx_norm_events_device_time (device_id, event_time DESC)`
+- `idx_norm_events_tenant_time (tenant_id, event_time DESC, id DESC)`
+- `idx_norm_events_device_time (tenant_id, device_id, event_time DESC, id DESC)`
+- `idx_norm_events_time (event_time DESC, id DESC)` 支持已授权的跨租户查询
 - `idx_norm_events_unrouted (processed_at, id) WHERE routed_at IS NULL` 仅用于首次路由。后续扫描投递记录，避免遗漏混合状态中的任务
-- `idx_norm_events_category (tenant_id, event_category, event_time DESC)`
+- `idx_norm_events_category (tenant_id, event_category, event_time DESC, id DESC)`
 
 ### 7.3 `quarantined_events`
 
@@ -483,7 +484,7 @@ CREATE UNIQUE INDEX uq_tenant_members_active
 | failed_at | timestamptz | NOT NULL DEFAULT now() | |
 | resolved_at | timestamptz | NULL | |
 
-索引：`(tenant_id, failed_at DESC)`、`(tenant_id, device_id, failed_at DESC)`、`(error_code)`、`(resolution_status) WHERE resolution_status='open'`。
+索引：`(tenant_id, failed_at DESC, id DESC)`、`(tenant_id, device_id, failed_at DESC, id DESC)`、`(failed_at DESC, id DESC)`、`(error_code)`、`(resolution_status) WHERE resolution_status='open'`。
 
 隔离失败的输入值由 `raw_event_id` 关联元数据，正文仅在保留期内按授权受控追溯。禁止为失败结果构造虚假标准事件或把错误输入复制到 `error_detail`。管理端到期后无预览，正文清理后不能重放。`OPEN-008` 若引入重处理历史，须先另行定稿历史保存与结果切换约束。
 
@@ -548,7 +549,25 @@ P6-01 为 `delivery_records` 增加 `UNIQUE(id, tenant_id)`。尝试明细随投
 
 - `idx_delivery_scan (next_attempt_at, id) WHERE status IN ('pending','retrying') AND lease_owner IS NULL` 用于到期领取。
 - `idx_delivery_expiry (lease_expires_at, id) WHERE lease_owner IS NOT NULL` 用于独立回收。
-- `(tenant_id, created_at DESC, id)`、`(tenant_id, destination_id, created_at DESC, id)` 支持按租户、窗口和目标核对。实际执行计划待验证。
+- `(tenant_id, created_at DESC, id DESC)`、`(tenant_id, destination_id, created_at DESC, id DESC)` 对应列表降序。投递明细仍用 `(delivery_id, attempt_no)` 唯一键反向扫描。
+
+#### 事件查询索引
+
+[DEC-026](ARCHITECTURE.md#事件列表分页) 的 B-tree 索引将等值条件放在前面，随后是各表的时间列和本表主键。单租户带设备或目标筛选时选对应的联合索引。前三类列表另规划不以租户开头的时间索引，以支持授权后的全局顺序。投递列表只允许单租户。索引不能代替租户校验。
+
+原始日志单租户续页的查询形状如下。首页省略最后一项行值比较，参数 `:take` 为页大小加一。此例没有关键词过滤，完整授权、筛选与关联要求见[架构说明](ARCHITECTURE.md#事件列表分页)。
+
+```sql
+SELECT id, received_at
+FROM raw_events
+WHERE tenant_id = :tenant_id
+  AND received_at >= :from_utc AND received_at < :to_utc
+  AND (received_at, id) < (:last_time, :last_id)
+ORDER BY received_at DESC, id DESC
+LIMIT :take
+```
+
+标准事件改用 `event_time`，隔离记录用 `failed_at`，投递记录用 `created_at`。排序时间在记录存续期间保持不变，不用可变的更新时间、重试时间或关联表 ID。按 P3-06、P4-10、P5-08、P6-01 分期迁移。对照过滤选择性、排序、读取页数和写入成本验证索引，分区仍待实测后评估。本轮无实际迁移。
 
 ### 8.3 `delivery_attempts`（V1 必需）
 
@@ -805,6 +824,7 @@ ALTER TABLE device_endpoints
 
 | 日期 | 版本 | 变更 | 关联迁移 |
 |---|---|---|---|
+| 2026-12-15 | V1.12 | DEC-026 统一查询排序、复合索引与清理扫描 | 无（P3 至 P6 待实施） |
 | 2026-12-15 | V1.11 | DEC-025 限定批量条数与 T1 成对提交 | 无（P2-01、P3-06 待实施） |
 | 2026-12-14 | V1.10 | DEC-024 明确端点唯一性、协议约束、白名单和在线写入要求 | 无（P2-01、P3-06 待实施） |
 | 2026-12-14 | V1.9 | DEC-023 明确 Syslog 目标约束、安全输出错误码与正文独立性 | 无（P6-01 待实施） |

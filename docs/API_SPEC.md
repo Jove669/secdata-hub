@@ -1,6 +1,6 @@
 # SecData Hub API 接口规范
 
-> 文档版本：V1.13
+> 文档版本：V1.14
 > 文档状态：设计草案（未实现）
 > 最后更新：2026-12-15
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　数据结构：[DATA_MODEL.md](DATA_MODEL.md)
@@ -37,7 +37,7 @@
 }
 ```
 
-列表响应：
+页码列表响应示意（如设备列表）。事件类列表的 `page` 结构见[事件游标契约](#事件游标契约)。
 
 ```json
 {
@@ -114,10 +114,29 @@
 | 场景 | 方式 | 默认 | 上限 |
 |---|---|---|---|
 | 配置类列表（租户/设备/模板/目标） | `page` + `pageSize` | 20 | 100 |
-| 事件类列表（原始/标准/隔离/投递） | 时间范围 + `before`（keyset） 或 `page`（V1 简化实现） | `pageSize=50` | 200 |
-| 时间范围 | `from` / `to`（ISO 8601） | 最近 24h | 单次跨度 ≤ 31 天 |
+| 事件类列表（原始、标准、隔离、投递） | 固定时间范围 + `before` 游标，首页省略 | `pageSize=50` | 200 |
+| 事件列表时间范围 | `from` / `to`（ISO 8601 UTC） | 最近 24 小时 | 单次跨度 ≤ 31 天 |
 
 超过上限必须返回 `400 VALIDATION_ERROR`，**不允许静默截断**（静默截断会让人误判数据完整性）。
+
+#### 事件游标契约
+
+[DEC-026](ARCHITECTURE.md#事件列表分页) 适用于以下四个列表。其他按页码查询的接口继续返回总数。事件列表不接受 `page`、`offset` 或自定义排序。`pageSize` 为 1 至 200 的整数，省略取 50。
+
+| 接口 | 时间范围与第一排序列（降序） | 同一时间的次序 | 范围 |
+|---|---|---|---|
+| `GET /raw-events` | `received_at` 接收时间 | 原始记录 ID 降序 | §6 |
+| `GET /events` | `event_time` 事件时间 | 标准事件 ID 降序 | §6 |
+| `GET /quarantined-events` | `failed_at` 隔离失败时间 | 隔离记录 ID 降序 | §6 |
+| `GET /deliveries` | `created_at` 投递记录创建时间 | 投递记录 ID 降序 | §7 仅单租户 |
+
+1. **首页。** 不传 `before`。`from` 和 `to` 必须成对提供或一起省略。省略时服务端取一次当前 UTC 时间为上界，下界往前 24 小时。区间 `[from,to)` 包含起点、排除终点，跨度须为正且不超过 31 天。时间精度最多微秒。
+2. **响应。** 保留 `data` 数组和 `meta`。`page` 只含 `pageSize`、`from`、`to`、`hasMore` 和 `nextBefore`。两项时间回显实际窗口。存在下一条可见记录时，`hasMore=true`，`nextBefore` 指向本页最后一条返回记录。末页和空页均返回 `hasMore=false`、`nextBefore=null`。不返回页码、`total` 或 `totalPages`。单个事件的 `deliverySummary.total` 仍按 §6 返回。
+3. **续页。** 原样带回窗口、范围、筛选条件和相同的有效 `pageSize`，把 `nextBefore` 作为 `before`。带游标却不传完整窗口返回 400。换条件从首页开始。上一页由客户端重放上一次请求的边界，回到首页时也沿用已确定的窗口。主动刷新才重新计算相对时间。
+4. **错误。** 参数缺失、重复、越界或混用分页方式返回 400 `VALIDATION_ERROR`。每页按 §1.6 独立认证、授权和审计。范围与权限拒绝沿用原错误码。对有权查询的目标，游标为空、超过 1024 个 ASCII 字符、非规范编码、过期、验签失败或上下文不匹配，统一返回 400 `VALIDATION_ERROR`，安全字段为 `before`，不回显值或细分原因。服务端签名密钥不可用返回 503 `DEPENDENCY_UNAVAILABLE`。查询超时返回 504 `UPSTREAM_TIMEOUT`，不得伪造末页。
+5. **一致性。** 每页按当次可见数据查询，固定窗口不冻结数据。已越过位置的迟到日志须刷新才能看到。后续结果可能随删除、状态变化和预览到期而变化。
+
+**请求示意（未实现）**　首页 `GET /raw-events?tenantId=<uuid>&pageSize=2`。续页 `GET /raw-events?tenantId=<uuid>&pageSize=2&from=<page.from>&to=<page.to>&before=<page.nextBefore>`。尖括号代表待替换值，使用查询参数编码，禁止把实际请求串写入日志。
 
 ### 1.5 并发与幂等
 
@@ -554,17 +573,18 @@ Cache-Control: no-store
 |---|---|
 | `tenantId` | 单租户列表必填。仅显式 `scope=all` 可替代，二者互斥 |
 | `deviceId` | 可选 |
-| `from` / `to` | 时间范围，事件时间维度（标准事件用 `event_time`，原始用 `received_at`） |
-| `status` | 按状态过滤（取值见 `DATA_MODEL.md` §11） |
+| `from` / `to` | 按[事件游标契约](#事件游标契约)分别取接收时间、事件时间或隔离失败时间 |
+| `status` | 原始记录按处理状态，标准事件按投递汇总状态，隔离记录按 `resolution_status`。取值见 DATA_MODEL §11 |
+| `errorCode` | 仅隔离列表，按稳定错误码过滤 |
 | `keyword` | 只匹配已授权且允许展示的脱敏预览或安全摘要。不得对隐藏原文做匹配、计数或生成命中片段 |
-| `page` / `pageSize` | 见 1.4 |
+| `before` / `pageSize` | 见 §1.4。三个列表的 `scope=all` 仍须逐页核对权限和审计 |
 
 规则：
 
 - `event:read` 仅授予查询资格。原始日志列表、详情和隔离详情只返回安全元数据和 `preview`，不暴露 `raw_message`、`rawMessage` 或全文下载。平台管理员和 `scope=all` 同样适用。依靠记录 ID、时间、状态、模板版本与关联 ID 追溯。
 - 服务端从允许展示的字段生成摘要，先递归过滤对象和数组中的敏感值，再按 Unicode 码点截取前 512 个字符。原文即使更短也不得直接返回。`truncated` 仅表示安全摘要超长，超限为 `true`，否则为 `false`。无法安全提取、格式异常或过滤失败时返回 `preview: null`、`truncated: false`，不回退到原文。
 - **正文到期（DEC-021）。** 原始列表、原始详情和隔离详情按同一 UTC 查询时刻判定。达到[展示期限](DATA_MODEL.md#保留期限)后，即使因任务保护暂缓物理删除，也只显示可见元数据，返回 `preview: null`、`truncated: false`。同样适用于已清理或异常缺失的正文。禁止用原文参与关键词命中、计数或报告，不得从标准事件反推预览。标准事件按独立授权、过滤和期限查询。
-- 例如已授权的 `GET /raw-events/{rawEventId}` 在第 31 天仍有记录时返回 200，预览为空。元数据已清理则详情按 §1.6 返回 404 `RESOURCE_NOT_FOUND`，列表与总数不含该记录。禁止通过空预览推断物理删除已完成。
+- 例如已授权的 `GET /raw-events/{rawEventId}` 在第 31 天仍有记录时返回 200，预览为空。元数据已清理则详情按 §1.6 返回 404 `RESOURCE_NOT_FOUND`，列表和续页判断均排除该记录。禁止通过空预览推断物理删除已完成。
 - 标准事件 `message`、`eventData`、样例、模板结果、投递摘要及报告同样先过滤。仅输出已知安全字段和通过类型、取值校验的值，如受限枚举和合法端口。移除凭证、未知键和自由文本中的不确定内容，敏感定位字段用固定占位符。禁止透传原始嵌套对象。管理响应不改变库内原文或事件数据。
 - 例如 `GET /events?tenantId=<uuid>` 按单租户查询。三个列表显式 `?scope=all` 时，须同时具备平台身份、`event:read` 和 `event:read:all`，并写审计，缺权限返回 403。两个参数均缺或同时出现返回 400，包括平台管理员。
 - 时间跨度超限、`pageSize` 超限一律 400，不静默裁剪。
@@ -654,7 +674,11 @@ Syslog 的 `delivered` 仅表示本地发送完成。`lastHttpStatus`、`httpSta
 
 **投递查询。** `GET /deliveries?tenantId=<uuid>` 按创建时间、目标和状态过滤。每行代表一个 `(eventId, destinationId)`，返回 `deliveryId`、`eventId`、`destinationId`、`status`、`version`、`destinationVersion`（本轮核准）、`currentDestinationVersion`（目标当前版本）、`attempts`、`roundAttempts`、`inFlight`、`nextAttemptAt`、`createdAt`、`deliveredAt`、`lastErrorCode`、`lastHttpStatus`。可空值没有内容时为 `null`。`inFlight` 表示尚有未结束尝试，租约到期而未回收时仍禁止人工重试。
 
+投递列表按[事件游标契约](#事件游标契约)翻页，仅允许 `tenantId`，不支持 `scope=all`。列表筛选 `destinationId`、`status` 和可选的 `deliveryId` 均需绑定到游标。一个投递记录只占一行，尝试数不影响分页。
+
 `attemptsDetail` 为按 `attemptNo` 降序的数组，无尝试时为 `[]`。每项提供 `attemptNo`、`destinationVersion`、`startedAt`、`finishedAt`、`result`（`in_flight/success/failed/unknown`）、`errorCode`、`httpStatus` 及可安全展示的 `responseSnippet`。在途结束时间为空，结果未知不得展示为送达。禁止输出处理者、租约、凭证或响应原文。列表默认每条仅嵌入最新 10 次，`hasMoreAttempts` 明示剩余。查更早记录时用同一列表的 `deliveryId` 和排他的正整数 `beforeAttemptNo`，保留原租户和时间范围。缺 ID 或非法游标返回 400，越权资源按 §1.6 处理。事件详情同样限制嵌入明细。
+
+`beforeAttemptNo` 仅翻指定记录的尝试明细，与外层 `before` 互斥，混用返回 400。重查该记录时保留窗口与筛选，不移动前端外层列表位置。明细续页仍按 `attemptNo` 降序，取严格小于边界的最多 10 次。
 
 ### 手动重试契约
 
@@ -760,9 +784,7 @@ Syslog 的 `delivered` 仅表示本地发送完成。`lastHttpStatus`、`httpSta
 
 ## 11. 待决事项
 
-| ID | 问题 | 阻塞阶段 | 备选 |
-|---|---|---|---|
-| `OPEN-010` | 事件列表分页用 keyset 还是 offset | 3 | A. offset（简单，深页慢）；B. keyset `(event_time, id)`（稳定快，无法跳页） |
+本节待决项已全部定稿。`OPEN-010` 于 2026-12-15 转为 [DEC-026](ARCHITECTURE.md#事件列表分页)，见 §1.4、§6 和 §7。
 
 > `OPEN-003` `OPEN-009` `OPEN-011` 已于 2026-12-08 定稿，转为 `ARCHITECTURE.md` 的 `DEC-006` `DEC-007` `DEC-008` `DEC-009`，同时落地到本文 §1.7 与 §2。本文档不再保留这三项。
 
@@ -772,6 +794,7 @@ Syslog 的 `delivered` 仅表示本地发送完成。`lastHttpStatus`、`httpSta
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-15 | V1.14 | DEC-026 确定事件列表游标、窗口、过滤和错误契约 |
 | 2026-12-15 | V1.13 | DEC-025 说明批量配置、NDJSON 整体提交和过载响应 |
 | 2026-12-14 | V1.12 | DEC-024 补齐协议声明、端口分配和 Webhook 拒收契约 |
 | 2026-12-14 | V1.11 | DEC-023 补充 Syslog 目标示例、校验、测试和重试说明 |

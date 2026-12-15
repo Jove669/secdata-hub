@@ -1,6 +1,6 @@
 # backend —— 管理 API
 
-> 文档版本：V1.11
+> 文档版本：V1.12
 > 文档状态：部分实现
 > 最后更新：2026-12-15
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
@@ -39,6 +39,7 @@ tests/                 # unit / integration / e2e
 ## 关键约束
 
 - P1 按 [ADR-003](../docs/adr/ADR-003-tenant-authorization-context.md) 逐请求校验有效成员或平台权限。租户业务 repository 只接收后端已验证范围，关联、分页、统计和写入同样受限。
+- P3 至 P6 按 [DEC-026](../docs/ARCHITECTURE.md#事件列表分页) 在服务层验证查询范围与签名，在 repository 绑定时间和 UUID 边界。先按可见主记录判断续页，再加载明细。禁止查询隐藏正文来判断是否还有下一页。
 - `tenant_id` 只来自认证上下文，绝不来自请求体。
 - 权限码判定与租户范围判定**两者都要**；跨租户时按目标租户重算权限，不能用 `/auth/me` 返回的并集。
 - 按 API_SPEC §1.6 区分路径、查询和资源归属。管理请求体声明租户归属返回 400，显式越权返回 403，不可见资源返回 404。禁止默认首个租户或全量。
@@ -86,6 +87,7 @@ tests/                 # unit / integration / e2e
 
 ## 变更记录
 
+- 2026-12-15 · V1.12 · DEC-026 登记后端分页职责。
 - 2026-12-15 · V1.11 · DEC-025 补充接入批量参数校验。
 - 2026-12-14 · V1.10 · DEC-024 明确端点分配、事务与冲突处理。
 - 2026-12-14 · V1.9 · DEC-023 明确 Syslog 配置校验和测试边界。

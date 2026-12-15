@@ -1,8 +1,8 @@
 # SecData Hub
 
-> 文档版本：V1.10
+> 文档版本：V1.11
 > 文档状态：部分实现
-> 最后更新：2026-12-14
+> 最后更新：2026-12-15
 > 上级索引：[文档地图](docs/INDEX.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -93,8 +93,10 @@ secdata-hub/
 │   │   ├── ADR-005-account-lifecycle-and-audit.md # 账户生命周期与审计事务
 │   │   ├── ADR-006-test-database-isolation.md     # 测试库隔离
 │   │   ├── ADR-007-safe-logging-and-errors.md     # 日志与异常保护
-│   │   └── ADR-008-development-startup.md         # 开发启动与恢复
+│   │   ├── ADR-008-development-startup.md         # 开发启动与恢复
+│   │   └── ADR-009-event-pagination.md            # 事件列表分页
 │   └── learning-notes/        # 技术学习笔记（每个模块一篇）
+│       └── 009-postgresql-indexes-and-partitioning.md  # 复合索引与游标
 ├── backend/                   # 管理 API（模块化单体）
 │   ├── app/{main.py,api,core,models}
 │   ├── migrations/            # Alembic（0001 空基线）
@@ -278,6 +280,7 @@ cd frontend && npm install && npm run dev
 
 ## 变更记录
 
+- 2026-12-15 · V1.11 · DEC-026 登记事件分页决策与学习笔记。
 - 2026-12-14 · V1.10 · DEC-024 区分接收端口示例与当前实际部署。
 - 2026-12-14 · V1.9 · P0.6-07 增加真实环境验收入口并标明未验证范围。
 - 2026-12-14 · V1.8 · P0.6-06-C 区分手动核验和启动脚本目标，补充凭证、构建与就绪风险。
