@@ -1,8 +1,8 @@
 # 开源门面与初期规范化：实施方案与落地状态
 
-> 文档版本：V1.0
-> 文档状态：**已落地（2026-12-10）**，含未完成项与推迟项
-> 最后更新：2026-12-10
+> 文档版本：V1.2
+> 文档状态：部分实现
+> 最后更新：2026-12-13
 > 上级索引：[INDEX.md](INDEX.md)　｜　定位：[PROJECT_CHARTER.md](PROJECT_CHARTER.md)　｜　版本记录：[CHANGELOG.md](../CHANGELOG.md) 0.2.0
 
 本文解决一个问题：**项目要在明年 3 月收工时能直接作为公开仓库展示，现在缺哪些"门面"和"规矩"，哪些必须现在补、哪些可以等模块开发时再补。**
@@ -27,16 +27,16 @@
 | A6 | Issue / PR 模板 | 收到的报告质量决定维护成本 | 模板强制要求复现步骤、阶段、验证输出 |
 | A7 | CI（lint + test + build） | 没有 CI 就无法自证"测试是真的" | PR 上能看到两个 job 的结果 |
 | A8 | 命名与结构约定 `CONVENTIONS.md` | 命名散落各处，越写越乱 | 目录/文件/代码/DB/API/分支/提交全覆盖 |
-| A9 | 本地门禁 `scripts/check.sh` | CI 只在上传时跑，本地没有一致的门禁 | 与 CI 同一套检查，一条命令 |
+| A9 | 本地门禁 `scripts/check.sh` | CI 只在上传时跑，本地没有一致的门禁 | 一条命令运行本地检查，差异见 §4 |
 | A10 | 版本记录 `CHANGELOG.md` | 面试官/访客想知道"什么时候做了什么" | Keep a Changelog 格式，含已知限制 |
 
 ### B. 模块开发阶段再补（现在做会变成空壳）
 
 | # | 项 | 为什么推迟 | 触发时机 |
 |---|---|---|---|
-| B1 | 覆盖率门槛（`--fail-under`） | 现在只有 14 个测试，设阈值是假精确 | P5 完成、核心链路有测试后，从 60% 起 |
+| B1 | 覆盖率门槛（`--fail-under`） | 现有记录不足以确定阈值 | P5 完成后收集核心链路基线，P8-01 根据 [分层报告](TEST_PLAN.md#81-后端pytest) 确定数值 |
 | B2 | `CODEOWNERS` | 单人项目，指给自己没有意义 | 有第二个贡献者时 |
-| B3 | Dependabot / Renovate | 现在依赖少、无 remote，只会制造噪音 | 仓库推到 GitHub 且 P1 完成 |
+| B3 | Dependabot / Renovate | 已推送到 GitHub，版本更新 PR 暂缓 | 仓库推到 GitHub 且 P1 完成 |
 | B4 | Release / tag 流程（release-please 等） | 还没有可发布的东西 | 第一次对外"可用版本"（预计 P5 后） |
 | B5 | 架构图/截图/演示 GIF 进 README | 现在只有骨架，截图没有信息量 | P3/P5 有可演示链路后 |
 | B6 | 英文 README | 春招面向国内，当前中文更有效 | 若要投外企/远程岗位 |
@@ -117,7 +117,7 @@ remote: - 4 of 4 required status checks are expected.
 | `.github/pull_request_template.md` | 阶段、数据/接口变化、验证输出、7 项自查 |
 | `docs/CONVENTIONS.md` | 目录职责、文件/代码/DB/API/环境变量命名、分支与提交 |
 | `docs/OPEN_SOURCE_BASELINE.md` | 本文（方案 + 状态 + 手动清单） |
-| `scripts/check.sh` | 本地门禁，与 CI 同套检查；`--full` 额外跑前端构建 |
+| `scripts/check.sh` | 本地门禁，含本地隐私扫描；`--full` 额外跑前端构建 |
 
 配套修复（都是上一轮审计发现的问题）：
 
@@ -140,9 +140,9 @@ remote: - 4 of 4 required status checks are expected.
 | 本地（全） | `./scripts/check.sh --full` | 上述 + 前端构建 |
 | 本地（跳过隐私扫描） | `./scripts/check.sh --no-pii` | 仅当确认误报时使用 |
 | CI | `.github/workflows/ci.yml` | lint + test + build，Python 3.11/3.12/3.13 三版本（**不含 PII 扫描**：名单是本机文件，CI 无法也不能携带） |
-| 未纳入 CI | `pytest -m integration` | 需要真实 PG/Redis；由人本地跑，结果写进 `TEST_PLAN.md` |
+| 未纳入 CI | `SECDATA_INTEGRATION=1 python -m pytest -m integration` | 需要真实 PG/Redis，执行后将结果写入 `TEST_PLAN.md` |
 
-**PII 扫描为什么只在本地**：名单里是维护者的真实姓名/邮箱，放进 CI 等于把要保护的东西公开。CI 跑通用模式也就够了（本仓库最终会加，见 §6）。
+**本地扫描范围**　自定义名单仅保存在本机。当前 CI 不执行 `check.sh` 的隐私或凭证扫描。缺少前端依赖时本地脚本会跳过前端检查，核对结果时须查看各项实际输出。
 
 **为什么集成测试不进 CI**：GitHub Actions 起 service container 能做，但会增加 CI 复杂度与时长，且当前阶段收益低于成本。等 P5（消息可靠性）有真实集成需求时再评估——这条本身就是个待决项，记在这里而不是假装已经解决。
 
@@ -157,7 +157,7 @@ git ls-files | grep -c LICENSE  # 应为 1
 python -c "import tomllib;d=tomllib.load(open('pyproject.toml','rb'));print(d['project']['license'])"
 ```
 
-GitHub 侧（C1–C5）需要在推送后手动确认，**未完成前不宣称"已开源就绪"**。
+2026-12-13 已核对 [PR #2 和 main 的 CI 成功记录](TEST_PLAN.md#83-ci)。这两次运行仅验证 §4 的 CI 项。GitHub 后台状态沿用 §1 的 C1–C6 记录。
 
 ---
 
@@ -165,13 +165,15 @@ GitHub 侧（C1–C5）需要在推送后手动确认，**未完成前不宣称"
 
 | 项 | 原因 | 何时验证 |
 |---|---|---|
-| CI 实际运行结果 | 本机无 GitHub remote，workflow 未被执行 | 推到 GitHub 后第一次 PR |
+| 仓库 topics | C1 尚未补齐 | 按 §1 清单核对 |
 | `docker compose config` 对必填变量的报错行为 | 本机无 Docker | 装 Docker 后跑一次 `docker compose -f deploy/docker-compose.yml config`（不设 `POSTGRES_PASSWORD` 时应报错） |
-| 分支保护、secret scanning | 需要仓库后台操作 | 见 §1 C 清单 |
-| 覆盖率 | 未设阈值（有意） | P5 后 |
+| Push protection | C4 尚未单独核验，分支保护已有 §1.1 的验证记录 | 在仓库后台单独确认 |
+| 覆盖率 | 未设阈值，报告配置待补 | P5 后收集基线，P8-01 定门槛 |
 
 ## 变更记录
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-13 | V1.2 | P0.6-06-A 按已确认的覆盖率计划修订 B1，移除预设的 60% 起点，现行 CI 不变 |
+| 2026-12-13 | V1.1 | P0.6-01 补 CI 证据，核对本地门禁与后台设置余项。 |
 | 2026-12-10 | V1.0 | 首次建立：优先级 A/B/C 分档、落地清单、门禁说明、验收方式、未验证项 |

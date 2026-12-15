@@ -1,5 +1,10 @@
 # SecData Hub
 
+> 文档版本：V1.10
+> 文档状态：部分实现
+> 最后更新：2026-12-14
+> 上级索引：[文档地图](docs/INDEX.md)
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)](pyproject.toml)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](frontend/package.json)
@@ -10,9 +15,10 @@
 
 > **English**: A multi-tenant security-log ingestion and normalization platform built as a **portfolio project** — demonstrating engineering process (requirement breakdown, module boundaries, reliability, testing, documentation) rather than commercial readiness. Asynchronous FastAPI + PostgreSQL + Redis Streams, four cooperating processes, single-machine Docker Compose deployment.
 
-> **本仓库当前状态：P0 工程初始化已完成，业务功能尚未实现。**
-> 已完成：可运行的后端骨架（探针 + 异步 DB/Redis 基础设施 + Alembic 基线）、前端工程骨架（Vite + Vue3 + TS + Element Plus + Pinia）、Docker Compose 编排、三个数据面进程入口、14 项单元测试。
-> 未完成：认证/租户/设备/解析/转发等全部业务功能（P1 起）；`docker compose` 起栈与真实库迁移因开发机无 Docker 未验证。
+> **当前处于 P0.6 基线整改，P1 业务开发尚未开始。**
+> 已交付后端探针、异步 DB/Redis 基础设施、Alembic 空基线、前端骨架和三个数据面进程入口。已核实 [PR 与主分支基础 CI 均通过](docs/TEST_PLAN.md#83-ci)。
+> 测试库隔离、日志脱敏和启动失败处理已完成设计，仍待实现。当前启动脚本可能误报就绪，见[快速开始](#快速开始)。
+> [P0 真实环境验收](docs/TEST_PLAN.md#真实环境验收流程)已完成设计。Compose 起栈、真实 PostgreSQL 迁移、三条集成测试、实际 HTTP 端口、Vite 代理与故障恢复均待实测。
 > 当前进度以 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) §1 为准，P0 细节见 [docs/P0_BASELINE.md](docs/P0_BASELINE.md)。
 
 ---
@@ -81,7 +87,13 @@ secdata-hub/
 │   ├── TEST_PLAN.md           # 测试策略、用例、演练剧本
 │   ├── DEPENDENCIES.md        # 依赖清单（唯一登记处）
 │   ├── P0_BASELINE.md         # P0 工程初始化交付说明
-│   ├── adr/                   # 重要决策的完整论证（ADR-001 / ADR-002）
+│   ├── adr/                   # ADR-001 会话协调、ADR-002 浏览器测试
+│   │   ├── ADR-003-tenant-authorization-context.md  # 租户选择与授权
+│   │   ├── ADR-004-sensitive-data-boundary.md     # 凭证与敏感数据保护
+│   │   ├── ADR-005-account-lifecycle-and-audit.md # 账户生命周期与审计事务
+│   │   ├── ADR-006-test-database-isolation.md     # 测试库隔离
+│   │   ├── ADR-007-safe-logging-and-errors.md     # 日志与异常保护
+│   │   └── ADR-008-development-startup.md         # 开发启动与恢复
 │   └── learning-notes/        # 技术学习笔记（每个模块一篇）
 ├── backend/                   # 管理 API（模块化单体）
 │   ├── app/{main.py,api,core,models}
@@ -104,7 +116,8 @@ secdata-hub/
 
 - Python ≥ 3.11（本次在 3.13 上验证）
 - Node ≥ 20（本次在 22 上验证）
-- Docker + Docker Compose（用于 PG / Redis；**未安装时只能跑单元测试**）
+- 依赖服务需要 Docker 与支持 `docker compose` 的 Compose 插件。下列示例从仓库根目录执行，使用 Bash。Windows 推荐 WSL2，原生 PowerShell 见[脚本说明](scripts/README.md#跨平台入口)。
+- 只在独立开发环境操作。确认 Docker 上下文、已有同名资源和端口属于本工作区。当前 Compose 使用固定容器名，多个副本可能互相冲突。首次起栈未实测，任何一步失败都应停止并按[部署说明](deploy/README.md#开发环境故障恢复)核对。
 
 ```bash
 git clone https://github.com/Jove669/secdata-hub.git
@@ -114,44 +127,54 @@ cd secdata-hub
 ### 1. 配置
 
 ```bash
-cp .env.example .env      # 生产必须修改数据库密码与所有密钥类变量
+test -f .env || cp .env.example .env
 ```
+
+替换示例占位值，核对 `POSTGRES_USER`、`POSTGRES_PASSWORD`、`POSTGRES_DB` 与宿主机 `DATABASE_URL` 指向同一身份和库。**模板中的密码与连接串当前不一致。** 留意宿主环境变量覆盖及 URL 特殊字符。已有数据库卷不会因修改 `.env` 自动更改密码。禁止提交或粘贴真实连接串。
 
 ### 2. 后端
 
 ```bash
 python -m pip install -e ".[dev]"     # 安装四个进程共用的分发包
-python -m pytest -q                   # 单元测试（默认不连真实依赖）
+python -m pytest -q -m unit           # 仅运行单元测试
 ```
 
 ### 3. 依赖服务（需要 Docker）
 
 ```bash
-docker compose -f deploy/docker-compose.yml up -d postgres redis
-./scripts/migrate.sh upgrade head     # 建库结构（P0 只有空基线）
-SECDATA_INTEGRATION=1 python -m pytest -m integration   # 验证 PG/Redis 连通
+docker compose --env-file .env -f deploy/docker-compose.yml config --quiet
+docker compose --env-file .env -f deploy/docker-compose.yml up -d postgres redis
+docker compose --env-file .env -f deploy/docker-compose.yml ps --all postgres redis
 ```
 
-### 4. 启动
+确认两项各有一个容器且均在运行、健康值为 `healthy`。初始化中可重复最后一条查询，按设计最多等待 90 秒。缺项、查询失败、异常或超时立即停止。`up -d` 返回成功不能证明依赖就绪。另用应用实际连接设置核实目标库、身份和连接权限，确认是允许迁移的开发库后再执行下列命令。
 
 ```bash
-# 管理 API → http://localhost:8000/healthz
-cd backend && uvicorn app.main:app --reload
+./scripts/migrate.sh upgrade head     # P0 只有空基线
+```
 
-# 三个数据面进程（P0 只做冒烟，无监听循环）
+集成测试须另行指定并核实隔离环境，不能直接沿用未经核实的开发库。准备妥当后按[后端测试说明](docs/TEST_PLAN.md#81-后端pytest)运行 `SECDATA_INTEGRATION=1 python -m pytest -m integration`。
+
+### 4. 宿主机启动（与第 5 节二选一）
+
+```bash
+# 终端一，从仓库根目录启动 API
+python -m uvicorn app.main:app --reload
+
+# 另一终端，从仓库根目录执行数据面冒烟（P0 无监听循环）
 python -m collector --once
 python -m processor --once
 python -m dispatcher --once
 
-# 前端 → http://localhost:5173
+# 单独终端，从仓库根目录启动前端 → http://localhost:5173
 cd frontend && npm install && npm run dev
 ```
 
-### 5. 一起起（可选）
+### 5. 容器启动 backend（可选，待整改）
 
-```bash
-./scripts/dev.sh --with-api      # 依赖 + backend（前端仍单独 npm run dev）
-```
+当前 `./scripts/dev.sh --with-api` 会请求启动依赖和 backend。现有脚本可能误报成功并打印固定连接串，构建上下文排除规则也待修正。先查看[镜像构建边界](deploy/README.md#backend-镜像构建边界)，避免在含真实凭证的工作区构建。不要与宿主机 API 同时占用 8000。前端仍单独启动。
+
+两种 API 启动方式都应检查 [本机就绪探针](http://127.0.0.1:8000/readyz)。须返回 200、`status=ready` 且两项依赖的 `ok` 均为真。容器方式还要核对三个目标均在运行且健康。请勿分享原始探针错误详情。完整目标行为见 [ADR-008](docs/adr/ADR-008-development-startup.md)。
 
 ### 当前可观测的端点
 
@@ -168,9 +191,9 @@ cd frontend && npm install && npm run dev
 |---|---|---|
 | frontend（开发） | 5173 | P0 已具备 |
 | frontend（生产 Nginx） | 8080 | P8 定稿 |
-| backend | 8000 | P0 已具备 |
-| collector syslog udp / tcp | 1514 | P3（分配策略待 `OPEN-001`） |
-| collector http | 8081 | P3 |
+| backend | 8000 | 宿主机示例默认回环，当前 Compose 映射 `8000:8000`，未限定回环，仅限隔离开发环境 |
+| collector syslog udp / tcp | 1514、1515 仅作示例 | P3 按 [DEC-024](docs/ARCHITECTURE.md#414-入站端点归属) 分协议为设备分配端口，当前未开放 |
+| collector http | 8081 仅作内部示例 | P3 规划，生产 Webhook 走 HTTPS 代理，当前未开放 |
 | postgres | 127.0.0.1:5432 | P0 compose，仅本机 |
 | redis | 127.0.0.1:6379 | P0 compose，仅本机 |
 
@@ -183,7 +206,7 @@ cd frontend && npm install && npm run dev
 **换人 / 换 AI 工具 / 开新对话时，从这两份开始：**
 
 1. 人类：读完本文件 → [docs/INDEX.md](docs/INDEX.md) → 按需进入具体文档。
-2. AI：读 `AGENTS.md`（规则）→ `docs/INDEX.md`（地图）→ `docs/DEVELOPMENT_PLAN.md`（现在处于哪一步）→ 本次任务相关的专项文档。
+2. AI：读 `AGENTS.md`（规则）→ `docs/INDEX.md`（地图）→ `docs/PROJECT_CHARTER.md`（定位）→ `docs/DEVELOPMENT_PLAN.md`（现在处于哪一步）→ 本次任务相关的专项文档。
 
 要加依赖、要跑测试、要判断"这个结论能不能对外说"，分别看 [DEPENDENCIES.md](docs/DEPENDENCIES.md)、[TEST_PLAN.md](docs/TEST_PLAN.md) §8、[ADR](docs/adr/)。
 
@@ -191,13 +214,13 @@ cd frontend && npm install && npm run dev
 
 ---
 
-## 前端认证契约
+## 前端认证契约（P1 计划）
 
-服务端对 Refresh Token 做**严格轮转**：每次刷新后旧 token 立即失效，无宽限窗口；已失效的 token 再次出现即判定凭证泄漏，吊销整条会话链（`family_id`）。
+服务端对 Refresh Token 做**严格轮转**。每次刷新后旧 token 立即失效，无宽限窗口。再次使用已轮转的 token 视为重放，吊销整条会话链（`family_id`）。其他撤销原因和过期按各自错误码处理。
 
 因此客户端必须做到（完整设计见 [ADR-001](docs/adr/ADR-001-refresh-single-flight.md)）：
 
-1. **同标签页单飞**：所有 401 共用一个刷新 Promise，不并发刷新。
+1. **同标签页单飞**　仅普通 Access Token 过期引发的刷新共用一个 Promise，避免重复发送。
 2. **跨标签页互斥**：用 Web Locks 保证同一时刻只有一个标签在刷新；拿到锁后先复核世代号，已被别的标签刷过就直接复用结果，不重复请求。
 3. **结果广播**：通过 BroadcastChannel 把新 access token 与登出事件同步给其它标签。
 4. **降级可用**：无 Web Locks / 无 BroadcastChannel 时有明确的降级路径与告警，**不假装支持多标签**。
@@ -205,6 +228,18 @@ cd frontend && npm install && npm run dev
 6. **REUSED 是终态**：不重试、不自动重登，直接清空会话并提示"会话异常"。
 
 > 为什么不为并发加宽限窗口：宽限等于允许多用一次旧 token，会直接削弱"发现凭证泄漏"这一唯一手段。宁可要求客户端排队，也不降低服务端检测强度——这是 `DEC-010` 的核心取舍。
+
+### 账户安全与审计（P1 计划）
+
+首次或重置后登录只能查看本人必要信息、改密和退出，改密后须重新登录。连续五次登录密码错误锁定账户。普通登出后，原 Access Token 最多还可使用 15 分钟。改密、重置、禁用或锁定提交后，新请求立即拒绝旧令牌，解锁不会恢复旧令牌。[ADR-005](docs/adr/ADR-005-account-lifecycle-and-audit.md) 说明了认证版本、审计事务和管理员恢复流程。
+
+### 租户选择与授权（P1 计划）
+
+每个标签页独立选择租户。后端逐请求校验成员关系、平台权限和资源归属。同一账号在 A 租户能登记设备，在 B 租户可能只有查看权。详见 [ADR-003](docs/adr/ADR-003-tenant-authorization-context.md) 和[权限矩阵](docs/DATA_MODEL.md) §3.6。
+
+### 凭证和日志展示（待实现）
+
+管理员提交初始或重置密码，服务端不回显。Webhook 路径凭证仅存摘要，遗失后更换。生产管理面和 Webhook 强制 HTTPS。管理端通过关联 ID 和最多 512 字符的脱敏预览追溯，不提供原始日志全文。[ADR-004](docs/adr/ADR-004-sensitive-data-boundary.md) 记录了交付与排障的取舍。
 
 ## 核心业务闭环（V1 的验收标准）
 
@@ -239,4 +274,12 @@ cd frontend && npm install && npm run dev
 | 报告安全漏洞 | [SECURITY.md](SECURITY.md)（**不要开公开 issue**） |
 | 了解命名与提交规范 | [docs/CONVENTIONS.md](docs/CONVENTIONS.md) |
 | 看改了什么 | [CHANGELOG.md](CHANGELOG.md) |
-| 本地跑门禁 | `./scripts/check.sh`（与 CI 同一套检查） |
+| 本地跑门禁 | `./scripts/check.sh`，与 CI 的覆盖差异见 [开源基线 §4](docs/OPEN_SOURCE_BASELINE.md#4-门禁说明) |
+
+## 变更记录
+
+- 2026-12-14 · V1.10 · DEC-024 区分接收端口示例与当前实际部署。
+- 2026-12-14 · V1.9 · P0.6-07 增加真实环境验收入口并标明未验证范围。
+- 2026-12-14 · V1.8 · P0.6-06-C 区分手动核验和启动脚本目标，补充凭证、构建与就绪风险。
+- 2026-12-13 · V1.7 · P0.6-05 区分重放、普通登出与敏感操作后的会话失效。
+- 2026-12-13 · V1.6 · P0.6-03 登记 ADR-004 与凭证和日志展示计划。

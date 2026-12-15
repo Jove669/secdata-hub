@@ -1,8 +1,13 @@
 # AGENTS.md — AI 编码工具规则与项目约束
 
+> 文档版本：V1.5
+> 文档状态：部分实现
+> 最后更新：2026-12-13
+> 上级索引：[docs/INDEX.md](docs/INDEX.md)
+
 > 适用对象：任何在本仓库工作的 AI 编码工具（Claude Code / Codex / Cursor / Copilot / WorkBuddy / 其他）。
 > 本文档与具体工具无关。若你的工具支持 `AGENTS.md` 自动注入，本文件即全局规则；若不支持，请在每次任务开始时要求人（或自行）读取本文件。
-> 最后更新：2026-12-08　｜　随项目阶段推进持续更新，规则本身也需要版本管理。
+> 项目规则持续生效。文档状态反映项目实施进度。
 
 ---
 
@@ -58,14 +63,16 @@ PostgreSQL、Redis（Streams）、FastAPI、Vue 3 + TypeScript、SQLAlchemy 2、
 
 ### 2.3 数据
 
-- 所有租户业务表必须带 `tenant_id`；`tenant_id` 永远来自认证身份派生，**绝不接受客户端传入**。
+- 租户业务数据必须带 `tenant_id`。客户端只可按契约在路径或查询参数选择目标。服务端按认证身份、有效成员关系或显式平台权限校验范围与归属，再按目标判权。业务写入只取已验证上下文，管理请求体声明租户归属一律返回 400（[DEC-014 / ADR-003](docs/adr/ADR-003-tenant-authorization-context.md)）。
 - 唯一约束、外键、非空约束尽量落在数据库层，不只靠应用代码。
 - 时间统一 `timestamptz` + UTC 存储；`@timestamp`（事件发生时间）与 `received_at`（平台接收时间）**永远分开**，不得互相顶替。
 - Schema 变更只能通过 Alembic 迁移，且必须同步更新 `docs/DATA_MODEL.md`。
 
 ### 2.4 安全
 
-- 不记录、不返回密码、Token、下游密钥、完整敏感日志正文。
+- 密码、Token、下游密钥与 Webhook 凭证不得写入日志、审计或错误信息，不得回显。仅普通登录、刷新成功时按 API_SPEC §1.7、§2 签发 Access Token 和 Refresh Cookie，CSRF 按双提交约定传递。初始与重置密码由管理员提交。
+- 首次或重置后登录只发受限 Access Token，不发刷新凭证。连续五次登录密码错误须锁定。本人改密、管理员重置、禁用、锁定须递增认证版本并撤销有效 refresh，解锁不得恢复旧凭证。安全状态与必需审计同事务（[DEC-016 / ADR-005](docs/adr/ADR-005-account-lifecycle-and-audit.md)）。
+- 原始日志按设计持久化，管理端禁止提供全文。先授权再脱敏，预览最多 512 字符，无法安全处理时隐藏。Webhook 路径凭证只存哈希，日志禁止记录实际路径（[DEC-015 / ADR-004](docs/adr/ADR-004-sensitive-data-boundary.md)）。
 - 下游凭证加密存储；密钥不硬编码、不进仓库。
 - 不新增任何网络监听、流量镜像、设备远程控制能力（这属于产品边界之外，无论需求怎么描述）。
 - 权限判断只在后端执行，前端隐藏按钮不算权限控制。
@@ -143,6 +150,9 @@ PostgreSQL、Redis（Streams）、FastAPI、Vue 3 + TypeScript、SQLAlchemy 2、
 | 进程数量、职责边界、进程间通信方式变化 | `ARCHITECTURE.md` + 对应目录 `README.md` | 更新拓扑图与职责表 |
 | 新增/修改表、字段、约束、索引、枚举值 | `DATA_MODEL.md` + Alembic 迁移脚本 | 更新表的字段表、索引表、枚举字典；标注迁移版本号 |
 | 接口路径、入参、出参、错误码、权限要求变化 | `API_SPEC.md` | 更新端点表与示例；同步 `docs/ARCHITECTURE.md` 的模块职责（如涉及） |
+| 租户选择、角色权限或跨租户授权变化 | `docs/adr/ADR-003-tenant-authorization-context.md` + ARCHITECTURE §3、§9.3 + DATA_MODEL §3、§4 + API_SPEC §1.6 与端点表 + TEST_PLAN + 前后端 README | 同步服务端范围、客户端选择、逐接口权限与审计、越权和撤权用例，角色职责变化须同步 PRODUCT_PLAN §3 |
+| 凭证交付、敏感字段、日志预览或脱敏边界变化 | `docs/adr/ADR-004-sensitive-data-boundary.md` + ARCHITECTURE + DATA_MODEL + API_SPEC + TEST_PLAN + SECURITY + 相关 README | 同步存储、传输、展示、日志、测试证据与失败时的限制，检查前后端和部署链路 |
+| 账户状态、受限登录、成员移除或审计事务变化 | `docs/adr/ADR-005-account-lifecycle-and-audit.md` + ARCHITECTURE §5、§9 + DATA_MODEL + API_SPEC + TEST_PLAN + SECURITY + 前后端 README | 核对令牌失效边界、有效成员约束、审计依赖及并发和恢复测试。涉及授权或凭证时同时同步 ADR-003、004 |
 | 解析器类型、模板配置格式、字段映射语法、模板生命周期变化 | `ARCHITECTURE.md` 第 7 章 + `DATA_MODEL.md`（模板相关表）+ `API_SPEC.md`（模板接口） | 三处同时改 |
 | 状态机取值或流转规则变化 | `ARCHITECTURE.md` 第 5 章 + `DATA_MODEL.md` 枚举字典 + `TEST_PLAN.md` 状态流转用例 | 三处同时改 |
 | 认证 / 令牌 / 前端会话协调机制变化 | `ARCHITECTURE.md` §9 + `docs/adr/`（新建或更新 ADR）+ `frontend/README.md` + `API_SPEC.md` §1.7 §2 + `TEST_PLAN.md` `TC-AUTH` | 改动必须同时给出「服务端契约」与「客户端义务」两侧；只改一侧视为未完成 |
@@ -222,3 +232,8 @@ PRODUCT_PLAN.md（产品范围）  >  ARCHITECTURE.md（架构与可靠性语义
 1. 计划书写了 21 章，但把架构、数据模型、API 全揉在一份文件里 → 改一个字段要在 53KB 文档里找五处 → 所以拆分了 `docs/`，**改内容请去对应专项文档，不要往 `PRODUCT_PLAN.md` 里加技术细节**。
 2. 计划书第 7 章已经指出「数据库写 + Redis 写不是原子事务」，这是全项目最容易被写错的地方 → 任何涉及这一段的实现，必须先对照 `ARCHITECTURE.md` 第 6 章，不要自己发挥。
 3. 文档里出现过「支持十万级 QPS」「零丢失」这类未验证结论的禁令 → 性能和可靠性结论只能在 `TEST_PLAN.md` 有真实测试记录后写入。
+
+## 变更记录
+
+- 2026-12-13 · V1.5 · P0.6-05 补充账户安全、受限签发与审计同步要求。
+- 2026-12-13 · V1.4 · P0.6-03 更新 §2.4 和 §5 的凭证与日志保护规则。

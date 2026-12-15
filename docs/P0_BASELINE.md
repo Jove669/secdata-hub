@@ -1,12 +1,14 @@
 # P0 工程初始化交付说明
 
-> 文档版本：V1.0
-> 文档状态：**P0 已完成（部分项受环境限制未验证，见 §6）**
-> 最后更新：2026-12-08
+> 文档版本：V1.5
+> 文档状态：部分实现
+> 最后更新：2026-12-14
 > 上级索引：[INDEX.md](INDEX.md)
 > 对应计划书：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) §5（技术架构）、§6（技术选型）、§9（数据库基线）、§16 阶段 0
 
 本文档是 P0 阶段（`DEVELOPMENT_PLAN.md` P0-01~P0-12）的交付说明：写了什么、为什么这么写、和计划书哪一条对应、哪些已验证、哪些还是假设。
+
+> §0–§5 保留 2026-12-08 的交付背景。2026-12-13 复核发现 P0-04、05、09 尚未完整验收，基础 CI 已由 P0.5 补齐。当前清单见 §6 与 [开发计划](DEVELOPMENT_PLAN.md)。
 
 **本阶段刻意没有实现任何业务功能**：没有登录、没有设备、没有解析、没有转发。`/api/v1` 是空的，数据库没有业务表——这是设计要求，不是遗漏（`backend/tests/unit/test_health.py::test_api_v1_has_no_business_routes_in_p0` 与 `test_config.py::test_no_business_tables_registered_in_p0` 会用测试守住这条线）。
 
@@ -102,7 +104,7 @@ SecData_Hub/
 |---|---|---|
 | Python | **ruff**（lint + format） | `select = E,F,I,UP,B,SIM,ASYNC`；行宽 100；`known-first-party = app/collector/processor/dispatcher` |
 | 前端 | **prettier** | 行宽 100、双引号、`trailingComma: all`；`vue-tsc --noEmit` 做类型门禁 |
-| 提交前 | 手动（CI 可选，P0-12 未做） | `ruff check . && ruff format --check . && pytest -q && npm run build` |
+| 提交前 | 12 月 8 日手动执行，后续 CI 见 §6 | `ruff check . && ruff format --check . && pytest -q && npm run build` |
 
 实际执行结果：`ruff check .` → All checks passed；`ruff format --check .` → 56 files already formatted。过程中修掉了 10 个问题（导入排序、行宽、`pytest.raises(Exception)` 过宽 → 改为 `ValidationError`）。
 
@@ -110,7 +112,7 @@ SecData_Hub/
 
 | 脚本 | 作用 | 备注 |
 |---|---|---|
-| `scripts/dev.sh` | 起 compose 依赖并等待健康；`--with-api` 额外起 backend | 无 docker 时给出明确报错而不是静默失败 |
+| `scripts/dev.sh` | 请求启用两项依赖，`--with-api` 追加 backend | 现有判断可能误报成功。尚未按 DEC-019 核验，见 §6 |
 | `scripts/migrate.sh` | alembic 封装，统一从仓库根执行 | 缺 `.env` 或 alembic 时明确提示 |
 | `scripts/seed.py` | 初始化数据**占位** | 打印 P1-02 计划写入的内容，非 `--dry-run` 时退出码 2，避免"跑了但什么没做"被当成功 |
 
@@ -118,14 +120,14 @@ SecData_Hub/
 
 | 计划书要求 | 交付 | 状态 |
 |---|---|---|
-| Git 仓库和分支约定 | `.gitignore`、`.editorconfig` | ✅（分支约定见 `AGENTS.md` §- 与 README，本阶段只用 main） |
+| Git 仓库和分支约定 | `.gitignore`、`.editorconfig` | ✅ 分支约定见 [CONVENTIONS §4](CONVENTIONS.md#4-分支与提交) |
 | 前后端工程初始化 | `backend/app/*`、`frontend/*` | ✅ |
 | Docker Compose | `deploy/docker-compose.yml`（postgres/redis/backend + healthcheck + 卷） | 文件完成，**未运行** |
 | PostgreSQL、Redis | compose 服务定义（PG 16、Redis 7，仅绑 127.0.0.1） | 同上 |
 | 环境变量配置 | `.env.example` + `Settings` | ✅ |
 | Alembic | `alembic.ini` + `migrations/env.py` + `0001` 空基线 | ✅ 离线通过，对库未跑 |
 | Pytest | `backend/tests/*` + pyproject 配置 + marker 分层 | ✅ 14 passed |
-| 基础 CI（可选） | 未做 | ⬜ 按 `DEVELOPMENT_PLAN` P0-12 标注为可选 |
+| 基础 CI（可选） | P0.5-06 已实现 | ✅ [GitHub Actions 运行记录](TEST_PLAN.md#83-ci) |
 
 ---
 
@@ -209,20 +211,20 @@ flowchart TD
 
 ### 2.5 数据流（P0 视角）
 
-**请求内**：`uvicorn → 请求 ID 中间件（生成/透传 X-Request-Id，绑定日志上下文）→ 路由 → [services → repositories → PG] → 响应`。
+**请求内**　当前 [请求 ID 中间件](../backend/app/main.py) 直接使用非空 `X-Request-Id` 或生成 UUID，绑定上下文，调用下游并在正常返回时设置响应头。格式校验、异常响应头和 `trace_id` 尚未按 DEC-018 验收。
 
 **进程启动**：`lifespan` 是唯一初始化点——`configure_logging → init_engine → init_redis → 记录 backend_started`；退出时逆序 `dispose_redis → dispose_engine`。这样保证"引擎未初始化时 `/healthz` 仍 200、`/readyz` 明确 503"，而不是启动即崩。
 
-**日志**：structlog 统一字段（timestamp/level/service/request_id），生产切 JSON 渲染；`service` 由各进程在 `configure_logging` 时绑定，因此四个进程的日志可以直接按 service 分流。
+**日志**　已有 [structlog 配置](../backend/app/core/logging.py)，支持控制台和 JSON，配置时绑定服务名，并按上下文附带请求 ID。尚需实测请求处理期间的服务名、异常格式化、标准流和独立进程输出。
 
 ### 2.6 非功能性设计（P0 已落地部分）
 
 | 维度 | P0 落地 | 后续 |
 |---|---|---|
 | 可靠性 | 探针语义分离（liveness 不依赖外部，readiness 拦流量）；连接池 `pool_pre_ping`；会话异常回滚 | 补偿扫描、幂等、重试（P5/P6） |
-| 可观测性 | 结构化日志 + request_id 贯穿 + 4 个进程统一字段 | Prometheus 指标（P3 起）、Grafana（P7） |
-| 安全 | 连接串/密钥只从环境变量；`.env*` 全忽略；PG/Redis 只绑 127.0.0.1；生产自动关 `/docs` | JWT 轮转、CSRF、凭证加密（P1/P6） |
-| 可运维性 | compose healthcheck + `depends_on: service_healthy`；`--once` 冒烟；脚本幂等提示 | 备份恢复、升级文档（P8） |
+| 可观测性 | 已有结构化日志配置和 HTTP 请求 ID 基础路径，安全缺口见 §6 | 四进程字段与过滤验证、Prometheus 指标（P3 起）、Grafana（P7） |
+| 安全 | PG/Redis 仅绑 127.0.0.1，生产关闭 `/docs`。连接串可通过环境变量覆盖，`Settings` 仍有开发默认值 | JWT 轮转、CSRF、凭证加密（P1/P6） |
+| 可运维性 | compose healthcheck + `depends_on: service_healthy`；`--once` 冒烟；重复启动保护待验证 | 备份恢复、升级文档（P8） |
 | 性能 | 异步 IO 全链路（asyncpg + redis.asyncio）；池参数可配 | 压测与调参（P8，需真实数据） |
 | 可测试性 | marker 分层（unit/integration/e2e），默认不连真实依赖；配置单例可重置 | Playwright E2E（P1-21） |
 
@@ -230,7 +232,7 @@ flowchart TD
 
 ## 3. 数据库详细设计
 
-> **字段级定义以 [DATA_MODEL.md](DATA_MODEL.md) 为唯一事实来源**（18 张表的类型、约束、索引、枚举都在那里）。本章只写 P0 需要定下来的结构、迁移与初始化方案，避免两处维护同一张表导致漂移。
+> **字段级定义以 [DATA_MODEL.md](DATA_MODEL.md) 为唯一事实来源**。本章只写 P0 需要定下来的结构、迁移与初始化方案，避免两处维护同一张表导致漂移。
 
 ### 3.1 设计原则（对齐 `DATA_MODEL.md` §1）
 
@@ -247,7 +249,7 @@ flowchart TD
 
 ### 3.2 实体关系总览
 
-完整 ER 图见 `DATA_MODEL.md` §2（18 张表）。核心链路：
+[DATA_MODEL §2](DATA_MODEL.md#2-实体关系总览) 的 ER 图涉及 20 个实体，含可选的 `delivery_attempts`。`0001` 空基线未创建业务表。核心链路如下。
 
 ```mermaid
 erDiagram
@@ -347,13 +349,15 @@ backend/migrations/versions/ # 0001_baseline.py（空迁移，仅建版本链）
 | A1 | **单分发包多进程**：四个进程共用一次 `pip install`，用不同命令启动 | 私有化单机部署，四份依赖声明会漂移 | 若改为四镜像/四包，需改 `pyproject.toml`、`Dockerfile`、`scripts/*`（`DEC-012`） |
 | A2 | 包管理器：**Python 用 pyproject + setuptools + pip；前端用 npm** | 环境已具备，无额外工具依赖 | 若换 uv/poetry/pnpm，所有文档命令需同步（`TEST_PLAN` §8、`ADR-002` §4） |
 | A3 | 后端端口 **8000**、前端 **5173**、PG **5432**、Redis **6379** | 常规约定，与 `README` 端口表一致 | 需同步 `README` §快速开始、`ARCHITECTURE` §10、compose |
-| A4 | `/healthz` 不查依赖、`/readyz` 查 PG+Redis | liveness 不能因依赖故障重启容器；readiness 必须拦流量 | 若要让 healthz 也查依赖，compose 会周期性重启容器 |
+| A4 | `/healthz` 不查依赖、`/readyz` 查 PG+Redis | 进程存活和应用就绪分开验证 | 当前 Compose 用前者检查 backend。单独标为 `unhealthy` 不会触发 `unless-stopped` 自动重启 |
 | A5 | P0 的 `/api/v1` **完全为空**，不建占位端点 | 避免假端点被前端依赖 | 若前端需要 mock 契约，另建 mock server（不放后端） |
 | A6 | 数据库表 **一张都不建**，只留空基线迁移 | 业务表属于 P1+；提前建会脱离 `DATA_MODEL` 演进 | P1-01 需要一次性建 8 张表 + `refresh_tokens` |
 | A7 | 前端全量引入 Element Plus | P0 求快 | 首包 1.07 MB（gzip 352 KB），P7 前应改按需引入 |
 | A8 | `alembic.ini` 保持纯 ASCII | 中文 Windows 下 locale=GBK 会崩 | 若改回中文注释，Linux/macOS 正常但 Windows 无法启动迁移 |
 
-### 5.2 待确认项
+### 5.2 首次交付时的待确认项（2026-12-08）
+
+后续进展：Q1 已在 P0.5 落地，Q2 沿用 `DEC-012` 的 pip + setuptools，Q3 的 [npm 锁文件](../frontend/package-lock.json) 已入库。Q4 涉及的真实环境验收仍待执行。 Q4 的本机替代环境不能作为 Compose 启动验收证据。
 
 | # | 待确认 | 影响 | 建议 |
 |---|---|---|---|
@@ -364,19 +368,29 @@ backend/migrations/versions/ # 0001_baseline.py（空迁移，仅建版本链）
 
 ### 5.3 与既有待决项的关系
 
-P0 不阻塞任何 `OPEN` 项，也不新增：`OPEN-001`（来源识别）在 P3、`OPEN-004`（补偿扫描）在 P5、`OPEN-010`（分页）在 P3 才会用到。当前 `OPEN` 共 8 条，见 `DEVELOPMENT_PLAN.md` §2。
+本次复核沿用 [开发计划 §2](DEVELOPMENT_PLAN.md) 的 8 条待决项。`OPEN-001` 涉及 P2 端点配置和 P3 来源识别，`OPEN-010` 涉及 P3 分页，`OPEN-004` 涉及 P5 补偿扫描。
 
 ---
 
-## 6. 未完成 / 未验证清单（不得省略）
+## 6. 复核结果与未完成项（2026-12-13）
+
+P0-12 的 PR 和主分支 CI 均已通过，范围见 [TEST_PLAN §8.3](TEST_PLAN.md#83-ci)。下表保留尚缺证据或实现的项目。
+
+**P0.6-07 补验顺序（已设计，未运行）**　先核对 06-A/B/C 的实现和测试证据，再按[真实环境验收流程](TEST_PLAN.md#真实环境验收流程)执行。逐项附上[运行记录](TEST_PLAN.md#真实环境验收记录模板)，覆盖异常、恢复及清理。旧的离线 SQL、构建或 CI 记录仅保留其原有证明范围。
 
 | 项 | 原因 | 补做方式 |
 |---|---|---|
-| Docker Compose 起栈 | 本机无 docker | 装 Docker Desktop 后 `docker compose -f deploy/docker-compose.yml up -d`，再跑 `pytest -m integration` |
-| `alembic upgrade head` 对真实 PG | 同上 | 起 compose 后 `./scripts/migrate.sh upgrade head && ./scripts/migrate.sh downgrade base` |
-| 集成测试 3 条 | 同上 | `SECDATA_INTEGRATION=1 python -m pytest -m integration` |
-| 前端 dev server 实际运行与代理转发 | 只做了 build | `npm run dev` 后访问 5173，确认 `/healthz` 经代理可达 |
-| 基础 CI | 可选任务 | P0-12 或随 P1 的 CI job 一起做 |
+| Docker Compose 起栈及必填变量检查 | 暂无真实运行证据 | 07 按 [TC-DEV-011~018](TEST_PLAN.md#开发启动验收) 验证镜像构建、必填变量、两种模式、旧卷、冲突、故障恢复与环境差异 |
+| P0-04 真实 PG 迁移 | 仅有离线 SQL 记录 | P0.6-07 按 [TC-DB-011~012](TEST_PLAN.md#数据库隔离验收) 核对实际目标，在 C 模式独立空库依次执行 `./scripts/migrate.sh upgrade head`、`./scripts/migrate.sh downgrade base`、再次升级，记录各步版本、失败处理和回收结果 |
+| 集成测试 3 条 | 历史运行跳过或排除 | 按 [TC-ENV-001~003](TEST_PLAN.md#环境与代理用例) 核实实际目标、三条测试节点和运行结果，再从独立 HTTP 客户端访问 8000。进程内测试无法证明真实端口可用 |
+| 前端开发服务器与代理 | 已验证构建，代理未实测 | 按 [TC-ENV-004~005](TEST_PLAN.md#环境与代理用例) 在 5173 严格绑定端口，对照直连和代理的 P0 404、请求 ID 与后端日志，验证后端不可达及恢复 |
+| P0-05 测试隔离 | [现有夹具](../backend/tests/conftest.py) 缺独立库与事务回滚，覆盖率配置待补。[ADR-006](adr/ADR-006-test-database-isolation.md) 仅为设计 | P0.6-06 验证 TC-DB-001~010 和 TEST_PLAN §8.1 分层报告。核对外层回滚、真实提交、误连保护和中断后清理 |
+| P0-09 日志处理 | [现有处理器](../backend/app/core/logging.py) 可格式化异常，未见统一过滤与追踪 ID。请求 ID 尚未校验 | 按 [ADR-007](adr/ADR-007-safe-logging-and-errors.md) 实施，06-B 验证 TC-SEC-001 和 TC-LOG-001~010 |
+| 探针异常详情 | [PG](../backend/app/core/db.py) 与 [Redis](../backend/app/core/redis_client.py) 将异常原文拼入返回值，[探针](../backend/app/api/health.py) 直接传给调用方。静态可见此路径，尚未证实实际泄漏内容 | 06-B 保留依赖状态和 503 断言，收紧 `detail`。07 用真实依赖补验 TC-LOG-011 |
+| 开发脚本 | [dev.sh](../scripts/dev.sh) 通过子串排除状态，查询失败可能被吞掉，等待耗尽仍打印就绪，输出包含固定连接串 | 06-C 验证 TC-DEV-001~010，修复假成功和输出问题，07 复验真实服务 |
+| 配置与已有卷 | [示例文件](../.env.example) 的 PG 初始化占位值与本机 URL 密码不一致，改密说明可能误导删卷 | 06-C 校正模板及说明，07 验证旧卷重启与数据保留 |
+| 镜像构建 | 忽略文件位于 deploy 子目录，构建上下文为仓库根。安装前未复制打包声明引用的 README 与 LICENSE | 06-C 修正构建输入，07 分别验上下文与镜像层，见[构建边界](../deploy/README.md#backend-镜像构建边界)。尚未确认实际泄漏或构建失败 |
+| 验收资源回收 | 缺独立环境的资源归属与回收证据 | TC-ENV-006 覆盖正常、失败与中断。复核测试资源无残留、对照数据无变化。归属未明或清理未完成时阻塞验收 |
 | Element Plus 按需引入 | 不在 P0 范围 | P7 前处理首包体积 |
 
 ---
@@ -385,4 +399,9 @@ P0 不阻塞任何 `OPEN` 项，也不新增：`OPEN-001`（来源识别）在 P
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-14 | V1.5 | P0.6-07 对齐补验顺序、真实端口与代理对照、回收和记录要求，保留历史证据 |
+| 2026-12-14 | V1.4 | P0.6-06-C 补录脚本误报、配置与镜像风险，校正健康状态和自动重启的关系 |
+| 2026-12-14 | V1.3 | P0.6-06-B 记录请求追踪、异常格式化与就绪探针差距，原验收证据保留 |
+| 2026-12-13 | V1.2 | P0.6-06-A 补充 P0-04、05 的测试验收依据，历史运行状态不变 |
+| 2026-12-13 | V1.1 | P0.6-01 区分原交付记录和当前复核，补记 CI 证据及待验收内容。 |
 | 2026-12-08 | V1.0 | P0 交付说明首次建立：工程骨架、架构细化、数据库设计与迁移/初始化方案、假设与待确认项、未验证清单 |

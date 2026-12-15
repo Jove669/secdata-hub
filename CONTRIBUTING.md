@@ -1,5 +1,10 @@
 # 贡献指南
 
+> 文档版本：V1.0
+> 文档状态：部分实现
+> 最后更新：2026-12-13
+> 上级索引：[文档地图](docs/INDEX.md)
+
 > 这是一个**求职作品集项目**（见 [docs/PROJECT_CHARTER.md](docs/PROJECT_CHARTER.md)），不是商业化产品。
 > 欢迎 issue 与讨论，但合并请求会按"是否能被验证、是否守住边界"来审，而不是按功能多少。
 
@@ -23,7 +28,7 @@
 
 cp .env.example .env
 python -m pip install -e ".[dev]"        # 四进程共用的分发包
-python -m pytest -q                      # 单元测试，不连真实依赖
+python -m pytest -q -m unit              # 明确选择单元测试
 
 cd frontend && npm ci                    # 前端依赖（用 ci 而非 install，保证与 lock 一致）
 ```
@@ -38,7 +43,7 @@ SECDATA_INTEGRATION=1 python -m pytest -m integration
 
 ## 3. 提交前必须通过
 
-一条命令跑完所有门禁：
+从仓库根目录执行本地检查：
 
 ```bash
 ./scripts/check.sh
@@ -53,7 +58,7 @@ SECDATA_INTEGRATION=1 python -m pytest -m integration
 # 4) 前端 vue-tsc --noEmit / prettier --check
 ```
 
-CI 会跑同一套（外加 Python 3.11/3.12/3.13 矩阵与前端构建）。**CI 不绿不合并。**
+前端依赖缺失时脚本会跳过相应检查，须核对各项输出。`--full` 还会执行前端构建。CI 运行后端三版本矩阵和前端类型、格式、构建检查，不含本地隐私扫描与真实数据库集成测试。详见 [门禁说明](docs/OPEN_SOURCE_BASELINE.md#4-门禁说明)。**CI 不绿不合并。**
 
 ### 3.1 隐私名单（首次克隆后建议配置一次）
 

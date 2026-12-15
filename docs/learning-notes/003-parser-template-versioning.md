@@ -1,9 +1,12 @@
 # 003 解析模板版本化与可追溯性
 
-> 状态：设计意图（未实现）
+> 文档版本：V1.1
+> 文档状态：设计草案（未实现）
+> 最后更新：2026-12-13
+> 上级索引：[学习笔记](README.md)
 > 关联代码：计划路径 `processor/parsers/`、`processor/common/template_loader.py`、`backend/app/modules/parser_template/`
 > 关联文档：[ARCHITECTURE.md](../ARCHITECTURE.md) §7、[DATA_MODEL.md](../DATA_MODEL.md) §6、[TEST_PLAN.md](../TEST_PLAN.md) `TC-PAR-011~016`
-> 最后更新：2026-12-08
+> 敏感数据规则：[ADR-004](../adr/ADR-004-sensitive-data-boundary.md)
 
 ## 1. 这个技术解决什么问题
 
@@ -43,7 +46,7 @@ processor/validators/validator.py      必填 / 类型 / 枚举校验
 3. **事件固化版本**：`normalized_events` 同时存 `parser_template_id` 和 `parser_template_version`（整数），不是只存版本行的 id——后者在数据迁移时容易断链。
 4. **设备绑定指向具体版本**，不是"跟随最新"。这样发布新版本不会静默改变在跑设备的解析行为；升级是一次显式操作（绑定时写审计，记录 from/to）。
 5. **回滚 = 改绑定**，不是改历史版本内容。审计里能看出"什么时候谁把设备退回 v2"。
-6. **测试不落库**：`/parser-templates/{id}/test` 只做纯计算，返回原文 → 解析字段 → 映射结果 → 校验错误四段，让交付工程师能定位到底哪一环出错。
+6. **试解析不落业务库**　`POST /parser-templates/{templateId}/versions/{version}/test` 返回输入来源标记、解析字段、映射结果和校验错误。第一段由前端根据 `inputSource=client` 展示当前本地输入，其余各段先过滤，接口不回显样例。
 7. **缓存失效**：Processor 内存缓存 `(template_id, version) → 编译后的规则`，无 TTL 靠版本号变更失效（版本不可变，所以缓存天然安全）；设备改绑定时通过发布/订阅或短 TTL 兜底刷新——**该机制的具体选择在 P4 定稿并回填本节**。
 
 ## 5. 失败场景
@@ -63,7 +66,7 @@ processor/validators/validator.py      必填 / 类型 / 枚举校验
 | 用例 | 验证点 |
 |---|---|
 | `TC-PAR-001~010` | 各解析器的合法/非法输入、类型转换、必填、枚举、`event_data` 保留、时间兜底 |
-| `TC-PAR-011` | 测试接口四段输出完整，且不写任何表（断言库中记录数不变） |
+| `TC-PAR-011` | 同租户普通试解析返回四段结构，不写任何表，断言库中记录数不变。平台跨租户另由 `TC-SEC-011` 核对审计和样例不落库 |
 | `TC-PAR-012` | 修改已发布版本被拒（`OPEN-007` 定稿后按其实现断言） |
 | `TC-PAR-013/014` | 发布新版本 → 旧版 `superseded`；回滚 → 绑定指向历史版本，历史内容未变 |
 | `TC-PAR-016` | 同一条原始日志重复处理 → 事件数仍为 1，且版本号一致 |
@@ -83,3 +86,7 @@ processor/validators/validator.py      必填 / 类型 / 枚举校验
 2. 设备格式差异大 → 引入"模板继承/覆写"：公共模板 + 租户级差异字段覆写。
 3. 需要历史重放 → 建 `reprocess_jobs`，按时间范围 + 模板版本重放原始日志（需幂等保护与限流）。
 4. 解析性能成瓶颈 → 把编译后的规则缓存成字节码/预编译正则，或把热点解析器下沉到更快的运行时。
+
+## 变更记录
+
+- 2026-12-13 · V1.1 · P0.6-03 对齐试解析路径、四段结构与敏感样例保护。

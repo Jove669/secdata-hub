@@ -1,6 +1,10 @@
 # ADR-001 前端会话协调：同标签单飞 + 跨标签互斥，服务端严格轮转
 
-> 状态：**已接受（Accepted）**
+> 文档版本：V1.3
+> 文档状态：设计草案（未实现）
+> 最后更新：2026-12-14
+> 上级索引：[INDEX.md](../INDEX.md)
+> 决策状态：**已接受（Accepted）**
 > 决策编号：`DEC-010`（登记于 [ARCHITECTURE.md](../ARCHITECTURE.md) §11.2）
 > 决策日期：2026-12-08
 > 影响阶段：P1（认证实现）、P8（部署与验收）
@@ -39,7 +43,7 @@
 
 | 层 | 机制 | 作用域 | 作用 |
 |---|---|---|---|
-| L1 | 模块级 `refreshPromise`（single-flight）+ 世代号 `generation` | 当前标签页 | 同标签页所有 401 共用一次刷新 |
+| L1 | 模块级 `refreshPromise`（single-flight）+ 世代号 `generation` | 当前标签页 | 同标签页普通 access 过期的请求 共用一次刷新 |
 | L2 | Web Locks（`navigator.locks.request('secdata-hub:auth:refresh', {mode:'exclusive'})`） | 全浏览器同源 | 跨标签页互斥，保证同一时刻只有一个刷新在飞 |
 | L3 | BroadcastChannel（`secdata-hub:auth`） | 全浏览器同源 | 广播刷新结果/登出事件，避免"第二个标签白刷一次" |
 | L4 | 降级路径（§5） | 视能力而定 | L2 或 L3 不可用时的兜底 |
@@ -50,6 +54,7 @@
 2. **广播的是 access token 与其过期时间**，不是 refresh token（后者前端本来就拿不到）。
 3. **刷新失败要广播登出**，避免其它标签各自再撞一次 401。
 4. 刷新成功后，原请求**重放一次**；重放仍 401 → 登出，不进入循环。
+5. [ADR-005](ADR-005-account-lifecycle-and-audit.md) 限定下图及并发 401 场景为普通会话的 `AUTH_TOKEN_EXPIRED`。旧密码错误和受限会话不触发刷新。改密成功或收到 `AUTH_TOKEN_REVOKED` 后清空旧会话并广播退出，忽略旧会话的迟到响应与刷新广播。
 5. 刷新进行中的网络失败**不得缓存为"永久失败"**：释放锁、清理 `refreshPromise`，下次操作可重试，避免 UI 卡在 loading。
 
 ```mermaid
@@ -98,7 +103,7 @@ sequenceDiagram
 | **C** | 两者都不可用（老浏览器 / 非安全上下文 / 隐私模式限制） | 仅 L1 + 触发前 `0–300ms` 随机抖动 | 同上，概率更高；UI 必须在登出时给出"会话异常"解释，而不是静默跳转 |
 | **D**（拒绝） | — | 放宽服务端 / 把认证搬到 Service Worker 做单点 | 前者削弱检测（§3.1 明确否决）；后者 V1 过度设计，若将来要做须另立 ADR |
 
-**必须写进部署文档的前提**：Web Locks 与 BroadcastChannel 都要求 **secure context**（HTTPS 或 `localhost`）。私有化部署若以 `http://内网IP:8080` 访问，浏览器会视为非安全上下文，`navigator.locks` 不存在、`crypto` 部分能力受限 → **实际永远跑在 B/C 级**。因此 "生产必须 HTTPS" 从"安全建议"升级为 **"跨标签协调的功能前提"**（见 `deploy/README.md` 与 README 部署要求）。
+**部署前提**　生产必须使用 HTTPS。Web Locks 依赖安全上下文，BroadcastChannel 需独立检测。非安全上下文可能触发 B/C 级降级，受控开发环境不得据此推断生产可用性。
 
 ## 6. 失败与边界
 
@@ -132,10 +137,13 @@ frontend/src/auth/session.ts     内存态：accessToken / expiresAt / generatio
 frontend/src/auth/refresh.ts     L1 单飞 + 锁获取 + 复核 + 重放
 frontend/src/auth/coordinator.ts L2 Web Locks / L4 降级软锁
 frontend/src/auth/channel.ts     L3 BroadcastChannel 消息编解码
-frontend/src/auth/http.ts        fetch 封装：401 → 触发刷新 → 重放一次
+frontend/src/auth/http.ts        fetch 封装：普通 access 过期 → 触发刷新 → 重放一次
 ```
 
 **测试**：`TC-AUTH-023~032`（见 TEST_PLAN §3.1），含同标签并发、跨标签并发、跨标签复用、登出同步、降级路径、重放终态、刷新中断。
+另按 `TC-AUTH-059~060` 验证改密、撤销和受限会话不会误触发刷新。
+
+[DEC-021](../DATA_MODEL.md#清理顺序) 补充服务端历史边界。过早删除单行会令活跃家族漏掉重放。整族最晚到期满 7 天才可清理，仍存在的 `rotated` 记录先判重放。清理后查无记录返回 `REFRESH_TOKEN_INVALID`，与 `REFRESH_TOKEN_REUSED` 一样终止会话、不重试。无需新客户端锁。验收见 `TC-AUTH-061~063`。
 
 **文档**：本 ADR、README 前端认证契约、`frontend/README.md`、`ARCHITECTURE.md` §9、`TEST_PLAN.md`、`DEVELOPMENT_PLAN.md` P1。
 
@@ -156,7 +164,7 @@ frontend/src/auth/http.ts        fetch 封装：401 → 触发刷新 → 重放�
 ## 10. 仍未解决的风险（已知并接受）
 
 1. **降级模式下的竞态是真实的**：无 Web Locks 时两标签仍可能同时刷新，导致强制重新登录。缓解手段（抖动 + 意向广播 + 世代复核）只能降低概率，不能消除。**不接受**为此放宽服务端。
-2. **非 HTTPS 私有化部署会长期处于降级模式**：这是功能约束而非 bug，必须写进交付文档，由部署方决定是否启用 TLS。
+2. **非 HTTPS 的降级风险**　受控本地开发与演练需说明多标签强制重登风险。生产必须启用 HTTPS，见 [ADR-004](ADR-004-sensitive-data-boundary.md)。
 3. **`generation` 只在本浏览器同源内有效**：用户开两个不同浏览器访问同一账号，属于两条独立会话链，各自 refresh 会互相"看见"同一个 Cookie 的轮转结果 → 仍可能触发 `REUSED`。浏览器之间没有任何协调通道，**这是协议层面的固有限制**，需在运维文档中说明（建议同一账号单浏览器使用，或将来引入"按设备族隔离"的令牌策略，属 V2 议题）。
 4. **广播 access token 扩大了同源内暴露面**：接受，理由见 §4。
 5. **Service Worker 方案未评估到底**：若将来要求"真正单点认证代理"，需另立 ADR 并重新评估调试成本。
@@ -167,4 +175,7 @@ frontend/src/auth/http.ts        fetch 封装：401 → 触发刷新 → 重放�
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-14 | V1.3 | DEC-021 补充整族清理前后刷新失败的处理 |
+| 2026-12-13 | V1.2 | P0.6-05 明确普通会话过期才触发 401 刷新，受限、撤销与改密分支见 ADR-005 |
+| 2026-12-13 | V1.1 | P0.6-03 按 DEC-015 对齐生产 HTTPS 与受控演练说明，保留 DEC-010 的轮转、协调和验收要求 |
 | 2026-12-08 | V1.0 | 首次建立：确认方案 A（前端单飞 + 服务端严格轮转，无宽限窗口），定义 L1–L4 四层协调、三级降级、5 项否决方案、10 条验收标准、5 项残留风险 |

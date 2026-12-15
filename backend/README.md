@@ -1,15 +1,19 @@
 # backend —— 管理 API
 
-> 状态：**未实现**（P0 建骨架，P1 起实现业务）
-> 上级：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
+> 文档版本：V1.10
+> 文档状态：部分实现
+> 最后更新：2026-12-14
+> 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
 
-## 职责
+已实现 FastAPI 探针、异步数据库和 Redis 基础配置及 Alembic 空基线。`/api/v1` 暂无业务路由，P1 起逐步实现。
+
+## V1 目标职责
 
 模块化单体的 FastAPI 应用，提供 `/api/v1` 全部管理接口：认证、用户与角色、租户、设备、接入配置、解析模板、事件查询、下游目标、投递记录、指标、审计、报告。
 
 ## 边界（越界即错）
 
-- **不接收日志正文**。日志接入在 `collector/`，本服务不监听 Syslog/HTTP ingest 端口。
+- 生产日志只由 Collector 接入。管理面可按 API_SPEC §5.1 试解析单次样例，不保存样例或原文。
 - **不做解析**。解析在 `processor/`。
 - **不发下游**。转发在 `dispatcher/`。
 - 本服务可以读事件表用于展示，但不写 `normalized_events`（那是 Processor 的职责）。
@@ -34,14 +38,58 @@ tests/                 # unit / integration / e2e
 
 ## 关键约束
 
-- 每个查询必须带租户作用域；不提供"不带租户条件"的 repository 方法。
+- P1 按 [ADR-003](../docs/adr/ADR-003-tenant-authorization-context.md) 逐请求校验有效成员或平台权限。租户业务 repository 只接收后端已验证范围，关联、分页、统计和写入同样受限。
 - `tenant_id` 只来自认证上下文，绝不来自请求体。
 - 权限码判定与租户范围判定**两者都要**；跨租户时按目标租户重算权限，不能用 `/auth/me` 返回的并集。
-- 认证：access token 15 分钟（Bearer），refresh token 7 天（HttpOnly Cookie，库里只存 SHA-256 哈希，轮转 + 重放吊销），**不引入 Redis 黑名单**（`DEC-006`）。
-- `/auth/refresh` `/auth/logout` 必须过 `require_csrf` 依赖；其余接口只认 `Authorization` 头（`DEC-007`）。
-- 错误统一走 `{ "error": { "code", "message", "details" } }`，不泄漏堆栈。
+- 按 API_SPEC §1.6 区分路径、查询和资源归属。管理请求体声明租户归属返回 400，显式越权返回 403，不可见资源返回 404。禁止默认首个租户或全量。
+- 成员移除或角色变更提交后，新请求即使沿用旧令牌也必须重算。平台跨租户访问写审计，报告下载单独验导出权。 移除时保留历史，查询只取 `removed_at IS NULL` 的关系。重加须创建新 ID 并重新指定角色。
+- 普通会话使用 access token 15 分钟（Bearer），refresh token 7 天（HttpOnly Cookie，库里只存 SHA-256 哈希，轮转 + 重放吊销），**不引入 Redis 黑名单**（`DEC-006`）。
+- `/auth/refresh` 与携带 refresh Cookie 的 `/auth/logout` 必须通过来源与双提交 CSRF 校验。无 Cookie 的 Bearer 退出不执行 Cookie 撤销。其余受保护的管理接口只认 `Authorization` 头。
+- 管理 API 错误返回 `error.code`、安全 `message`、可选 `details` 和 `meta.requestId`。校验错误过滤输入，未知异常按 500 处理，不泄漏堆栈。
+- 按 [ADR-004](../docs/adr/ADR-004-sensitive-data-boundary.md) 实施。初始和重置密码只写入，使用 Argon2id。仅成功登录、刷新按契约签发令牌，Webhook 凭证只存摘要。下游密钥加密，响应仅返回配置状态。
+- 按 [ADR-005](../docs/adr/ADR-005-account-lifecycle-and-audit.md) 逐请求查 PostgreSQL 核对账户状态、用途和认证版本。首次及重置后只发受限 access，仅允许本人最小信息、改密、退出。改密、重置、禁用、锁定均递增版本并撤销全部有效 refresh。先锁用户再锁刷新记录，保留轮转历史。
+- P1-01 建审计表，P1-15 验证写入，再接 P1-03 登录。第五次连续登录密码错误须先提交计数、锁定、撤销与失败审计，再返回 401。业务异常回滚后另记失败，必需审计不可用返回 503。解锁限其他有权限的平台管理员，受控恢复另须授权、独立复核和审计。
+- [DEC-021](../docs/DATA_MODEL.md#清理顺序) 先锁用户再复核令牌家族，最晚过期满 7 天才可整族清理。事件查询以元数据为主，正文按需关联，过期后禁止通过搜索、计数或报告透露原文。维护授权独立于 API，成功审计与删除同事务。
+- 先授权，再按允许字段生成最多 512 字符的安全预览。禁止直接返回 ORM 全记录、原始异常、完整请求路径和敏感输入。无法安全处理时隐藏。P0.6-06 尚需补齐日志过滤。
 - 时间统一 UTC `timestamptz`。
+
+**设备登记（P2，待实现）。** 按 [DEC-024](../docs/API_SPEC.md#41-接入端点管理) 先核验路径租户与权限，再按部署许可集合分配端口。用数据库唯一约束处理并发争用，自动分配可在保存点回滚后换候选。设备、端点、接入配置与成功审计原子提交。停用保留绑定，配置写入和 Collector 复核使用[相同锁序](../docs/ARCHITECTURE.md#414-入站端点归属)。登记不触发网络监听。
+
+
+**投递（DEC-022，待实现）。** P6 按[手动重试契约](../docs/API_SPEC.md#手动重试契约)复核租户、角色、投递版本及目标版本。成功审计与排期一起提交后返回 202，发送由 Dispatcher 负责。事件状态和分目标计数同一快照读取，投递明细另验读取权。P7 按投递记录创建时间算分母，不按尝试次数累加。
+
+[Syslog 目标配置](../docs/API_SPEC.md#syslog-目标配置)只允许 JSON。服务端校验租户、允许的地址与端口、配置版本、长度和超时，拒绝凭证及额外配置。API 不拼装或转发生产报文。P6-07 的合成测试须区别于真实投递，响应不得宣称 UDP 对端已收到。
+
+## 运行日志与异常（[ADR-007](../docs/adr/ADR-007-safe-logging-and-errors.md)，待实现）
+
+- 按 API_SPEC §1 校验请求 ID，异常分支也须返回有效响应头。服务端独立生成追踪 ID，上下文在取消和异常时同样恢复。成功 JSON 返回两种 ID，错误只返回请求 ID。
+- [就绪探针](app/api/health.py) 当前会传出驱动返回的详情。目标契约只允许 `ok` 与 `unavailable` 两种详情，保留逐项状态和 200 / 503。`/healthz` 不查依赖。
+- 检查 structlog、标准日志、Uvicorn 访问与错误日志、驱动和启动失败路径。禁止原始异常、SQL 及参数或调试页。运行日志失败不改变业务结果，必需审计失败遵守 ADR-005。验收见 [TC-LOG](../docs/TEST_PLAN.md#日志与异常安全验收)。
+
+## 数据库测试（设计已确认，夹具待实现）
+
+当前 [公共夹具](tests/conftest.py) 提供配置缓存重置和 HTTP 客户端。[三条集成测试](tests/integration/test_dependencies.py) 仅验证 PostgreSQL、Redis 和就绪探针。`SECDATA_INTEGRATION` 用于显式启用集成测试，不能保证目标库安全。
+
+按 [ADR-006](../docs/adr/ADR-006-test-database-isolation.md) 先核对测试目标与身份。常规写入由夹具管理外层事务，应用会话绑定同一连接并使用保存点。需要验证审计提交、锁竞争或跨连接可见性时使用每例独立库。迁移验证另用独立空库。退出时恢复依赖覆盖并释放连接，清理前复核归属。验收与报告见 [TEST_PLAN §3.9](../docs/TEST_PLAN.md#数据库隔离验收) 和 §8.1。
+
+### P0 真实服务验收（待运行）
+
+[现有 HTTP 客户端](tests/conftest.py) 使用 `ASGITransport`，不监听端口，也不触发 lifespan。第三条探活自行初始化数据库与 Redis。按 [TC-ENV-002~003](../docs/TEST_PLAN.md#环境与代理用例) 先查三条测试的执行节点，再用独立网络客户端访问 8000 上的 `/healthz` 与 `/readyz`。另按 TC-LOG-011 验证依赖失效、超时、恢复及安全输出。
+
+迁移按[独立迁移验证](../docs/TEST_PLAN.md#独立迁移验证)单独使用 C 库和专用身份。探活前重新核对应用实际目标，禁止沿用迁移身份。Redis 只读探活无需清库。
 
 ## 待实现清单
 
 见 [DEVELOPMENT_PLAN](../docs/DEVELOPMENT_PLAN.md) 的 P0-02~P0-05、P1~P7。
+
+## 变更记录
+
+- 2026-12-14 · V1.10 · DEC-024 明确端点分配、事务与冲突处理。
+- 2026-12-14 · V1.9 · DEC-023 明确 Syslog 配置校验和测试边界。
+- 2026-12-14 · V1.8 · DEC-022 明确重试排期与服务端判权。
+- 2026-12-14 · V1.7 · DEC-021 明确维护审计与查询期限。
+- 2026-12-14 · V1.6 · P0.6-07 说明进程内探活、真实端口与独立迁移的证据边界。
+- 2026-12-14 · V1.5 · P0.6-06-B 明确 ID、校验异常、探针和独立日志出口的设计要求。
+- 2026-12-13 · V1.4 · P0.6-06-A 区分现有探活与待实现的数据库测试模式。
+- 2026-12-13 · V1.3 · P0.6-05 补充审计依赖、账户状态与成员历史约束。
+- 2026-12-13 · V1.2 · P0.6-03 明确管理接口和日志输出边界。

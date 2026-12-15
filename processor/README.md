@@ -1,25 +1,29 @@
 # processor —— 解析与标准化进程
 
-> 状态：**未实现**（P4 解析、P5 可靠性）
-> 上级：[README](../README.md)　｜　设计：[ARCHITECTURE §4.3 §7](../docs/ARCHITECTURE.md)　｜　笔记：[002 Streams](../docs/learning-notes/002-redis-streams-reliability.md)、[003 模板版本化](../docs/learning-notes/003-parser-template-versioning.md)
+> 文档版本：V1.3
+> 文档状态：部分实现
+> 最后更新：2026-12-14
+> 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §4.3 §7](../docs/ARCHITECTURE.md)　｜　笔记：[002 Streams](../docs/learning-notes/002-redis-streams-reliability.md)、[003 模板版本化](../docs/learning-notes/003-parser-template-versioning.md)
 
-## 职责
+`python -m processor --once` 可验证进程入口。解析计划在 P4 实现，消费与恢复计划在 P5 实现。
+
+## V1 目标职责
 
 消费 Redis Streams 中的待处理任务，把原始日志变成标准事件：
 
-1. `XREADGROUP` 消费，按 `raw_event_id` 取原始日志。
-2. 加载设备绑定的模板版本（内存缓存）。
-3. 解析（JSON / KV / Syslog）→ 字段映射 + 类型转换 → Schema 校验。
-4. 成功写 `normalized_events`（固化模板版本号），失败写 `quarantined_events`。
-5. 更新 `raw_events.status`，成功后才 `XACK`。
-6. Pending 认领、有限重试、错误分类。
+1. 读取新消息或认领 Pending，按 `raw_event_id` 复核 PostgreSQL 中的租户与设备归属。
+2. T2 短事务领取有期限的处理权并递增代次，提交后再加载设备绑定的模板版本。
+3. 事务外解析 JSON、KV 或 Syslog，完成字段映射和 Schema 校验。
+4. T3 锁定原始记录，复核处理者、代次和有效期，同事务提交标准事件、隔离或处理死信与相应终态。
+5. 核实结果与终态一致后按 Stream ID 确认。暂时故障保留 Pending，按预算退避。
+6. 独立扫描补投到期通知并回收过期租约。Redis 消息被裁剪后仍须能恢复任务。
 
 ## 边界（越界即错）
 
 - **不接收网络日志**（`collector/`）。
 - **不修改模板配置**，只读已发布版本。
 - **不发送下游**（`dispatcher/`）。
-- 不改原始日志正文——`raw_message` 是不可变证据。
+- 按[原始 ID、设备和租户](../docs/DATA_MODEL.md#原始正文与元数据)读取唯一正文，禁止改写或清理。待处理记录缺正文须告警且不 ACK。终态重复通知可在核实合法清理标记、结果与归属后补 ACK。
 
 ## 目录
 
@@ -34,12 +38,19 @@ tests/         unit + integration
 
 ## 关键约束
 
-- **幂等**：一条 `raw_event_id` 至多产出一条标准事件，靠 `UNIQUE(raw_event_id)`；遇到冲突视为已处理成功并 ACK。
-- **错误分类唯一入口**：可恢复（不 ACK / 重试）与不可恢复（进隔离 / ACK）只能由一个 `classify_error()` 判定，禁止散落 if-else。
+- **幂等**　有效处理者才能提交。唯一冲突先回滚，提交结果未知时换连接核验。状态、结果或归属有矛盾时告警，不 ACK。见 [DEC-020](../docs/ARCHITECTURE.md#处理事务与确认)。
+- **错误分类**　`classify_error()` 集中区分数据隔离、暂时故障退避与处理死信。处理死信停止自动重试，人工恢复须授权并审计。
 - **版本固化**：事件必须记录 `parser_template_version`，且不随模板升级变化。
 - **时间不伪造**：`@timestamp` 缺失时才用 `received_at` 兜底，并标 `event_time_source`。
-- **未映射字段不丢**：全部进 `event_data`。
+- **原值追溯**　成功标准化的未映射字段进入 `event_data`。失败输入留在原始记录，不复制到隔离错误或运行日志。
+- **运行日志（待实现）**　按 [ADR-007](../docs/adr/ADR-007-safe-logging-and-errors.md) 通过 `raw_event_id` 和 `event_id` 关联已有记录。每次处理或重试生成独立追踪 ID。仅记录固定阶段、错误码和允许的标识，禁止记录样例、解析片段或异常原文。隔离字段另按 DATA_MODEL 的安全说明和原因码保存。日志故障不改变 ACK 或重试规则。P4、P5 分步验证 TC-LOG-015。
 
 ## 待定决策
 
-`OPEN-004`（补偿扫描并发领取），见 [ARCHITECTURE §11](../docs/ARCHITECTURE.md)；`OPEN-006` `OPEN-007`（模板绑定与不可变性），见 [DATA_MODEL §14.2](../docs/DATA_MODEL.md)。
+`OPEN-006` `OPEN-007`（模板绑定与不可变性）和 `OPEN-008`（隔离区批量重处理），见 [DATA_MODEL §14.2](../docs/DATA_MODEL.md)。处理死信的受控恢复由 [P5-07](../docs/DEVELOPMENT_PLAN.md) 跟踪。
+
+## 变更记录
+
+- 2026-12-14 · V1.3 · DEC-021 区分已清理与异常缺失的正文。
+- 2026-12-14 · V1.2 · DEC-020 明确补偿、过期回收、处理死信、结果复核与 ACK，待实现。
+- 2026-12-14 · V1.1 · P0.6-06-B 补充解析错误与重试日志约束。

@@ -1,5 +1,10 @@
 # 变更记录
 
+> 文档版本：V1.0
+> 文档状态：部分实现
+> 最后更新：2026-12-13
+> 上级索引：[文档地图](docs/INDEX.md)
+
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号在 `0.x` 阶段按「阶段完成」递增，不承诺 SemVer 稳定。
 
@@ -7,9 +12,9 @@
 
 ## [Unreleased]
 
-### 计划中
+### 文档
 
-- P1 认证 / 租户 / 权限（见 `docs/DEVELOPMENT_PLAN.md` P1）
+- 2026-12-13（P0.6-01）校正 P0 工程骨架及未验收项，补记 [两次 GitHub Actions 成功记录](docs/TEST_PLAN.md#83-ci)，同步模块 README、门禁范围、依赖路径和决策索引。未变更软件版本。
 
 ---
 

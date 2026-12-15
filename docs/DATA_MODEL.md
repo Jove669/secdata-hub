@@ -1,8 +1,8 @@
 # SecData Hub 数据库详细设计
 
-> 文档版本：V1.1
-> 文档状态：**设计草案（未实现，无迁移脚本）**
-> 最后更新：2026-12-08
+> 文档版本：V1.10
+> 文档状态：设计草案（未实现）
+> 最后更新：2026-12-14
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　实体来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 9 章
 
 本文件是数据库的**唯一详细依据**。任何表结构变更（字段、类型、约束、索引、枚举值）都必须：先改本文件 → 再写 Alembic 迁移 → 迁移版本号回填到本文件对应的表说明。
@@ -16,7 +16,7 @@
 | 数据库 | PostgreSQL 15+ | 需要 JSONB、部分索引、`FOR UPDATE SKIP LOCKED` |
 | 命名 | 表名复数蛇形（`raw_events`），字段蛇形（`received_at`），索引 `idx_<表>_<列缩写>`，唯一约束 `uq_<表>_<列>`，外键 `fk_<表>_<目标>` | 可读、可批量管理 |
 | 主键 | `id UUID PRIMARY KEY DEFAULT gen_random_uuid()` | 全局唯一、可跨实例生成；见 §13 决策 `DEC-D1` |
-| 租户 | 所有业务表带 `tenant_id UUID NOT NULL`；外键尽量使用 `(id, tenant_id)` 复合键防止跨租户挂接 | 见 §6 约束策略 |
+| 租户 | 租户业务数据带 `tenant_id UUID NOT NULL`，值来自服务端授权上下文。公共模板与平台审计的空值语义分别见 §6、§9 | 复合外键见 §10.1 |
 | 时间 | 一律 `timestamptz`，应用层写 UTC；`created_at` / `updated_at` 默认 `now()` | 避免时区漂移 |
 | 软删除 | 配置类表用 `deleted_at timestamptz NULL`；事件类表**不做软删除** | 事件数据量大，软删会污染索引 |
 | 状态字段 | 用 `varchar` + `CHECK` 约束，不用 PG 原生 enum | 原生 enum 增删值需 `ALTER TYPE`，迁移痛苦 |
@@ -35,7 +35,7 @@ erDiagram
     roles ||--o{ role_permissions : grants
     permissions ||--o{ role_permissions : in
     users ||--o{ refresh_tokens : holds
-    refresh_tokens ||--o| refresh_tokens : rotates_to
+    refresh_tokens |o--o| refresh_tokens : rotates_to
     users ||--o{ tenant_members : joins
     tenants ||--o{ tenant_members : contains
     roles ||--o{ tenant_members : role_in
@@ -48,6 +48,7 @@ erDiagram
 
     tenants ||--o{ raw_events : owns
     devices ||--o{ raw_events : produces
+    raw_events ||--o| raw_event_payloads : has_body
     raw_events ||--o| normalized_events : yields
     raw_events ||--o| quarantined_events : quarantined_as
 
@@ -73,14 +74,19 @@ erDiagram
 | id | uuid | PK | |
 | username | varchar(64) | NOT NULL, UNIQUE | 登录名，大小写敏感处理在应用层统一 |
 | email | varchar(254) | NULL, UNIQUE | 可选 |
-| password_hash | varchar(255) | NOT NULL | argon2id 或 bcrypt，绝不存明文 |
+| password_hash | varchar(255) | NOT NULL | 带独立随机盐的 Argon2id 编码结果。初始、重置和本人改密均不存明文，不返回哈希 |
 | display_name | varchar(64) | NULL | |
 | status | varchar(16) | NOT NULL, CHECK in (`active`,`disabled`,`locked`), DEFAULT `active` | |
-| is_platform_admin | boolean | NOT NULL DEFAULT false | 跨租户能力的快速判定标记；必须与 `user_roles` 中是否持有 `platform_admin` 角色**保持一致**（授权服务在授予/收回角色时同步维护） |
+| must_change_password | boolean | NOT NULL DEFAULT true | 创建及管理员重置设为 true，只有本人验证旧密码并成功改密才清除 |
+| auth_version | bigint | NOT NULL DEFAULT 1，CHECK > 0 | 写入 Access Token 的 `auth_version` 声明。只递增，禁止回退或由客户端指定 |
+| locked_at | timestamptz | NULL | 进入 locked 的 UTC 时间，离开 locked 时清空，历史保留在审计表 |
+| is_platform_admin | boolean | NOT NULL DEFAULT false | 平台角色的冗余标记。授予与收回时和 `user_roles` 同事务更新，标记与关系不一致时拒绝平台访问 |
 | last_login_at | timestamptz | NULL | |
-| failed_login_count | smallint | NOT NULL DEFAULT 0 | 锁定策略用 |
+| failed_login_count | smallint | NOT NULL DEFAULT 0，CHECK BETWEEN 0 AND 5 | 连续密码错误次数，达到 5 时与锁定状态一起提交 |
 | created_at / updated_at | timestamptz | NOT NULL DEFAULT now() | |
 | deleted_at | timestamptz | NULL | 软删除，不允许物理删除有审计记录的用户 |
+
+表级 CHECK 保证 `locked` 时 `locked_at IS NOT NULL` 且计数为 5，其余状态 `locked_at IS NULL` 且计数小于 5。认证版本校验和状态机见 [架构 §5.3、§9.1](ARCHITECTURE.md)。本节与 §3.4、§4.2、§9.1 的变更属于 P1-01 迁移设计，尚无业务迁移版本。
 
 ### 3.2 `roles` / `permissions`
 
@@ -95,10 +101,10 @@ erDiagram
 | permissions | id | uuid | PK |
 | permissions | code | varchar(64) | NOT NULL UNIQUE（如 `tenant:read`、`device:write`、`template:publish`、`delivery:retry`、`audit:read`） |
 | permissions | resource | varchar(32) | NOT NULL（`tenant`/`member`/`device`/`ingestion`/`template`/`event`/`destination`/`delivery`/`metrics`/`audit`/`report`/`user`/`role`） |
-| permissions | action | varchar(32) | NOT NULL（`read`/`write`/`delete`/`bind`/`test`/`publish`/`retry`/`export`） |
+| permissions | action | varchar(32) | NOT NULL，V1 使用 `read`、`read_all`、`write`、`create`、`bind`、`test`、`publish`、`retry`、`export` |
 | permissions | description | varchar(128) | NULL |
 
-`(resource, action)` 组合唯一。权限只做**能力判定**，租户范围由 `tenant_members` 另行判定，两者必须同时满足。
+`code` 与 `(resource, action)` 分别唯一。§3.6 每个权限码按冒号分为资源与动作，唯一特例 `event:read:all` 映射为 `(event, read_all)`，与 `(event, read)` 分开。按完整权限码匹配，禁止前缀匹配或通配授权。
 
 ### 3.3 `user_roles`（平台级角色） / `role_permissions`
 
@@ -106,6 +112,8 @@ erDiagram
 |---|---|---|
 | user_roles | user_id, role_id | PK(user_id, role_id)，双 FK（仅 `roles.scope='platform'` 的角色可挂在此表） |
 | role_permissions | role_id, permission_id | PK(role_id, permission_id)，双 FK |
+
+写入前校验 `roles.scope`，普通 ID 外键只能保证角色存在。平台角色授予只接受 `platform_admin`，由具备 `user:write` 的平台管理员操作，保留最后管理员保护。角色权限映射由种子初始化，V1 无编辑接口。
 
 ### 3.4 `refresh_tokens`（`DEC-006` `DEC-007`）
 
@@ -117,12 +125,12 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 | user_id | uuid | NOT NULL FK→users | |
 | token_hash | char(64) | NOT NULL **UNIQUE** | SHA-256 十六进制（token 高熵，无需慢哈希） |
 | family_id | uuid | NOT NULL | 同一次登录派生出的 token 链共享；重放时整族吊销 |
-| parent_id | uuid | NULL FK→refresh_tokens | 被它轮转替换的上一个 token，用于追溯链条 |
+| parent_id | uuid | NULL，复合自引用见下 | 被它轮转替换的上一个 token，用于追溯链条 |
 | issued_at | timestamptz | NOT NULL DEFAULT now() | |
 | expires_at | timestamptz | NOT NULL | 签发 + 7 天 |
 | revoked_at | timestamptz | NULL | 非空即无效 |
-| revoked_reason | varchar(24) | NULL, CHECK in (`rotated`,`logout`,`password_change`,`user_disabled`,`reuse_detected`,`admin_revoke`) | 见 §11 |
-| replaced_by_id | uuid | NULL FK→refresh_tokens | 轮转后指向新 token，便于排查 |
+| revoked_reason | varchar(24) | NULL, CHECK in (`rotated`,`logout`,`password_change`,`user_disabled`,`account_locked`,`reuse_detected`,`admin_revoke`) | 见 §11 |
+| replaced_by_id | uuid | NULL，复合自引用见下 | 轮转后指向新 token，便于排查 |
 | user_agent | varchar(255) | NULL | 辅助识别异常会话 |
 | ip_address | inet | NULL | |
 | created_at | timestamptz | NOT NULL DEFAULT now() | |
@@ -131,30 +139,56 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 - `uq_refresh_tokens_hash (token_hash)` —— 校验时唯一命中路径
 - `idx_refresh_tokens_family (family_id)` —— 整族吊销
 - `idx_refresh_tokens_user_active (user_id, expires_at) WHERE revoked_at IS NULL` —— 改密/禁用时批量撤销
-- `idx_refresh_tokens_expiry (expires_at)` —— 过期清理任务
+- `idx_refresh_tokens_expiry (expires_at, family_id)` 仅筛候选，整族到期复核见[清理顺序](#清理顺序)
+- `UNIQUE(id, user_id, family_id)` 作为两条自引用的目标。分别用 `(parent_id, user_id, family_id)` 和 `(replaced_by_id, user_id, family_id)` 引用，采用 `MATCH SIMPLE ON DELETE NO ACTION`，允许链首、链尾空指针。禁止跨用户或跨族引用，禁止级联与自动置空。P1-01 建立，迁移待实施。
 
 **规则**：
 
-1. 校验用 `token_hash` 精确查找，同时检查 `revoked_at IS NULL AND expires_at > now()`。
-2. 命中 `revoked_reason='rotated'` 的记录 → 立即把该 `family_id` 下所有未撤销记录置 `revoked_reason='reuse_detected'`，返回 401 并写审计。
-3. 轮转在同一事务内完成：旧记录 `revoked(rotated)` + 插入新记录（同 `family_id`、`parent_id=旧id`）。
+1. 按 `token_hash` 查找，包括已撤销记录。先识别 `rotated` 重放，其他已撤销或过期值拒绝。仅未撤销、未过期、账户有效且无需改密的记录可轮转。
+2. 命中 `revoked_reason='rotated'` 的记录时，在同一事务内将该 `family_id` 下所有未撤销记录标为已撤销，设置 `revoked_reason='reuse_detected'` 并写重放审计，提交后返回 401。
+3. 轮转时先锁用户行，再锁并复核刷新记录。在同一事务内插入同一家族的新记录（`parent_id=旧id`），设置旧记录的 `revoked_at`、`revoked_reason=rotated` 和 `replaced_by_id`。提交前不发新凭证。
 4. **不存明文、不存 JWT**。refresh 与 access 是两种凭证，access 不落库。
 
 ### 3.5 密码与登录安全
 
-`failed_login_count >= 阈值` → `status='locked'`，并撤销该用户全部 refresh token；解锁需管理员操作并写审计。修改密码、禁用用户同样触发全量撤销（`revoked_reason` 分别为 `password_change` / `user_disabled`）。
+以 [ADR-005](adr/ADR-005-account-lifecycle-and-audit.md) 为准。已存在的 active 账户密码验证失败时原子递增计数，普通或受限登录验证成功时清零。第 5 次连续失败转为 `locked` 并写入 `locked_at`。已锁定或禁用账户不再累加。解锁、禁用和启用清零计数并清空锁定时间。重置密码不能代替解锁或启用。
 
-### 3.6 V1 预置角色与权限矩阵（`DEC-008` `DEC-009`）
+| 已提交的操作 | 版本变化 | 撤销有效 Refresh Token 的原因 | 改密要求 |
+|---|---|---|---|
+| 本人改密 | +1 | `password_change` | 清除 |
+| 管理员重置 | +1 | `password_change` | 设为 true |
+| 禁用 | +1 | `user_disabled` | 保留 |
+| 第五次失败锁定 | +1 | `account_locked` | 保留 |
+| 启用、解锁 | 不变 | 不恢复任何旧记录 | 保留 |
+| 普通登出 | 不变 | `logout`，仅当前刷新凭证 | 保留 |
 
-`is_system=true`，由种子数据创建，租户不可改权限。
+批量撤销只更新 `revoked_at IS NULL` 的行，保留旧轮转链与重放证据。账户更新、撤销和必需审计同事务。受限登录不创建 `refresh_tokens` 行。
 
-| 角色 code | 名称 | scope | 职责 | 权限要点 |
-|---|---|---|---|---|
-| `platform_admin` | Platform Admin | platform | 平台级管理 | 全部权限，含 `user:*` `role:*`、跨租户 `tenant:*` |
-| `mssp_admin` | MSSP Admin | tenant | 管理授权范围内的客户与成员 | `tenant:write` `member:write` `device:*` `template:*` `destination:*` `metrics:read` `audit:read` `report:export` |
-| `delivery_engineer` | Delivery Engineer | tenant | 设备、模板、接入配置 | `device:*` `ingestion:write` `template:*` `event:read` `metrics:read` |
-| `operations_engineer` | Operations Engineer | tenant | 设备监控、异常处理、投递重试 | `device:read` `event:read` `delivery:read` `delivery:retry` `metrics:read` `audit:read` |
-| `customer_viewer` | Customer Viewer | tenant | 只读查看所属客户数据与报告 | `device:read` `event:read` `metrics:read` `report:export` |
+### 3.6 V1 预置角色与权限矩阵（`DEC-008`、`DEC-009`、`DEC-014`）
+
+以下是 P1-02 的种子清单，全部角色 `is_system=true`。同一行列出的每个码分别授权，✓ 表示授予，— 表示拒绝。接口叠加的作用域限制见 [API_SPEC §1.6](API_SPEC.md)。
+
+| 代号 | 角色 code | 名称 | scope |
+|---|---|---|---|
+| P | `platform_admin` | Platform Admin | platform |
+| M | `mssp_admin` | MSSP Admin | tenant |
+| D | `delivery_engineer` | Delivery Engineer | tenant |
+| O | `operations_engineer` | Operations Engineer | tenant |
+| V | `customer_viewer` | Customer Viewer | tenant |
+
+| 权限码 | P | M | D | O | V | 限制 |
+|---|---|---|---|---|---|---|
+| `user:write` | ✓ | — | — | — | — | 平台用户管理与平台角色授予 |
+| `user:read`、`role:read` | ✓ | ✓ | — | — | — | M 只能列出本租户成员、查看租户角色及其权限 |
+| `tenant:read`、`device:read`、`metrics:read`、`report:read` | ✓ | ✓ | ✓ | ✓ | ✓ | 授权范围内查看 |
+| `tenant:write`、`member:read`、`member:write` | ✓ | ✓ | — | — | — | 创建租户额外要求平台作用域，成员只授租户角色 |
+| `device:write`、`ingestion:write` | ✓ | ✓ | ✓ | — | — | 设备和接入配置 |
+| `template:read`、`template:write`、`template:test`、`template:publish`、`template:bind` | ✓ | ✓ | ✓ | — | — | 绑定与回滚同时校验读取和绑定权 |
+| `destination:read`、`destination:write`、`report:create` | ✓ | ✓ | ✓ | — | — | 下游配置与报告生成 |
+| `event:read`、`delivery:read` | ✓ | ✓ | ✓ | ✓ | — | 事件含隔离区。查询资格不授予敏感正文访问权 |
+| `event:read:all` | ✓ | — | — | — | — | 显式跨租户事件列表，另需 `event:read` 和平台作用域 |
+| `delivery:retry`、`audit:read` | ✓ | ✓ | — | ✓ | — | 平台审计另需平台作用域 |
+| `report:export` | ✓ | ✓ | ✓ | — | ✓ | 导出和下载另需 `report:read` |
 
 约束：
 
@@ -188,10 +222,20 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 | id | uuid | PK | |
 | tenant_id | uuid | NOT NULL FK→tenants | |
 | user_id | uuid | NOT NULL FK→users | |
-| role_id | uuid | NOT NULL FK→roles | 租户内角色 |
+| role_id | uuid | NOT NULL FK→roles | 写入前校验 `scope=tenant`，禁止授予平台角色 |
 | created_at | timestamptz | NOT NULL DEFAULT now() | |
+| removed_at | timestamptz | NULL | NULL 表示当前有效，移除时间不得早于加入时间 |
+| removed_by | uuid | NULL FK→users | 移除操作人，与移除时间同时填写或同时为空 |
 
-唯一约束：`UNIQUE(tenant_id, user_id)`。这是「谁能访问哪个租户」的唯一事实来源。
+表级 CHECK 要求 `(removed_at IS NULL) = (removed_by IS NULL)` 且 `removed_at IS NULL OR removed_at >= created_at`。P1-01 只为有效关系建立下列部分唯一索引，不再叠加全表唯一约束。
+
+```sql
+CREATE UNIQUE INDEX uq_tenant_members_active
+    ON tenant_members (tenant_id, user_id)
+    WHERE removed_at IS NULL;
+```
+
+授权、成员列表、计数、角色更新和移除均限定 `removed_at IS NULL` 并核对目标租户。移除后保留原行及角色。重新加入必须创建新 ID 并显式指定租户角色，禁止复用旧行。并发重复加入由索引裁决，唯一冲突返回 409。成员变更与审计同事务，提交后的下一请求按最新关系判定，不影响其他租户。平台权限仍按 §3.3 独立校验。
 
 ---
 
@@ -210,7 +254,7 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 | model | varchar(64) | NULL | |
 | firmware | varchar(64) | NULL | 固件差异会导致日志格式差异，必须留位 |
 | management_ip | inet | NULL | 设备管理地址（展示用） |
-| source_ip_allowlist | inet[] | NULL | 允许发送日志的来源 IP；NULL 表示不限制（仅开发环境允许） |
+| source_ip_allowlist | inet[] | NULL | 各协议共用，按规范化后的单个主机地址精确匹配。空数组拒绝全部，NULL 仅限明确的本地开发环境放行，其他环境拒绝 |
 | status | varchar(16) | NOT NULL, CHECK in (`enabled`,`disabled`,`unreachable`), DEFAULT `disabled` | **设备状态，与数据处理状态无关** |
 | parser_template_id | uuid | NULL FK→parser_templates | 当前绑定模板 |
 | parser_template_version | integer | NULL | 当前绑定版本号（与 template_id 一起指向不可变版本） |
@@ -232,14 +276,22 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 | tenant_id | uuid | NOT NULL | 冗余列，用于复合 FK 与查询 |
 | device_id | uuid | NOT NULL，复合 FK→(devices.id, devices.tenant_id) | |
 | protocol | varchar(16) | NOT NULL, CHECK in (`syslog_udp`,`syslog_tcp`,`http`) | |
-| listen_port | integer | NULL | 端口型接入使用；`http` 为 NULL |
-| path_token | varchar(64) | NULL, UNIQUE | HTTP 接入的唯一路径凭证（不可猜），`/ingest/{path_token}` |
-| framing | varchar(16) | NULL | `newline` / `octet-counting`，仅 TCP |
-| max_message_bytes | integer | NOT NULL DEFAULT 65536 | 单条上限 |
-| status | varchar(16) | NOT NULL, CHECK in (`active`,`paused`), DEFAULT `active` | |
+| listen_port | integer | 按协议 CHECK | Syslog 必填 1–65535，HTTP 必须为 NULL |
+| path_token_hash | varchar(64) | NULL, UNIQUE | HTTP 路径凭证文本（UTF-8）的 SHA-256 小写十六进制摘要。原值不落库，约束见下 |
+| framing | varchar(16) | 按协议 CHECK | TCP 必填 `newline` 或 `octet-counting`，其他协议必须为 NULL |
+| max_message_bytes | integer | NOT NULL, CHECK (> 0) | 创建时显式写入，UDP 默认 8192，TCP 和 HTTP 默认 65536。HTTP 限整个请求体 |
+| status | varchar(16) | NOT NULL, CHECK in (`active`,`paused`), DEFAULT `active` | 预留 HTTP 端点须显式写入 `paused`，不得沿用 `active` 默认值 |
 | created_at / updated_at | timestamptz | NOT NULL DEFAULT now() | |
 
-唯一约束：`UNIQUE(protocol, listen_port)`（端口不可复用，见 `OPEN-001` 方案 A/B 差异）、`UNIQUE(device_id, protocol)`。
+#### 端点约束
+
+[DEC-024](ARCHITECTURE.md#414-入站端点归属) 由 P2-01 迁移落实。当前尚无业务表。
+
+- `UNIQUE(protocol, listen_port)` 在所有租户间生效。TCP 与 UDP 可同号。PostgreSQL 普通唯一约束允许多个 HTTP 端口为 NULL，不能使用 `NULLS NOT DISTINCT`。停用或暂停保留原绑定，不因状态改变释放端口。
+- `UNIQUE(device_id, protocol)` 限制每台设备每种协议最多一个端点。建立 `UNIQUE(id, device_id, tenant_id)` 供 §10.1 引用。设备与端点的租户必须一致。
+- 按协议分别 CHECK 端口和分帧方式。对必填分支显式判断 `IS NOT NULL`，避免 SQL 的未知值通过 CHECK。可用端口集合由部署限定，后端按[创建契约](API_SPEC.md#41-接入端点管理)校验。
+
+按 [ADR-004](adr/ADR-004-sensitive-data-boundary.md) 设计 P2-01 的 CHECK。非 HTTP 端点摘要必须为 NULL。HTTP 端点无摘要时必须为 `paused`，启用前须配置摘要，非空摘要必须符合 `^[0-9a-f]{64}$`。替换只保留新摘要，事务失败保留原值。凭证生成与输入见 API_SPEC §4.1。当前只有空基线迁移，无业务数据迁移。
 
 ### 5.3 `ingestion_configs`
 
@@ -256,7 +308,7 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 | config | jsonb | NOT NULL DEFAULT '{}' | 协议相关扩展参数 |
 | created_at / updated_at | timestamptz | NOT NULL DEFAULT now() | |
 
-唯一约束：`UNIQUE(device_id)`（V1 一设备一套接入配置）。
+唯一约束：`UNIQUE(device_id)`（V1 一设备一套接入配置）。`(device_id, tenant_id)` 复合外键引用 `devices(id, tenant_id)`。
 
 ---
 
@@ -267,7 +319,7 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 | 字段 | 类型 | 约束 | 说明 |
 |---|---|---|---|
 | id | uuid | PK | |
-| tenant_id | uuid | NULL | **NULL = 平台级公共模板**（可被所有租户引用）；非 NULL = 租户私有模板 |
+| tenant_id | uuid | NULL | NULL 表示平台公共模板，租户有权读取、绑定时可引用，不能修改。私有模板只能在所属租户使用 |
 | name | varchar(128) | NOT NULL | |
 | vendor | varchar(64) | NULL | |
 | product | varchar(64) | NULL | |
@@ -292,7 +344,7 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 | schema_version | varchar(16) | NOT NULL DEFAULT `v1` | 统一事件 Schema 版本 |
 | required_fields | text[] | NULL | 必填字段清单，校验用 |
 | change_note | text | NULL | 版本变更说明 |
-| test_sample | text | NULL | 保存测试用样例（便于复现），需脱敏 |
+| test_sample | text | NULL | 仅允许单独保存的脱敏样例。试解析请求不写此列，无法确保安全则不保存 |
 | test_result | jsonb | NULL | 最近一次测试结果摘要 |
 | created_by | uuid | FK→users | |
 | created_at | timestamptz | NOT NULL DEFAULT now() | |
@@ -314,24 +366,64 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 | id | uuid | PK | 平台生成，**唯一业务关联键** |
 | tenant_id | uuid | NOT NULL | |
 | device_id | uuid | NOT NULL | |
-| endpoint_id | uuid | NULL | 来自哪个接入端点 |
-| source_ip | inet | NULL | 实际来源地址，用于核对与排查 |
+| endpoint_id | uuid | NULL | 表结构保留可空性。V1 三种在线接入一律写入已验证端点，禁止用 NULL 接纳未识别来源 |
+| source_ip | inet | NULL | 三种在线接入均记录核验后的来源地址，与日志正文中的业务 IP 分开 |
 | protocol | varchar(16) | NOT NULL | `syslog_udp`/`syslog_tcp`/`http` |
-| raw_message | text | NOT NULL | 原始日志正文（**未解析、未改写**，便于追溯与重放） |
+| payload_purged_at | timestamptz | NULL | 清理正文时同事务登记的实际时间。为空却缺正文须告警，不能判为已清理 |
 | message_bytes | integer | NOT NULL | 原始长度，用于超长统计 |
-| status | varchar(16) | NOT NULL, CHECK in (`received`,`raw_persisted`,`processing`,`normalized`,`quarantined`), DEFAULT `raw_persisted` | 见 `ARCHITECTURE.md` 5.1 |
+| status | varchar(16) | NOT NULL, CHECK in (`raw_persisted`,`processing`,`normalized`,`quarantined`,`dead_letter`), DEFAULT `raw_persisted` | `received` 仅在内存，见架构 §5.1 |
 | source_hostname | varchar(128) | NULL | 若日志头提供，解析后回填（可选） |
-| received_at | timestamptz | NOT NULL DEFAULT now() | 平台接收时间，**不是事件时间** |
-| processed_at | timestamptz | NULL | 处理完成时间 |
-| enqueued_at | timestamptz | NULL | 最近一次成功入队时间，补偿扫描依据 |
-| attempt_count | smallint | NOT NULL DEFAULT 0 | 处理尝试次数，防无限重试 |
+| received_at | timestamptz | NOT NULL | Collector 记录的实际接收时间，批量写入也逐条保留，不能默认取落库时间 |
+| processed_at | timestamptz | NULL | 当前自动处理流程终结时间，含处理死信 |
+| enqueued_at | timestamptz | NULL | 最近已确认并成功回写的入队时间，仅作观测，不能用空值推断未入队 |
+| attempt_count | smallint | NOT NULL DEFAULT 0, CHECK ≥ 0 | 本轮成功领取次数，含首次。上限配置不得超过 32767 |
+| processing_owner | varchar(128) | NULL | 本次消费者实例标识，进程重启后使用新身份 |
+| processing_version | bigint | NOT NULL DEFAULT 0, CHECK ≥ 0 | 每次 T2 成功领取递增，回收和人工恢复均不回退 |
+| processing_started_at | timestamptz | NULL | 本次领取开始时间，续租不重置 |
+| lease_expires_at | timestamptz | NULL | 到期后旧处理者不能再写入 |
+| next_enqueue_at | timestamptz | NULL | 下次补偿时间，T1 写入首次补偿期限 |
+| next_attempt_at | timestamptz | NULL | 允许处理的最早时间，T1 写入当前时间 |
+| last_error_code | varchar(64) | NULL | 最近一次处理错误的稳定错误码，禁止存原文 |
+| last_error_at | timestamptz | NULL | 错误判定时间，与错误码同存同清 |
 | created_at | timestamptz | NOT NULL DEFAULT now() | |
+
+#### 处理状态约束
+
+[DEC-020](ARCHITECTURE.md#处理事务与确认) 由 P3-06 建立原始表、约束与索引，P4-10、P5-08 分别增加标准事件与隔离记录约束。尚无业务迁移，实际实施时登记 Alembic 修订。下表各组用显式 `IS NULL` / `IS NOT NULL` 的表级 CHECK 约束。
+
+| 状态 | 处理者、开始时间、到期时间 | 两项调度时间 | 完成时间 | 其他 |
+|---|---|---|---|---|
+| `raw_persisted` | 全空 | 均非空，补投不得早于可处理时间 | 空 | 初始代次和次数为 0 |
+| `processing` | 均非空，处理者非空白，到期晚于开始 | 全空 | 空 | 代次、次数均为正 |
+| `normalized` | 全空 | 全空 | 非空 | 成功清空处理错误 |
+| `quarantined` | 全空 | 全空 | 非空 | 必有错误码和时间，与对应隔离结果一致 |
+| `dead_letter` | 全空 | 全空 | 非空 | 必有错误码和时间，保留最终次数 |
+
+每次成功领取只增加一次代次和次数。非等待状态下代次和次数均须为正。错误码和时间必须同时为空或同时非空。两个时间字段的先后约束仅在相关字段齐备时比较。租约是否过期由持锁事务按数据库当前时间判断，不用依赖时间流逝的 CHECK。
+另加 `CHECK (payload_purged_at IS NULL OR status IN ('normalized', 'quarantined', 'dead_letter'))`。有清理标记的记录不能再转回待处理。
 
 索引（初版，按 `EXPLAIN ANALYZE` 调整）：
 - `idx_raw_events_tenant_time (tenant_id, received_at DESC)`
 - `idx_raw_events_device_time (device_id, received_at DESC)`
-- `idx_raw_events_status_enqueue (status, enqueued_at) WHERE status IN ('raw_persisted','processing')` ← 补偿扫描专用部分索引
+- `idx_raw_events_enqueue_due (next_enqueue_at, id) WHERE status = 'raw_persisted'`，按期补投并复核 `next_attempt_at`
+- `idx_raw_events_lease_due (lease_expires_at, id) WHERE status = 'processing'`，到期回收
+- `idx_raw_events_dead_letter (tenant_id, processed_at DESC, id) WHERE status = 'dead_letter'`，按租户核验处理死信
 - `idx_raw_events_created_brin (created_at)`（超大数据量时考虑 BRIN，待压测决定）
+- `idx_raw_events_retention (tenant_id, received_at, id)` 支持按租户、接收时间和 ID 分页选取。实施时与租户时间索引一起评估执行计划及重复成本。
+
+#### 原始正文与元数据
+
+[DEC-021](ARCHITECTURE.md#数据到期与清理) 将 `raw_message` 移到 `raw_event_payloads`。P3-06 同批建两表，迁移待实施。原始 ID、接收时间、处理状态、字节数和关联键仍在 `raw_events`。标准事件和隔离记录只引用元数据。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | uuid | PK | 正文行标识，不进入消息或管理接口 |
+| raw_event_id | uuid | NOT NULL UNIQUE | 同一原始记录最多一份正文 |
+| device_id | uuid | NOT NULL | 与原始记录同设备 |
+| tenant_id | uuid | NOT NULL | 与原始记录同租户 |
+| raw_message | text | NOT NULL | 保存期间只读，不复制到预览缓存、审计或错误字段 |
+
+`(raw_event_id, device_id, tenant_id)` 按 §10.1 引用元数据。外键保证子行有父行，不能保证每个父行都有子行。T1 同事务写入两行和调度信息，任一失败全部回滚。清理前须有且只有一份匹配的正文，清理时锁定父行、删正文、写标记和审计，同一事务提交。标记与实际行矛盾时禁止处理、确认或继续删除，转人工核验。
 
 ### 7.2 `normalized_events`
 
@@ -340,7 +432,7 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 | id | uuid | PK | `event_id` |
 | tenant_id | uuid | NOT NULL | |
 | device_id | uuid | NOT NULL | |
-| raw_event_id | uuid | NOT NULL FK→raw_events, **UNIQUE** | 一条原始日志至多一条标准事件（幂等基石） |
+| raw_event_id | uuid | NOT NULL, UNIQUE，复合 FK 见 §10.1 | 同一原始记录最多一条标准事件 |
 | schema_version | varchar(16) | NOT NULL | 事件 Schema 版本 |
 | parser_template_id | uuid | NOT NULL | 模板身份 |
 | parser_template_version | integer | NOT NULL | **固化版本号，不可随模板升级变化** |
@@ -354,16 +446,18 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 | observer_name | varchar(128) | NULL | |
 | message | text | NULL | 归一化后的可读摘要 |
 | event_time | timestamptz | NOT NULL | 对应 `@timestamp`（事件发生时间） |
-| event_time_source | varchar(16) | NOT NULL DEFAULT `parsed` | `parsed` / `fallback_received_at` / `device_reported`，**禁止把接收时间当事件时间还不标注** |
+| event_time_source | varchar(32) | NOT NULL DEFAULT `parsed` | `parsed` / `fallback_received_at` / `device_reported`，**禁止把接收时间当事件时间还不标注** |
 | received_at | timestamptz | NOT NULL | 从 raw_events 复制，避免 join |
-| event_data | jsonb | NOT NULL DEFAULT '{}' | 未映射的原始字段全部保留在此 |
+| event_data | jsonb | NOT NULL DEFAULT '{}' | 未映射的原始字段全部保留在此，管理响应不得直接序列化本列 |
 | processed_at | timestamptz | NOT NULL DEFAULT now() | |
 | delivery_status | varchar(16) | NOT NULL, CHECK in (`pending`,`delivered`,`retrying`,`dead_letter`,`not_required`), DEFAULT `pending` | 冗余汇总状态，明细在 `delivery_records` |
+| routed_at | timestamptz | NULL | 首次路由提交时登记，零目标也填写 |
+| destination_count | integer | NULL, CHECK ≥ 0 | 已确定的目标数，未路由时为 NULL |
 
 索引：
 - `idx_norm_events_tenant_time (tenant_id, event_time DESC)`
 - `idx_norm_events_device_time (device_id, event_time DESC)`
-- `idx_norm_events_delivery_pending (delivery_status, processed_at) WHERE delivery_status IN ('pending','retrying')` ← Dispatcher 扫描专用
+- `idx_norm_events_unrouted (processed_at, id) WHERE routed_at IS NULL` 仅用于首次路由。后续扫描投递记录，避免遗漏混合状态中的任务
 - `idx_norm_events_category (tenant_id, event_category, event_time DESC)`
 
 ### 7.3 `quarantined_events`
@@ -373,19 +467,21 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 | id | uuid | PK | |
 | tenant_id | uuid | NOT NULL | |
 | device_id | uuid | NOT NULL | |
-| raw_event_id | uuid | NOT NULL FK→raw_events | |
+| raw_event_id | uuid | NOT NULL, UNIQUE，复合 FK 见 §10.1 | 同一原始记录最多一条当前隔离结果 |
 | parser_template_id | uuid | NULL | 失败时使用的模板 |
 | parser_template_version | integer | NULL | |
 | stage | varchar(16) | NOT NULL | `parse` / `map` / `validate`，失败在哪一环 |
 | error_code | varchar(64) | NOT NULL | 稳定错误码，见 §11 |
-| error_message | text | NOT NULL | **脱敏后**的错误描述，不含完整敏感正文 |
-| error_detail | jsonb | NULL | 结构化定位信息（字段名、原因、偏移） |
+| error_message | text | NOT NULL | 从稳定错误码映射固定安全说明，无法分类时用通用说明，不拼接输入或异常 |
+| error_detail | jsonb | NULL | 仅允许已登记字段名、原因码和数值偏移。未知输入键、匹配文本、校验器上下文等不保存 |
 | retryable | boolean | NOT NULL DEFAULT false | 是否属于可恢复错误 |
 | resolution_status | varchar(16) | NOT NULL, CHECK in (`open`,`reprocessing`,`resolved`,`ignored`), DEFAULT `open` | |
 | failed_at | timestamptz | NOT NULL DEFAULT now() | |
 | resolved_at | timestamptz | NULL | |
 
 索引：`(tenant_id, failed_at DESC)`、`(tenant_id, device_id, failed_at DESC)`、`(error_code)`、`(resolution_status) WHERE resolution_status='open'`。
+
+隔离失败的输入值由 `raw_event_id` 关联元数据，正文仅在保留期内按授权受控追溯。禁止为失败结果构造虚假标准事件或把错误输入复制到 `error_detail`。管理端到期后无预览，正文清理后不能重放。`OPEN-008` 若引入重处理历史，须先另行定稿历史保存与结果切换约束。
 
 ---
 
@@ -399,11 +495,12 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 | tenant_id | uuid | NOT NULL | |
 | name | varchar(128) | NOT NULL | |
 | type | varchar(16) | NOT NULL, CHECK in (`http`,`syslog_tcp`,`syslog_udp`) | |
-| config | jsonb | NOT NULL | 非敏感参数（URL、host、port、格式、超时、重试策略） |
+| config | jsonb | NOT NULL | URL 或 host、port 等非敏感连接参数，不重复保存独立列里的格式、超时或重试策略 |
 | secret_encrypted | bytea | NULL | 加密后的凭证（token/密钥），**永不进入 API 响应** |
-| secret_fingerprint | varchar(64) | NULL | 指纹，用于展示"已配置"而不泄露内容 |
-| format | varchar(16) | NOT NULL DEFAULT `json` | `raw` / `json` / `cef` —— 见 `OPEN-005` |
+| secret_fingerprint | varchar(64) | NULL | 保留的内部字段，不对外暴露。`secretConfigured` 按 `secret_encrypted` 是否已配置派生 |
+| format | varchar(16) | NOT NULL DEFAULT `json` | `CHECK (type NOT IN ('syslog_tcp','syslog_udp') OR format = 'json')`，见 DEC-023。HTTP 契约沿用 API_SPEC §7 |
 | enabled | boolean | NOT NULL DEFAULT true | |
+| version | bigint | NOT NULL DEFAULT 1, CHECK > 0 | 每次有效修改递增，包含启停、地址、凭证和重试策略变更 |
 | timeout_ms | integer | NOT NULL DEFAULT 5000 | |
 | max_attempts | smallint | NOT NULL DEFAULT 5 | |
 | backoff_base_ms | integer | NOT NULL DEFAULT 1000 | |
@@ -411,6 +508,12 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 | created_at / updated_at | timestamptz | NOT NULL DEFAULT now() | |
 
 唯一约束：`UNIQUE(tenant_id, name)`。
+
+配置约束为 `timeout_ms > 0`、`1 ≤ max_attempts ≤ 32767`、`0 < backoff_base_ms ≤ backoff_max_ms`。格式、超时和重试策略只以表内独立列为准。API 的 `config.timeoutMs` 映射到 `timeout_ms`。
+
+**Syslog 目标（DEC-023）。** P6-01 在 `output_destinations` 现有列上补充 CHECK，迁移尚未实施。Syslog 的 `secret_encrypted` 与 `secret_fingerprint` 均须为空。`config` 必须是 JSON 对象，只存 `host`、`port`、`max_message_bytes`。三个键必需，缺键或 JSON null 显式拒绝，不能依赖 CHECK 对 SQL NULL 的行为。主机为非空字符串，端口为 1 至 65535 的整数，报文上限为正整数，TCP 不超过 65536，UDP 不超过 1200。后端另验主机语法和授权范围。默认值和写入转换见[接口约定](API_SPEC.md#syslog-目标配置)。
+
+不增加事件列、报文缓存表或额外索引。正文合法清理后仍核对元数据、处理结果与目标的归属。投递尝试的 `http_status`、`response_snippet` 和记录的 `last_http_status` 对 Syslog 为空，绝不存储报文副本。
 
 ### 8.2 `delivery_records`
 
@@ -420,34 +523,61 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 | tenant_id | uuid | NOT NULL | |
 | event_id | uuid | NOT NULL FK→normalized_events | |
 | destination_id | uuid | NOT NULL FK→output_destinations | |
+| destination_version | bigint | NOT NULL, CHECK > 0 | 本轮核准的目标版本，首次取路由快照，死信人工确认后可更新 |
+| version | bigint | NOT NULL DEFAULT 1, CHECK > 0 | 投递记录的并发版本，每次领取、状态或调度变更递增 |
+| lease_owner | varchar(128) | NULL | 处理者实例，进程重启须换新身份 |
+| lease_expires_at | timestamptz | NULL | 回收边界，锁内用数据库时间判定 |
 | status | varchar(16) | NOT NULL, CHECK in (`pending`,`delivered`,`retrying`,`dead_letter`), DEFAULT `pending` | 见 `ARCHITECTURE.md` 5.2 |
-| attempts | smallint | NOT NULL DEFAULT 0 | 已尝试次数 |
-| next_attempt_at | timestamptz | NULL | 退避到何时可再试，Dispatcher 扫描依据 |
+| attempts | integer | NOT NULL DEFAULT 0, CHECK ≥ 0 | 累计成功领取数，兼作领取代次和最新尝试序号，永不重置 |
+| round_attempts | integer | NOT NULL DEFAULT 0 | 本轮已领取次数，死信获准重启时归零 |
+| next_attempt_at | timestamptz | NULL | 首次为投递记录创建时间，退避或人工调度时更新，在途和终态为空 |
 | last_error_code | varchar(64) | NULL | |
-| last_error_message | text | NULL | 脱敏 |
+| last_error_message | text | NULL | 按错误类别生成安全说明，禁止复制 URL、请求头、响应正文或异常 |
 | last_http_status | integer | NULL | 下游 HTTP 状态码（Syslog 为 NULL） |
 | first_attempt_at / delivered_at | timestamptz | NULL | |
 | created_at / updated_at | timestamptz | NOT NULL DEFAULT now() | |
 
 唯一约束：`UNIQUE(event_id, destination_id)` ← 保证一个事件对一个目标只有一条投递记录（重试是改 `attempts`，不是插新行）。每次尝试的明细进 `delivery_attempts`。
+P6-01 为 `delivery_records` 增加 `UNIQUE(id, tenant_id)`。尝试明细随投递记录清理，禁止跨租户引用。
 
-索引：`idx_delivery_scan (status, next_attempt_at) WHERE status IN ('pending','retrying')`、`(tenant_id, status, created_at DESC)`、`(destination_id, status)`。
+索引：
 
-### 8.3 `delivery_attempts`（可选但推荐，V1 建议做）
+- `idx_delivery_scan (next_attempt_at, id) WHERE status IN ('pending','retrying') AND lease_owner IS NULL` 用于到期领取。
+- `idx_delivery_expiry (lease_expires_at, id) WHERE lease_owner IS NOT NULL` 用于独立回收。
+- `(tenant_id, created_at DESC, id)`、`(tenant_id, destination_id, created_at DESC, id)` 支持按租户、窗口和目标核对。实际执行计划待验证。
+
+### 8.3 `delivery_attempts`（V1 必需）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | id | uuid | PK |
-| delivery_id | uuid | FK→delivery_records |
-| attempt_no | smallint | 第几次 |
-| started_at / finished_at | timestamptz | 耗时统计 |
-| result | varchar(16) | `success`/`failed` |
+| delivery_id | uuid | NOT NULL，与非空 `tenant_id` 共同引用 `delivery_records(id, tenant_id)` |
+| tenant_id | uuid | NOT NULL，与投递记录一致 |
+| attempt_no | integer | NOT NULL，正数，等于领取时的 `attempts` |
+| destination_version | bigint | NOT NULL，正数，本次尝试核准的目标版本，不保存凭证副本 |
+| started_at / finished_at | timestamptz | 开始时间必填。结束时间仅在途时为空，回收时填判定时间，不声称是下游接收时间 |
+| result | varchar(16) | NOT NULL，CHECK 限定 `in_flight`、`success`、`failed`、`unknown` |
 | error_code | varchar(64) | |
-| error_message | text | 脱敏 |
+| error_message | text | 仅保留与错误码对应的安全说明，无安全说明时留空 |
 | http_status | integer | |
-| response_snippet | text | 下游响应摘要，截断 + 脱敏 |
+| response_snippet | text | 仅保存过滤后再截断的安全摘要，无法安全处理则留空 |
 
-唯一约束：`UNIQUE(delivery_id, attempt_no)`。这张表是"每次尝试时间、错误分类、响应摘要"要求的落点，缺它就只能看到最后一次失败。
+唯一约束为 `UNIQUE(delivery_id, attempt_no)`，另建部分唯一索引 `uq_delivery_attempts_in_flight (delivery_id) WHERE result = 'in_flight'`。领取和创建一条明细同事务。正常完成或回收只能关闭匹配的在途明细一次，已结束记录不得覆盖。
+
+#### 投递一致性约束
+
+[DEC-022](ARCHITECTURE.md#投递事务) 由 P4-10 建标准事件路由字段与未路由索引，P6-01 建目标、投递和尝试表及租户复合外键。迁移待实施。仅保存目标 ID、核准版本和各次尝试版本，不复制连接地址或凭证。每行遵守以下 CHECK，涉及 NULL 的条件必须用显式空值判断。
+
+| 范围 | 约束 |
+|---|---|
+| 标准事件 | 未路由时 `routed_at`、`destination_count` 同空且汇总为 `pending`。已路由时两者都非空，仅零目标为 `not_required` |
+| 领取与调度 | 两个租约字段同空或同非空。`pending/retrying` 无租约时仅调度时间非空，有租约时处理者非空白、调度时间为空且本轮次数为正。终态无租约、无调度 |
+| 计数与时间 | `0 ≤ round_attempts ≤ attempts`。首次领取才写 `first_attempt_at`，累计次数为零时为空，其余非空。仅 `delivered` 有 `delivered_at`，且有尝试。死信必须有安全错误码 |
+| 尝试 | 仅 `in_flight` 的结束时间为空，结束时间不得早于开始时间。`failed/unknown` 必有安全错误码。无响应时不虚构 HTTP 状态或摘要 |
+
+同一父行锁下跨表复核目标数、[汇总优先级](ARCHITECTURE.md#多目标状态汇总)、租约与唯一未结束明细、累计序号及核准目标版本对应的预算。目标版本不符时停止新领取，不用新版本的次数上限追溯修改旧尝试。目标配置失效可在领取前进死信，次数和明细均不增加。领取后即使未完成网络请求也保留明细。重试成功清除投递行的最后错误，失败历史留在尝试表。计数或版本即将溢出时拒绝递增并告警，禁止回绕。
+
+[DEC-018 / ADR-007](adr/ADR-007-safe-logging-and-errors.md) 约束隔离与投递错误字段的内容。安全摘要在保存前过滤，读取时仍按权限与展示规则检查。禁止将 `response_snippet`、`error_detail` 整体复制到运行日志。原始事件的持久化规则不变。
 
 ---
 
@@ -458,19 +588,24 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 | 字段 | 类型 | 约束 | 说明 |
 |---|---|---|---|
 | id | uuid | PK | |
-| actor_id | uuid | NULL FK→users | 系统任务为 NULL |
-| actor_username | varchar(64) | NULL | 冗余，用户改名后仍可追溯 |
+| actor_id | uuid | NULL FK→users | 仅已核验的用户身份可填写，未认证尝试、系统任务及离线恢复可为空 |
+| actor_username | varchar(64) | NULL | 已核验用户的名称快照，禁止将未经验证的登录输入当作操作人身份 |
 | tenant_id | uuid | NULL | 平台级操作为 NULL |
 | action | varchar(64) | NOT NULL | 如 `device.enable`、`template.publish`、`delivery.retry` |
 | resource_type | varchar(32) | NOT NULL | |
 | resource_id | uuid | NULL | |
 | result | varchar(16) | NOT NULL, CHECK in (`success`,`failure`) | |
-| detail | jsonb | NULL | 变更前后摘要（**不含密钥与日志正文**） |
+| detail | jsonb | NULL | 只允许安全变更摘要，不含密码、令牌、凭证及其摘要、样例、日志正文或请求原始路径 |
 | ip_address | inet | NULL | |
 | user_agent | varchar(255) | NULL | |
 | created_at | timestamptz | NOT NULL DEFAULT now() | |
 
-索引：`(tenant_id, created_at DESC)`、`(actor_id, created_at DESC)`、`(action, created_at DESC)`。**只追加不更新**。
+索引：`(tenant_id, created_at DESC)`、`(actor_id, created_at DESC)`、`(action, created_at DESC)`。**应用只追加不更新**，到期维护例外见 §12。
+- `idx_audit_logs_retention (created_at, id)` 用于独立到期检查。`uq_audit_logs_purge_batch (resource_id) WHERE action = 'retention.purge' AND result = 'success'` 防止重复登记。该动作成功时用 CHECK 约束批次 ID 非空。
+
+审计字段按动作逐项构造，`detail` 禁止保存异常对象、堆栈、SQL 参数或未经校验的输入。`user_agent` 等外部元数据需过滤控制字符与敏感内容，仅在该动作允许缺省时才可留空，刷新重放等必记字段仍遵守 API_SPEC §2.3。必需审计要素缺失时按架构 §9.4 处理，禁止回退到运行日志。
+
+P1-01 在 `users` 和 `tenants` 后建立此表，P1-15 写入服务先于登录。登录失败记 `auth.login` 和 `failure`，达到阈值另记 `user.lock`。解锁记 `user.unlock`，明确区分平台操作和受控恢复。认证失败的目标仅在已确定时写 `resource_id`。`detail` 只存允许的安全原因、角色变更、恢复单与经核验的操作人标识等必要信息。
 
 ### 9.2 可选表（V1 视进度决定，实现即登记）
 
@@ -478,7 +613,7 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 |---|---|---|
 | `device_health_snapshots` | 设备在线率 / 接收速率的时间片快照，供看板趋势图 | 阶段 7 若实时聚合性能不足 |
 | `report_jobs` | 验收报告异步生成任务 | 阶段 7 若报告生成超过请求超时 |
-| `queue_outbox` / `pending_dispatch_tasks` | 若 `OPEN-004` 选择 outbox 方案，替代补偿扫描 | 阶段 5 决策后 |
+| `queue_outbox` / `pending_dispatch_tasks` | DEC-020 使用原始表调度与补偿，不引入此类表 | 另有架构决策时再评估 |
 
 ---
 
@@ -498,27 +633,40 @@ ALTER TABLE device_endpoints
   FOREIGN KEY (device_id, tenant_id) REFERENCES devices (id, tenant_id);
 ```
 
-必须使用复合 FK 的表对：`device_endpoints`、`ingestion_configs`、`raw_events`、`normalized_events`、`delivery_records`（对 `normalized_events` / `output_destinations`）。
+必须使用复合 FK 的表对：`device_endpoints`、`ingestion_configs`、`raw_events`、`raw_event_payloads`、`normalized_events`、`quarantined_events`、`delivery_records`（对 `normalized_events` / `output_destinations`）及 `delivery_attempts`。
+
+- `raw_events(device_id, tenant_id)` 引用设备复合键。提供端点时，`(endpoint_id, device_id, tenant_id)` 引用 `device_endpoints(id, device_id, tenant_id)`，后者须建立对应唯一键。端点为空时设备归属约束仍然生效。复合外键不检查开关、协议或白名单，Collector 在 T1 内复核并填入实际协议。
+- `raw_events` 建立 `UNIQUE(id, device_id, tenant_id)`。原始正文、标准事件和隔离记录分别以 `(raw_event_id, device_id, tenant_id)` 引用该键，三个引用列均非空。仅校验租户无法排除同一租户下的设备错配。
+- `normalized_events`、`output_destinations` 分别建立 `UNIQUE(id, tenant_id)`。`delivery_records` 以 `(event_id, tenant_id)`、`(destination_id, tenant_id)` 分别引用，清理不删除目标配置。
+- 两张结果表各自唯一仍允许同一个 ID 分别出现在两表中。所有结果写入都须先锁定并复核原始行，同一事务检查互斥、写入唯一合法结果并更新终态。结果冲突先回滚，再独立核验，见[架构 §6.2](ARCHITECTURE.md#处理事务与确认)。
+- 上述数据链外键均用 `ON DELETE NO ACTION`，先删除子行，再删除父行。投递明细引用键见 §8.3。
+
+设备绑定及回滚时验证模板版本确属该模板，私有模板必须与设备同租户。仅平台公共模板可例外，禁止把查询不到的归属当作 NULL。具体绑定存储见 `OPEN-006`。
 
 ### 10.2 唯一约束清单（必须在数据库层）
 
 | 约束 | 表 | 目的 |
 |---|---|---|
+| `UNIQUE(raw_event_id)` | `raw_event_payloads` | 正文最多一份，清理后不重建 |
 | `UNIQUE(raw_event_id)` | `normalized_events` | 重复消费不产生重复事件 |
+| `UNIQUE(raw_event_id)` | `quarantined_events` | 重复消费不重复隔离 |
 | `UNIQUE(event_id, destination_id)` | `delivery_records` | 投递记录不重复 |
 | `UNIQUE(delivery_id, attempt_no)` | `delivery_attempts` | 尝试序号唯一 |
+| `uq_delivery_attempts_in_flight` 部分唯一索引（§8.3） | `delivery_attempts` | 每条投递最多一条未结束明细 |
 | `UNIQUE(template_id, version)` | `parser_template_versions` | 版本不重复 |
 | `UNIQUE(token_hash)` | `refresh_tokens` | 一个 token 只能命中一条记录 |
+| `UNIQUE(path_token_hash)` | `device_endpoints` | 非空摘要唯一，一个有效凭证仅对应一个端点 |
 | `UNIQUE(tenant_id, name)` | `devices` / `output_destinations` | 租户内名称唯一 |
-| `UNIQUE(tenant_id, user_id)` | `tenant_members` | 成员关系唯一 |
-| `UNIQUE(protocol, listen_port)` | `device_endpoints` | 端口冲突防护 |
+| `uq_tenant_members_active` 部分唯一索引（§4.2） | `tenant_members` | 同一租户与用户最多一条有效成员关系，保留历次移除记录 |
+| `UNIQUE(protocol, listen_port)` | `device_endpoints` | 同协议的 Syslog 端口全局唯一，含暂停端点 |
+| `UNIQUE(device_id, protocol)` | `device_endpoints` | 同设备同协议只登记一次 |
 
 ### 10.3 删除策略
 
 | 对象 | 策略 |
 |---|---|
 | 租户 | 停用（`status=disabled`）→ 归档（`archived`）→ 清理需授权 + 审计 + 先备份 |
-| 设备 | 禁用，保留历史事件；物理删除仅限"从未产生数据"的误建记录 |
+| 设备 | 禁用，保留历史事件；物理删除仅限"从未产生数据"的误建记录。释放端口前须确认旧发送方已停发、旧映射和在途连接已清退，无法确认则保留绑定 |
 | 模板版本 | 不删除已发布版本（只能 `superseded`）；草稿可删 |
 | 事件 / 原始日志 | 按保留策略批量清理，不提供单条删除接口 |
 | 用户 | 软删除，保留审计关联 |
@@ -529,17 +677,19 @@ ALTER TABLE device_endpoints
 
 | 枚举 | 取值 | 使用位置 |
 |---|---|---|
-| `raw_event.status` | `received` `raw_persisted` `processing` `normalized` `quarantined` | `raw_events` |
+| `raw_event.status` | `raw_persisted` `processing` `normalized` `quarantined` `dead_letter` | `raw_events`，处理死信与投递死信分开 |
 | `delivery.status` | `pending` `delivered` `retrying` `dead_letter` | `delivery_records` |
 | `normalized_event.delivery_status` | `pending` `delivered` `retrying` `dead_letter` `not_required` | `normalized_events` |
+| `delivery_attempt.result` | `in_flight` `success` `failed` `unknown` | `delivery_attempts` |
 | `template_version.status` | `draft` `testing` `test_failed` `ready` `published` `superseded` | `parser_template_versions` |
 | `protocol` | `syslog_udp` `syslog_tcp` `http` | `device_endpoints` `raw_events` |
 | `parser_type` | `json` `kv` `syslog` | `parser_templates` |
 | `event_time_source` | `parsed` `device_reported` `fallback_received_at` | `normalized_events` |
 | `quarantine.stage` | `parse` `map` `validate` | `quarantined_events` |
 | `quarantine.resolution_status` | `open` `reprocessing` `resolved` `ignored` | `quarantined_events` |
-| `error_code` | 见下表 | 隔离区、投递记录 |
-| `refresh_token.revoked_reason` | `rotated` `logout` `password_change` `user_disabled` `reuse_detected` `admin_revoke` | `refresh_tokens` |
+| `error_code` | 见下表 | 原始记录 `last_error_code`、隔离区、投递记录 |
+| `user.status` | `active` `disabled` `locked` | `users`，改密标记独立于账户状态 |
+| `refresh_token.revoked_reason` | `rotated` `logout` `password_change` `user_disabled` `account_locked` `reuse_detected` `admin_revoke` | `refresh_tokens` |
 | `role.scope` | `platform` `tenant` | `roles` |
 | `role.code` | `platform_admin` `mssp_admin` `delivery_engineer` `operations_engineer` `customer_viewer` | `roles`（`DEC-009`） |
 
@@ -557,27 +707,58 @@ ALTER TABLE device_endpoints
 | `TPL_CONFIG_INVALID` | 模板配置本身非法 | false |
 | `SYS_DB_UNAVAILABLE` | 数据库不可用 | true |
 | `SYS_REDIS_UNAVAILABLE` | Redis 不可用 | true |
+| `PROCESSING_LEASE_EXPIRED` | 处理租约已过期，回收时登记 | true，达到次数上限则停止 |
 | `DELIVERY_TIMEOUT` | 下游超时 | true |
-| `DELIVERY_HTTP_5XX` | 下游 5xx | true |
+| `DELIVERY_HTTP_5XX` | 下游 500、502、503、504 | true |
 | `DELIVERY_HTTP_4XX` | 下游 4xx（配置/认证问题） | false |
 | `DELIVERY_CONN_REFUSED` | 连接被拒 | true |
 | `DELIVERY_TLS_ERROR` | TLS 握手失败 | false |
+| `DELIVERY_HTTP_REJECTED` | 其他非成功 HTTP 响应，不跟随重定向 | false |
+| `DELIVERY_CONFIG_INVALID` | 目标停用、配置无效或凭证不可用 | false |
+| `DELIVERY_VERSION_CHANGED` | 目标配置已换版本，须重新确认 | false |
+| `DELIVERY_OUTCOME_UNKNOWN` | 领取到期，无法确认是否送达 | true，次数耗尽则停止 |
+| `DELIVERY_SEND_ABORTED` | 已确认尚未发送，剩余租期不足 | true，次数耗尽则停止 |
 | `DELIVERY_DNS_ERROR` | 域名解析失败 | true |
+
+#### Syslog 错误分类
+
+沿用 [DEC-022](ARCHITECTURE.md#投递事务) 的领取与次数规则。配置无效或版本不符在领取前停止。领取后失败必须结束相应明细，错误说明仅用固定文字。
+
+| 码 | 含义 | retryable |
+|---|---|---|
+| `DELIVERY_SYSLOG_ENCODE` | 必填值非法、版本不支持或无法安全编码 | false |
+| `DELIVERY_SYSLOG_OVERSIZE` | 完整报文超过目标上限，或系统明确拒绝过长数据报 | false |
+| `DELIVERY_SYSLOG_WRITE` | 连接中断、部分写入或其他临时发送错误 | true，受本轮次数限制 |
+
+超时、连接拒绝、域名解析失败和领取结果未知分别复用 `DELIVERY_TIMEOUT`、`DELIVERY_CONN_REFUSED`、`DELIVERY_DNS_ERROR` 和 `DELIVERY_OUTCOME_UNKNOWN`。禁止从本地写入结果推断远端存储结果。
 
 ---
 
 ## 12. 保留、分区与备份
 
+### 保留期限
+
+[DEC-021](ARCHITECTURE.md#数据到期与清理) 适用于主库。每次用数据库 UTC 时间固定批次截止点，满期即具备候选资格，日按 24 小时计算，年按 UTC 日历年计算。查询按请求时刻判断展示期限。不能按设备上报的事件时间推算到期。
+
 | 项 | V1 策略 | 备注 |
 |---|---|---|
-| `raw_events` 保留 | 默认 30 天（可配置），超期归档或清理 | 客户合规要求可能更长 → 配置项而非硬编码 |
-| `normalized_events` 保留 | 默认 90 天 | 同上 |
-| `quarantined_events` 保留 | 默认 90 天，`resolved` 后可缩短 | |
-| `audit_logs` 保留 | 默认 1 年，不随业务数据清理 | 合规要求 |
-| `refresh_tokens` 保留 | 过期后 **7 天** 清理（保留短期用于重放排查），由计划任务删除 | 撤销记录不必永久保留；`reuse_detected` 记录建议同步进审计 |
+| `raw_event_payloads` | `received_at` 起默认 30 天，可配置，保留天数必须为正 | 到期停止展示和搜索正文，受保护任务的正文延期清理。若延长保留，元数据不得提前删除 |
+| `raw_events` | `received_at` 起至少 90 天 | 须等正文和所有关联结果均可清理，处理死信另需处置确认 |
+| `normalized_events` | `processed_at` 起默认 90 天 | 关联的 `delivery_records` 和 `delivery_attempts` 同批到期，仍在投递或重试则保留 |
+| `quarantined_events` | `failed_at` 起默认 90 天 | V1 已解决也不提前删。重处理中保留，未解决项须先核准处置 |
+| `audit_logs` | `created_at` 起默认 1 年 | 独立授权批次，禁止业务清理连带删除。应用仍只追加 |
+| `refresh_tokens` | 整族 `MAX(expires_at)` 再加 7 天 | 轮转或撤销不缩短期限，整族保留期间仍先识别 `rotated` 重放 |
 | 分区 | V1 **不分区**；当单表 > 5000 万行或查询 P95 明显退化时，按月分区 | 需实测数据支撑，见 `DEC-D2` |
 | 备份 | 每日 `pg_dump` + WAL 归档（可后续加）；Redis 开 AOF | 恢复演练必须实际执行一次 |
-| 数据清理 | 独立脚本 + 审计记录，不通过 API 暴露 | |
+| 数据清理 | 独立维护脚本，默认只预览，显式授权后执行 | 不新增 API，不由正常消费进程删除 |
+
+### 清理顺序
+
+1. **复核范围。** [维护流程](../scripts/README.md#保留期维护)按授权目标、租户、类别和截止点分批。锁内重查归属、到期条件、关联完整性和保护项。删除与 `retention.purge` 成功审计同事务。将唯一批次 UUID 写入 `resource_id`，只记录类别、截止点、计数和安全原因码。按 §9.1 对成功批次去重，提交响应丢失先在主库查证，禁止盲重放。失败按架构 §9.4 处理。每批限制记录数、锁等待与总耗时，按到期基准与 ID 稳定翻页，跳过项另行复核。
+2. **先清正文。** 满期且处于合法终态才可清理。等待、处理中、需正文的重试、重处理或恢复一律延期。处理死信和未解决隔离需有明确放弃恢复的授权与审计（核准单关联原始 ID、当前代次及批次，清理标记阻止后续恢复），否则保留并告警。不得从投递状态单独推断是否仍需原文。Syslog 输出无需正文，合法清理不阻塞其重试。正文清理后保留标记与结果，禁止从其他表拼回原文。
+3. **再清关联链。** 元数据、正文和对应结果都满足期限与[安全条件](ARCHITECTURE.md#数据到期与清理)才可最终删除。共用父行锁，按原始行 → 标准或隔离行 → 投递记录 → 尝试明细加锁，同层按 ID 排序。标准分支按尝试明细 → 投递记录 → 标准事件 → 元数据删除。隔离分支按隔离记录 → 元数据删除。已核准处置的处理死信无结果行。若正文尚在，同批先按上一步处理，仅登记一次批次成功审计。整条链及成功审计同事务，计数或状态不符全批回滚。
+4. **单独清理刷新链。** 先锁用户，再按 ID 锁定整族，重新读取所有成员，核实单一用户、链完整、无有效成员且最晚到期已满 7 天。单条 `DELETE` 覆盖该用户整个 `family_id`，核对行数，语句结束时双向自引用均已消失。不能逐条删除或拆族分页。超大族超过事务预算则跳过、告警并安排独立受控窗口。持续轮转会延长整族占用。
+5. **审计单独到期。** 只允许专门授权的维护身份清理满期且无保全要求的历史审计，同事务追加本批审计。未核销的清理证据继续保留。不得借此删除账户、租户或设备。备份与 WAL 有独立生命周期，主库清理不等于所有副本已擦除。恢复后先隔离并重核到期和清理记录，再开放查询或消费。
 
 ---
 
@@ -603,6 +784,8 @@ ALTER TABLE device_endpoints
 | `DEC-D3` | 状态字段用 `varchar + CHECK`，不用 PG enum | 失去数据库层类型强约束，靠代码与迁移共同保证 |
 | `DEC-D4` | `normalized_events` 冗余 `received_at`，不 join `raw_events` | 存两份时间字段，需在写入时保证一致 |
 | `DEC-D5` | `delivery_records` 用 `更新 attempts` 而非每次插新行，明细进 `delivery_attempts` | 多一张表；若省略 `delivery_attempts` 则丢失历史尝试记录 |
+| `DEC-D6` | [DEC-021](ARCHITECTURE.md#数据到期与清理) 拆分正文，关联链按依赖顺序清理，刷新令牌整族清理 | 增加联表与维护成本，保留期是最早清理时间，保护项需跟踪 |
+| `DEC-D7` | [DEC-022](ARCHITECTURE.md#投递事务) 固化目标集合与版本，投递记录和尝试明细分表，明确 DEC-D5 的明细为必需 | 需要跨表事务、在途约束与到期回收，明细随关联链清理 |
 
 ### 14.2 待决事项
 
@@ -618,5 +801,14 @@ ALTER TABLE device_endpoints
 
 | 日期 | 版本 | 变更 | 关联迁移 |
 |---|---|---|---|
+| 2026-12-14 | V1.10 | DEC-024 明确端点唯一性、协议约束、白名单和在线写入要求 | 无（P2-01、P3-06 待实施） |
+| 2026-12-14 | V1.9 | DEC-023 明确 Syslog 目标约束、安全输出错误码与正文独立性 | 无（P6-01 待实施） |
+| 2026-12-14 | V1.8 | DEC-022 增加路由标记、目标版本、租约与必需的尝试明细 | 无（P4-10、P6-01 待实施） |
+| 2026-12-14 | V1.7 | DEC-021 拆分正文和元数据，补齐租户外键、刷新自引用、保留期限与清理顺序 | 无（仅设计） |
+| 2026-12-14 | V1.6 | DEC-020 补充调度、租约、代次、死信、结果唯一及租户归属约束。时间来源字段扩至 32 字符 | 无（P3-06、P4-10、P5-08 设计） |
+| 2026-12-14 | V1.5 | DEC-018 细化隔离、投递和审计字段允许保存的内容 | 无（表、约束、索引不变） |
+| 2026-12-13 | V1.4 | DEC-016 补充改密标记、认证版本、锁定、撤销原因、有效成员索引及审计迁移顺序 | 无（P1-01 设计） |
+| 2026-12-13 | V1.3 | DEC-015 统一 Argon2id，HTTP 端点改用摘要设计，明确日志、样例和凭证展示边界 | 无（P1、P2 等阶段实现） |
+| 2026-12-13 | V1.2 | DEC-014 明确角色作用域、权限字典、成员变更与模板引用限制 | 无（P1 设计） |
 | 2026-12-08 | V1.1 | 新增 `refresh_tokens` 表（哈希存储、轮转家族、重放吊销）；`roles` 增加 `scope` 列；角色改为 5 个预置角色并补权限矩阵（§3.6）；枚举与保留策略同步；`OPEN-003` `OPEN-011` 定稿为 `DEC-006`~`DEC-009` | 无（未实现） |
 | 2026-12-08 | V1.0 | 首次建立：18 张核心表字段级设计、复合 FK 防跨租户、索引与枚举字典、5 项决策与 3 项待决 | 无（未实现） |

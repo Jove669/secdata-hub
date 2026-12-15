@@ -1,25 +1,28 @@
 # 004 Refresh Token 轮转与撤销
 
-> 状态：设计意图（未实现）
+> 文档版本：V1.2
+> 文档状态：设计草案（未实现）
+> 最后更新：2026-12-14
+> 上级索引：[学习笔记](README.md)
 > 关联代码：计划路径 `backend/app/core/security/tokens.py`、`backend/app/modules/auth/service.py`、`frontend/src/auth/*`
 > 关联文档：[ARCHITECTURE.md](../ARCHITECTURE.md) §9.1 §9.2 §9.5、[DATA_MODEL.md](../DATA_MODEL.md) §3.4、[API_SPEC.md](../API_SPEC.md) §1.7 §2、决策 `DEC-006` `DEC-007` `DEC-010`、[ADR-001](../adr/ADR-001-refresh-single-flight.md)
-> 最后更新：2026-12-08
+> 关联决策：[DEC-016 / ADR-005 账户生命周期与审计](../adr/ADR-005-account-lifecycle-and-audit.md)
 
 ## 1. 这个技术解决什么问题
 
-JWT 的固有矛盾：**无状态便于校验，但无法撤销**。access token 一旦签发，在过期前服务端没有"作废"的手段（除非每次请求都查库或查缓存，那就退回有状态了）。
+假设管理员在 10:02 重置了密码，旧 Access Token 到 10:15 才过期。签名仍然正确，单靠验签和过期时间，服务端就会继续接受它。如何让下一次请求立刻失效？
 
-轮转 + 家族机制是把两个矛盾拆开解决：
+项目用两种检查解决不同的问题。
 
-- 把"可撤销"的责任交给 refresh token（有状态，存库，7 天）。
-- 把"无状态快速校验"留给 access token（15 分钟），用**短窗口**把不可撤销的风险压到可接受范围。
+- **这份凭证还能续期吗？** 普通登录会得到一个有效期 7 天的 Refresh Token。数据库记录它是否已经用过或撤销，每次刷新都要换新。
+- **这次请求还能通过吗？** Access Token 有效期 15 分钟。服务端验签后，逐请求查 PostgreSQL 核对账户状态、用途和 `auth_version`。假设重置前是 7，重置后变为 8，旧令牌仍写着 7，下一次请求就会被拒绝。解锁不会把 8 改回 7。代价是每次请求都依赖数据库。
 
-"重放检测"解决的是凭证泄漏的发现问题：正常客户端每次刷新都会用掉旧的；如果旧 token 又被用一次，说明有两方持有同一凭证——大概率是被复制了。
+**重放检测**针对已轮转的旧 Refresh Token 再次出现的情况。凭证被复制和两个标签页同时刷新都会产生这个信号，服务端统一吊销整族并记录审计。
 
 ## 2. 为什么本项目需要它
 
-1. 私有化部署给 MSSP，管理员会离职、设备会共用、密码会泄漏。必须有"改密后所有会话立即失效"的能力，这不是锦上添花。
-2. 客户是安全服务商，对"登出即刻失效"有天然预期。做不到必须**明说**，而不是含糊过去。
+1. 本人改密、管理员重置、禁用、锁定都必须阻止旧会话继续发起请求。首次或重置后登录只发受限令牌，允许查看本人必要信息、改密和退出。
+2. 普通登出只撤销当前刷新凭证，不递增账户版本。没有其他失效事件时，已签发的 Access Token 仍可用至过期。
 3. 不引入 Redis 依赖（`DEC-006`）：P0 只起 PG + Redis（后者给数据面），认证链路完全不需要 Redis。
 
 ## 3. 替代方案与放弃原因
@@ -28,7 +31,7 @@ JWT 的固有矛盾：**无状态便于校验，但无法撤销**。access token
 |---|---|
 | 纯 access token，无 refresh | 只能靠长有效期维持体验，风险窗口从 15 分钟变成几小时/几天 |
 | access + refresh，refresh 不轮转（长期固定） | 一旦泄漏，攻击者可长期续命；且无法发现泄漏 |
-| 每次请求查库校验 token 状态 | 变成有状态校验，等于放弃 JWT 的收益，且每个请求一次 DB 查询 |
+| 给每个 Access Token 单独建表跟踪 | 可逐个撤销，但增加每个令牌的存储和清理成本。现方案查用户行，以账户为单位失效 |
 | Redis 黑名单（存已吊销的 jti，带 TTL） | **本身是可行方案**，但多一个运行时依赖，且 Redis 挂则登出失效；15 分钟窗口下收益有限（`DEC-006` 已否决） |
 | Refresh 用 JWT 而非随机串 | 无法在不查库的情况下判断轮转状态；随机串 + 哈希查找更直接 |
 
@@ -37,7 +40,7 @@ JWT 的固有矛盾：**无状态便于校验，但无法撤销**。access token
 ```
 backend/app/core/security/tokens.py   create_access(user) / issue_refresh(user, family) / hash_token(raw)
 backend/app/modules/auth/service.py   login / refresh（轮转+重放检测）/ logout / revoke_all(user, reason)
-backend/app/core/deps.py              get_current_user（只校验 access）/ require_tenant / require_permission
+backend/app/core/deps.py              get_current_user（验签、核对账户状态、版本与用途）/ require_tenant / require_permission
 backend/app/api/v1/auth.py            4+2 个端点，负责 Cookie 读写与 CSRF 校验
 ```
 
@@ -45,10 +48,10 @@ backend/app/api/v1/auth.py            4+2 个端点，负责 Cookie 读写与 CS
 
 - **生成**：`secrets.token_urlsafe(32)`，≥256 bit 熵；不用 JWT（不需要自解释，只需要能查库）。
 - **存储**：`sha256(token)` 的 hex，`char(64)`。token 本身高熵，不需要 bcrypt/argon2（慢哈希是防低熵口令爆破，不是防高熵随机串）。
-- **轮转在一个事务里**：`UPDATE 旧行 SET revoked_at=now(), revoked_reason='rotated', replaced_by_id=新id` + `INSERT 新行（同 family_id, parent_id=旧id）`。两步必须同事务，否则中间崩溃会出现"旧已废新未生"的锁定。
-- **重放检测**：查到记录但 `revoked_reason='rotated'` → `UPDATE ... SET revoked_reason='reuse_detected' WHERE family_id=? AND revoked_at IS NULL` → 401 + 审计。注意这里要**整族**吊销，只吊销当前条没有意义。
+- **轮转在一个事务里**。先锁用户，再锁刷新记录并复核。先插入同一 `family_id` 的新行，`parent_id` 指向旧行，再把旧行标为 `rotated`，`replaced_by_id` 指向新行。这样每次写外键时目标都已存在。事务提交后才能发送新凭证。
+- **重放检测**。若旧行已经标为 `rotated`，同事务撤销该族所有未撤销记录，写入 `auth.refresh_replay` 审计，提交后返回 401。保留原有轮转记录。
 - **Cookie 写入**：属性集中在配置里（`COOKIE_SECURE` / `COOKIE_DOMAIN` / `COOKIE_SAMESITE`），代码里不出现硬编码常量，避免开发配置泄漏到生产。
-- **CSRF 校验放在依赖里**：`require_csrf` 依赖只挂在 refresh/logout 上，而不是全局中间件——全局会把 Bearer 接口也拖下水。
+- **CSRF 校验**。刷新和携带刷新 Cookie 的退出必须校验来源与双提交值。无 Cookie 的 Bearer 退出不撤销刷新记录。
 
 ## 5. 失败场景
 
@@ -56,33 +59,53 @@ backend/app/api/v1/auth.py            4+2 个端点，负责 Cookie 读写与 CS
 |---|---|---|
 | 前端并发刷新（多标签页同时 401） | 两次 refresh 用同一个 token，第二次被判"重放"→ 全家被吊销，用户被踢出 | **已定（`DEC-010` / [ADR-001](../adr/ADR-001-refresh-single-flight.md)）**：服务端严格轮转**不加宽限**；前端四层协调——同标签单飞 → Web Locks 跨标签互斥 → BroadcastChannel 结果广播 → 无 Web Locks 时软锁降级 |
 | 刷新后响应丢失（网络问题） | 客户端没拿到新 token，旧 token 已废 → 用户被登出 | 属可接受失败（要求重新登录），但要在前端提示"会话已过期"而不是报错 |
-| 用户多设备登录 | 各自独立 `family_id`，互不影响 | 设计上允许；`logout-all` 才全撤 |
+| 用户多设备登录 | 每次普通登录创建独立 `family_id` | `logout-all` 撤销全部有效 refresh。四类敏感事件还会递增账户版本 |
 | Cookie 被浏览器拦截（SameSite/Secure 配错） | 刷新永远 401，表现为"登录后马上掉线" | 配置项集中 + 启动时打印实际 Cookie 配置；测试 `TC-AUTH-012` |
 | 跨站部署（前后端不同域） | `SameSite=Lax` 下 Cookie 不发送 | 需要重评 `SameSite=None` + `Secure` + 更严格 CSRF，属配置变更，需记决策 |
 | 系统时钟偏差 | `expires_at` 判断错误 | 值比较在 DB 内用 `now()`，不依赖应用服务器时钟 |
-| token 表无限增长 | 磁盘与索引膨胀 | 计划任务清理"过期超 7 天"的记录（`DATA_MODEL.md` §12） |
+| 令牌表持续增长 | 磁盘与索引膨胀 | [整族最晚过期后再满 7 天](../DATA_MODEL.md#清理顺序)才能清理，持续轮转的家族可能长期保留 |
 
 ## 6. 如何测试
 
 - `TC-AUTH-006` 轮转：断言旧记录 `revoked_reason='rotated'`、新记录 `family_id` 相同、`parent_id` 指旧 id。
 - `TC-AUTH-007` 重放：手工拿已轮转 token 再刷一次，断言整族被撤销 + 审计写入。
-- `TC-AUTH-010/011` 全量撤销：改密/禁用后旧会话失效。
+- `TC-AUTH-010/011、048~050、054` 检查敏感操作后的旧令牌与并发刷新，既要验撤销记录，也要发起新的业务请求。
 - `TC-AUTH-012` Cookie 属性：直接读响应头断言，不靠"人工点一下看看"。
 - `TC-AUTH-013~015` CSRF：缺头、错配、恶意 Origin 三种都要单独断言。
-- `TC-AUTH-009` 固化已知限制：断言登出后 access 在窗口内仍可用——**这条用例的作用是防止有人"悄悄改成查库"**，也防止文档撒谎。
+- `TC-AUTH-009` 验证普通登出后的剩余窗口。`TC-AUTH-059/060` 验证前端只在普通 access 过期时处理 401 刷新。
 
 ## 7. 当前限制（必须写进运维/交付文档）
 
-- 登出、改密、禁用后，**已签发的 access token 在剩余有效期（≤15 分钟）内仍可用**。所有"立即失效"的说法必须改成"至多 15 分钟内失效"。
+- 普通登出后 Access Token 最多仍有效 15 分钟。敏感操作提交后，旧令牌的新请求立即被拒。已经发出的响应无法收回，在途敏感写入必须在事务中复核权限。
 - 重放检测会惩罚并发刷新；**这不能靠加宽限窗口解决**（那等于削弱唯一能发现凭证泄漏的手段），只能靠客户端排队。当前方案是"同标签单飞 + Web Locks 跨标签互斥 + BroadcastChannel 广播"，无 Web Locks 时降级为软锁，仍有"同时刷新 → 强制重登"的残留概率（`DEC-010`）。
-- Web Locks 与 BroadcastChannel 都需要 **secure context**，非 HTTPS 私有化部署会长期处于降级模式。
+- Web Locks 需要安全上下文，生产环境使用 HTTPS。单独探测 BroadcastChannel 的可用性。前端 `generation` 帮助标签判断是否已经刷新，只有服务端核验的 `auth_version` 才能使旧会话失效。
 - 不同浏览器访问同一账号是两条独立会话链，彼此没有任何协调通道——这是协议层面的固有限制，不是实现缺陷。
-- `family_id` 只能发现"同一 token 被用两次"，不能发现"攻击者先轮转、把合法用户踢下线"的情况——后者表现为合法用户刷新失败，需要运维视角的异常会话监控（未来增强）。
+- `family_id` 只能关联同一刷新链。首次使用有效凭证时，服务端无法判断实际持有人。已轮转凭证再次出现时才会触发重放检测。
 - 没有设备指纹/会话列表 UI（V1 不做），用户看不到"我在哪些设备登录"。
 
 ## 8. 规模扩大后怎么演进
 
 1. 需要"会话列表 / 踢设备"→ `refresh_tokens` 已有 `user_agent` `ip_address`，加一个列表页即可。
-2. 需要即时撤销 access → 引入 Redis 黑名单（存 `jti` + TTL=剩余有效期），代价是多一个依赖，需重新记决策。
+2. 如果将来要求单独撤销某台设备的 access，需要评估会话级状态或单令牌撤销记录。当前账户版本会影响该用户全部设备。
 3. 多租户 SSO / OIDC → 认证层抽象出 provider 接口，token 逻辑保持独立。
 4. 多标签协调不够可靠时 → 用 Service Worker 做单点认证代理（`ADR-001` 已列为"暂缓"，需另立 ADR 重评成本）。**不用宽限窗口**——那条路已被否决。
+
+## 9. 本轮思考题与参考答案
+
+1. **隐藏业务菜单能强制首次改密吗？**
+   不能。用户仍能直接请求 API。后端必须同时检查令牌用途和账户改密标记，只允许本人最小信息、改密和退出。可用 `TC-AUTH-046` 验证。
+2. **移除成员后，普通唯一约束为什么会阻止重加？**
+   软删除保留了原行，`(tenant_id, user_id)` 仍占用同一个键。部分唯一索引只约束 `removed_at IS NULL` 的行，允许新建关系并保留历史。重加须指定角色。见 `TC-AUTH-056~058`。
+3. **为什么解锁后不能让旧令牌重新生效？**
+   旧令牌可能已经泄漏。锁定时递增认证版本并撤销有效刷新凭证，解锁只恢复登录资格，用户须重新认证。见 `TC-AUTH-050`。
+
+### 为什么不能按单个令牌清理
+
+**思考题**　一次登录先后换出 A、B、C。A 已过期很久，C 还有效，能删掉 A 吗？
+
+**参考答案**　不能。B 还引用 A。更重要的是，如果有人再次提交已经换过的 A，服务端需要用这条历史识别重放，撤销仍有效的 C。等整条链最后一个令牌过期满 7 天，才可以一起清理。这段保留时间不延长任何令牌的有效期。见 `TC-AUTH-061~063`。
+
+## 变更记录
+
+- 2026-12-14 · V1.2 · DEC-021 用令牌链说明整族保留的原因。
+- 2026-12-13 · V1.1 · P0.6-05 对齐账户版本、普通登出、受限改密与轮转事务，补充自测与答案。

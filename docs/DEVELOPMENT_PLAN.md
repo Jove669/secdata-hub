@@ -1,8 +1,8 @@
 # SecData Hub 开发计划与进度
 
-> 文档版本：V1.6
-> 文档状态：**执行中（P0 与 P0.5 完成，P1 未开始）**
-> 最后更新：2026-12-10
+> 文档版本：V1.20
+> 文档状态：部分实现
+> 最后更新：2026-12-14
 > 上级索引：[INDEX.md](INDEX.md)　｜　路线图来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 16 章
 
 **这份文件是「现在到哪了」的唯一准据。** 每次任务开始前先看 §1 进度表；任务结束必须更新勾选、进度表、变更日志。文档与代码不一致时，以本文件的勾选状态 + 代码实际存在为准。
@@ -13,20 +13,21 @@
 
 | 阶段 | 名称 | 状态 | 开始 | 完成 | 备注 |
 |---|---|---|---|---|---|
-| P0 | 工程初始化 | 🟩 已完成（P0-12 除外） | 2026-12-08 | 2026-12-08 | 见 [P0_BASELINE.md](P0_BASELINE.md)；compose 与真实 PG 未验证 |
-| P0.5 | 开源门面与规范化 | 🟩 已完成（CI 未实跑） | 2026-12-10 | 2026-12-10 | 见 [OPEN_SOURCE_BASELINE.md](OPEN_SOURCE_BASELINE.md) |
-| P1 | 认证 / 租户 / 权限 | ⬜ 未开始 | — | — | 决策已定稿（`DEC-006`~009），可开工 |
-| P2 | 设备与接入配置 | ⬜ 未开始 | — | — | 依赖 `OPEN-001` 部分结论 |
-| P3 | Collector 与原始日志 | ⬜ 未开始 | — | — | 依赖 `OPEN-001` `OPEN-002` |
+| P0 | 工程初始化 | 🟨 骨架已交付，待补实现与验收 | 2026-12-08 | — | [P0 交付记录 §6](P0_BASELINE.md) 列出未结项，跟踪见 P0.6-06、07 |
+| P0.5 | 开源门面与规范化 | 🟩 已完成 | 2026-12-10 | 2026-12-10 | [基础 CI 已通过](TEST_PLAN.md#83-ci)，后台设置余项见 [开源基线 §1](OPEN_SOURCE_BASELINE.md) |
+| P0.6 | 基线整改与开发准备 | 🟨 进行中 | 2026-12-13 | — | 已完成 5/7，06-A 至 06-C 与 07 设计已定，06 待实现和验证，07 待实测 |
+| P1 | 认证 / 租户 / 权限 | ⬜ 未开始 | — | — | 已有 DEC-006 至 DEC-011、DEC-014 至 DEC-016、DEC-021，验收与实现依赖见 P0.6 |
+| P2 | 设备与接入配置 | ⬜ 未开始 | — | — | 按 DEC-024 登记设备与端点，默认关闭接入 |
+| P3 | Collector 与原始日志 | ⬜ 未开始 | — | — | 按 DEC-024 复核归属，依赖 `OPEN-002` `OPEN-010`，P3-06 按 DEC-020、021 同事务写元数据与正文 |
 | P4 | 解析引擎与模板 | ⬜ 未开始 | — | — | 依赖 `OPEN-006` `OPEN-007` |
-| P5 | 消息处理可靠性 | ⬜ 未开始 | — | — | 依赖 `OPEN-004`，本项目技术核心 |
-| P6 | 下游转发 | ⬜ 未开始 | — | — | 依赖 `OPEN-005` |
-| P7 | 质量看板与报告 | ⬜ 未开始 | — | — | 依赖 P3–P6 数据积累 |
+| P5 | 消息处理可靠性 | ⬜ 未开始 | — | — | DEC-020 设计已确认，待实现与故障验证，本项目技术核心 |
+| P6 | 下游转发 | ⬜ 未开始 | — | — | DEC-022、023 已定稿，Syslog 输出待实现，P6-10 联验保留策略 |
+| P7 | 质量看板与报告 | ⬜ 未开始 | — | — | 依赖 P3–P6 数据积累及 `OPEN-008` |
 | P8 | 测试 / 部署 / 演示 | ⬜ 未开始 | — | — | 需要前序全部完成 |
 
 状态图例：⬜ 未开始　🟨 进行中　🟩 已完成　🔴 阻塞
 
-**当前一句话状态**：P0 工程骨架已落地并跑通（14 项单测通过、前后端可构建、四进程可启动）；`docker compose` 与真实 PG 迁移因本机无 Docker 未验证。下一阶段 P1（认证 / 租户 / 权限）已具备开工条件。
+**当前进度**　P0.6-01 至 05 已完成。06-A 至 06-C 和 [07 真实环境验收](TEST_PLAN.md#真实环境验收流程)均已完成设计。全局复审后的首项整改已定稿 [DEC-020](ARCHITECTURE.md#调度与业务领取)，第二项 [DEC-021](ARCHITECTURE.md#数据到期与清理) 已定稿。第三项 [DEC-022](ARCHITECTURE.md#投递事务) 明确逐目标投递、并发重试和汇总。[DEC-023](ARCHITECTURE.md#syslog-输出契约) 已确定 Syslog 标准事件 JSON 输出。[DEC-024](ARCHITECTURE.md#414-入站端点归属) 已确定设备识别与端点归属。下一项建议核对 `OPEN-002` 原始日志写入模式。实现仍从 P0-05 开始，06 全部通过后执行 07。P0 待补验，P1 未开始。
 
 ---
 
@@ -34,16 +35,19 @@
 
 | ID | 问题 | 阻塞 | 决策人 |
 |---|---|---|---|
-| `OPEN-001` | 日志 → `device_id` 映射方式（端口+IP / 一设备一端口 / 显式端点映射） | P2、P3 | 项目负责人 |
 | `OPEN-002` | `raw_events` 写入模式（逐条 / 批量 / 批量+spool） | P3 | 项目负责人 |
-| `OPEN-004` | 补偿扫描并发领取实现 | P5 | 项目负责人 |
-| `OPEN-005` | Syslog 下游输出格式（raw / json / cef） | P6 | 项目负责人 |
 | `OPEN-006` | 模板绑定存 `devices` 两列还是独立表 | P4 | 项目负责人 |
 | `OPEN-007` | 是否加 trigger 保证模板版本不可变 | P4 | 项目负责人 |
 | `OPEN-008` | 隔离区是否支持批量重处理 | P7 | 项目负责人 |
 | `OPEN-010` | 事件分页 keyset vs offset | P3 | 项目负责人 |
 
 **已定稿（2026-12-08）**：`OPEN-003` → `DEC-006`（token 轮转，撤销状态存 PG，不用 Redis 黑名单）；`OPEN-009` → `DEC-007`（refresh 走 HttpOnly Cookie + CSRF）；`OPEN-011` → `DEC-008` `DEC-009`（V1 做基础 IAM + 5 个预置角色）。**P0 因此不需要为认证引入 Redis 依赖**，Redis 只服务数据面消息队列。
+
+**已定稿（2026-12-14）**　`OPEN-004` → `DEC-020`。Processor 以短事务分批预留补偿时间，消费时另领租约。按[原始日志故障矩阵](TEST_PLAN.md#原始日志故障矩阵)在 P3、P4、P5 留证。仅设计完成。
+
+**已定稿（2026-12-14）**　`OPEN-005` → [DEC-023](ARCHITECTURE.md#syslog-输出契约)。V1 用 RFC 5424 承载受控 JSON。
+
+**已定稿（2026-12-14）**　`OPEN-001` → [DEC-024](ARCHITECTURE.md#414-入站端点归属)。P2 登记独立端点，P3 在写入前复核来源和归属。剩余 5 项待决。
 
 > 这是**设计空白清单，不是待办清单**。处理方式：选一个备选 → 在 `ARCHITECTURE.md`（或 `DATA_MODEL.md` / `API_SPEC.md`）的决策记录里新增 `DEC-00X` → 从 `OPEN` 表移除 → 同步受影响文档。
 
@@ -61,21 +65,21 @@
 - [x] `P0-01` Git 仓库初始化、`.gitignore`（Python / Node / env / 数据卷）、分支约定（main + feature）
 - [x] `P0-02` `backend/` FastAPI 骨架：`app/main.py`、`app/core/config.py`（Pydantic Settings）、`/healthz`、`/readyz`
 - [x] `P0-03` SQLAlchemy 2 异步引擎 + session 依赖 + 基础模型基类（uuid/timestamptz 约定）
-- [x] `P0-04` Alembic 初始化，空库 `upgrade head` / `downgrade base` 跑通
-- [x] `P0-05` Pytest 骨架：`pytest.ini`、fixtures（临时库 / 事务回滚）、覆盖率配置
+- [ ] `P0-04` Alembic 已初始化，`0001` 空基线可生成离线 SQL。按 [TC-DB-011~012](TEST_PLAN.md#独立迁移验证) 补真实空库往返、升级与降级失败分支、版本与资源回收证据。
+- [ ] `P0-05` Pytest 配置位于 `pyproject.toml`，已提供 HTTP 客户端和配置缓存夹具、pytest-cov 依赖。按 [DEC-017 / ADR-006](adr/ADR-006-test-database-isolation.md) 补测试目标保护、临时库、事务回滚和覆盖率配置，验收见 [TC-DB-001~010](TEST_PLAN.md#数据库隔离验收) 与 TEST_PLAN §8.1。
 - [x] `P0-06` `deploy/docker-compose.yml`：postgres / redis / backend（含 healthcheck 与 volume）
 - [x] `P0-07` `frontend/` Vite + Vue3 + TS + Element Plus + Pinia 骨架，登录页占位与路由守卫空壳
 - [x] `P0-08` `.env.example` 全量环境变量 + 注释（密钥类标注"生产必须改"）
-- [x] `P0-09` structlog 结构化日志配置（trace_id 注入、敏感字段过滤器）
+- [ ] `P0-09` structlog 已注入 `request_id`。`trace_id` 注入、敏感字段过滤器及对应测试待补。 按 [DEC-018 / ADR-007](adr/ADR-007-safe-logging-and-errors.md) 补请求 ID 校验、异常与探针安全输出、各进程与框架日志保护。
 - [x] `P0-10` collector / processor / dispatcher 三个目录的最小可运行入口（打印配置后退出，不实现业务逻辑）
-- [x] `P0-11` `scripts/` 开发脚本（启动、迁移、造种子数据占位）
-- [ ] `P0-12` 基础 CI（可选）：lint + type check + unit test
+- [x] `P0-11` `scripts/` 开发脚本（启动、迁移、造种子数据占位）。此项仅记录脚本入口交付，启动结果与失败退出按 06-C、07 验证。
+- [x] `P0-12` 基础 CI 由 P0.5-06 落地，已验证 lint、前端类型检查、后端单测和前端构建，见 [TEST_PLAN §8.3](TEST_PLAN.md#83-ci)。
 
 > **P0 不包含 Playwright**（`DEC-011`）。浏览器安装、`playwright.config.ts`、E2E job 全部落在 P1-21，P0 验收仍然只看"能起服务 + `pytest` 通过 + 迁移可用"。不要把 E2E 提前塞进 P0。
 >
-> **P0 执行记录（2026-12-08，详见 [P0_BASELINE.md](P0_BASELINE.md)）**：P0-01~P0-11 完成。实测：`pytest` 14 passed / 3 skipped（集成用例需真实 PG/Redis）；`ruff check` 与 `ruff format --check` 全通过；`uvicorn` 起服后 `/healthz` 200、`/readyz` 503（无依赖）、`/api/v1/tenants` 404；`python -m collector/processor/dispatcher --once` 均退出码 0；`npm run build` 成功；`alembic upgrade head --sql` 可离线生成 DDL。
+> **P0 执行记录（2026-12-08，详见 [P0_BASELINE.md](P0_BASELINE.md)）**：当时记录 P0-01 至 P0-11 完成，12 月 13 日复核后重新打开 04、05、09。实测：`pytest` 14 passed / 3 skipped（集成用例需真实 PG/Redis）；`ruff check` 与 `ruff format --check` 全通过；`uvicorn` 起服后 `/healthz` 200、`/readyz` 503（无依赖）、`/api/v1/tenants` 404；`python -m collector/processor/dispatcher --once` 均退出码 0；`npm run build` 成功；`alembic upgrade head --sql` 可离线生成 DDL。
 > **未验证**：`docker compose up`（本机无 Docker）、对真实 PG 的 `upgrade`/`downgrade`、3 条集成测试。
-> **P0-12 未做**：属可选任务，是否启用见 `P0_BASELINE.md` §5.2 Q1。因此 P0 整体标为「完成（P0-12 除外）」。
+> 2026-12-08 当日尚无 CI，后续执行结果见 P0.5。
 
 **阶段收尾**：更新 README 快速开始与端口表（与 compose 一致）、ARCHITECTURE §10、DEVELOPMENT_PLAN 进度表。
 
@@ -93,13 +97,13 @@
 - [x] `P0.5-06` CI：`.github/workflows/ci.yml`（后端 ruff+pytest × Python 3.11/3.12/3.13；前端 typecheck/format/build）
 - [x] `P0.5-07` Issue 模板（Bug / Feature）+ `config.yml`（禁用空白 issue）+ PR 模板
 - [x] `P0.5-08` `docs/CONVENTIONS.md`（目录职责、文件/代码/DB/API 命名、分支与提交）
-- [x] `P0.5-09` `scripts/check.sh`（本地门禁，与 CI 同套检查）
+- [x] `P0.5-09` `scripts/check.sh`（本地门禁，包含本地隐私扫描，`--full` 增加前端构建）
 - [x] `P0.5-10` 脚本执行位 `100755`、`.gitignore` 补密钥模式、空目录补 `.gitkeep`
 - [x] `P0.5-11` compose `POSTGRES_PASSWORD` 改为必填，`.env.example` 去掉弱默认值
 - [x] `P0.5-12` 分支 `master` → `main`（与 CI 触发分支一致）
 - [x] `P0.5-13` 版本号 0.1.0 → 0.2.0（`pyproject` / `package.json` / `CHANGELOG`）
 
-**推迟（不阻塞）**：覆盖率阈值（P5 后）、CODEOWNERS（有第二贡献者）、Dependabot（推送到 GitHub 后）、Release 流程（P5 后）、README 截图/GIF（P3/P5 有可演示链路后）。
+**推迟（不阻塞）**：覆盖率阈值（P5 后采集基线，P8-01 再定）、CODEOWNERS（有第二贡献者）、Dependabot（推送到 GitHub 后）、Release 流程（P5 后）、README 截图/GIF（P3/P5 有可演示链路后）。
 
 **验收（已执行）**
 
@@ -112,51 +116,84 @@ $ ./scripts/check.sh
 门禁全部通过。
 ```
 
-**未验证**：CI 未在 GitHub 上实际运行（无 remote）；`docker compose config` 对必填变量的报错行为未验证（本机无 Docker）。
+**后续核验（2026-12-13）**　GitHub Actions 的 PR #2 和合并后的 main 均通过，详见 [TEST_PLAN §8.3](TEST_PLAN.md#83-ci)。Compose 必填变量报错行为仍未验证。
 
 ---
 
+### P0.6 基线整改与开发准备
+
+本阶段跟踪 P0 遗留项及 P1 前需要确认的冲突。P0.6-04 调整各资源的验收时点，保留全部断言、产品范围和 V1 最终验收要求。
+
+- [x] `P0.6-01` 校正进度、版本、决策索引和 CI 证据。区分历史记录、当前实现与未验证项，核对结果见 [TEST_PLAN §8.3](TEST_PLAN.md#83-ci)。
+- [x] `P0.6-02` 按 [DEC-014 / ADR-003](adr/ADR-003-tenant-authorization-context.md) 定稿租户选择和服务端授权。见 [权限矩阵 §3.6](DATA_MODEL.md)、[逐接口范围与审计](API_SPEC.md) 和 [TEST_PLAN §3、§8.3](TEST_PLAN.md)。
+- [x] `P0.6-03` 按 [DEC-015 / ADR-004](adr/ADR-004-sensitive-data-boundary.md) 定稿凭证传输、初始密码、Webhook 摘要和管理端预览。见 [API_SPEC](API_SPEC.md) 与 [TEST_PLAN §3.8、§8.3](TEST_PLAN.md)。
+- [x] `P0.6-04` 已确认按资源分阶段验收，见 [14 条隔离用例的验收矩阵](TEST_PLAN.md#分阶段验收矩阵) 与 [静态核对记录](TEST_PLAN.md#83-ci)。P1 至 P7 逐阶段增加并回归，P8 全量复验。
+- [x] `P0.6-05` 按 [DEC-016 / ADR-005](adr/ADR-005-account-lifecycle-and-audit.md) 对齐审计依赖、首次改密、锁定解锁和成员移除，登记 [TC-AUTH-041~060 及静态核对记录](TEST_PLAN.md#83-ci)。
+- [ ] `P0.6-06` 分项补齐 P0-05、09 及启动脚本失败分支。用隔离测试、脱敏测试、服务异常与超时验证实现，再回填原任务。落实日志与异常过滤，验证 `TC-SEC-001`。
+  - **06-A 设计已确认，未实现**　[ADR-006](adr/ADR-006-test-database-isolation.md) 规定 A 常规事务、B 真实提交和 C 迁移验证。先核验目标与资源归属，再验 A、B 的事务边界、中断恢复及报告。P0-05 待 001–010 和报告实测后回填，06 整项还需 P0-09 和启动脚本验证。
+  - **06-B 设计已确认，未实现**　按[日志与异常安全验收](TEST_PLAN.md#日志与异常安全验收)通过 `TC-SEC-001` 和 `TC-LOG-001~010`，保存各出口脱敏证据后再回填 P0-09。后续真实依赖、业务与代理分阶段验证，06 仍需 06-C 实现与测试。
+  - **06-C 设计已确认，未实现**　按 [ADR-008](adr/ADR-008-development-startup.md) 和[开发启动验收](TEST_PLAN.md#开发启动验收)实施。先校正模板凭证与旧卷说明、构建上下文排除和镜像元数据，再落实脚本预检、逐项健康与就绪、退出码、脱敏和保留资源。通过 `TC-DEV-001~010` 后，与 A、B 的实现证据一起核对 06。
+- [ ] `P0.6-07` **设计已确认，未执行。** 06 的实现与验证完成后，按[真实环境验收流程](TEST_PLAN.md#真实环境验收流程)逐项执行。
+  - 在独立环境完成 `TC-DEV-011~018` 的配置、构建、两种启动模式、冷启动计时、故障恢复和分平台核验。用 `TC-DB-011~012` 验证真实 PG 迁移与失败处理。
+  - 按 `TC-ENV-001~006` 核实目标、原有三条探活、真实 HTTP、Vite 代理正反对照和回收，按 `TC-LOG-011` 补验真实依赖故障与恢复。
+  - 使用[验收记录模板](TEST_PLAN.md#真实环境验收记录模板)记录命令、脱敏输出、未通过项和复测结果。按实际证据回填 P0-04、[P0_BASELINE §6](P0_BASELINE.md) 与本表。Linux 核心流程单独通过时，保留未验证的平台和未完成的整项。
+
+**收尾依据**　逐项链接已确认的契约或实际执行记录，复核 P0 遗留项与 P1 前置条件，按 AGENTS §6 进行阶段收尾。
+
+---
+
+### 租户隔离的阶段验收规则（P1 至 P8）
+
+下列阶段验收行以三位数字引用 `TC-TEN`。每次收尾都要通过[验收矩阵](TEST_PLAN.md#分阶段验收矩阵)中本期新增分支和所有往期分支，以真实环境结果为准。每阶段还须通过原有验收项。到期分支缺依赖、未执行、跳过或失败，均阻塞进入下一阶段。
+
+P1 前需完成 P0-05 的数据库隔离与覆盖率报告验收、P0.6-07 的真实环境验证。P1 的审计依赖顺序见下方 P1 任务。没有可验证的审计记录，P1 的 007 不得通过。
+
+**P1 启动时检查**　[现有 P0 探针测试](../backend/tests/unit/test_health.py)要求 `GET /api/v1/tenants` 返回 404，[配置测试](../backend/tests/unit/test_config.py)要求 ORM 元数据无业务表。注册业务路由或模型前，单独确认如何保留 P0 基线证据并验证 P1 的实际授权与表结构，同步调整代理对照预期。P0 的 404 不能计为越权测试通过，禁止直接删除或跳过原测试。
+
 ### P1 认证、租户与权限
 
-**目标**：不同租户用户无法越权读写资源；认证/授权机制按 `DEC-006`~`DEC-009` 落地。
-**涉及文档**：API_SPEC §1.7 §2 §3、DATA_MODEL §3、ARCHITECTURE §3 §9、TEST_PLAN `TC-AUTH` `TC-TEN` §7.1、[ADR-001](../docs/adr/ADR-001-refresh-single-flight.md)、`learning-notes/004`
+**目标**　不同租户用户无法越权读写资源。认证与授权按 `DEC-006` 至 `DEC-011`、`DEC-014` 至 `DEC-016` 落地。
+**涉及文档**：API_SPEC §1.6 §1.7 §2 §3、DATA_MODEL §3 §4、ARCHITECTURE §3 §9、TEST_PLAN `TC-AUTH` `TC-TEN` §7.1、[ADR-001](../docs/adr/ADR-001-refresh-single-flight.md)、`learning-notes/004`、[ADR-003](adr/ADR-003-tenant-authorization-context.md)、[ADR-004](adr/ADR-004-sensitive-data-boundary.md)、[ADR-005](adr/ADR-005-account-lifecycle-and-audit.md)、TEST_PLAN §3.8
 
-- [ ] `P1-01` 迁移：`users` `roles` `permissions` `user_roles` `role_permissions` `tenants` `tenant_members` `refresh_tokens`
-- [ ] `P1-02` 种子数据：5 个预置角色（`DEC-009`）+ 权限字典 + 角色权限映射（DATA_MODEL §3.6）；首个平台管理员由部署脚本创建
-- [ ] `P1-03` 密码哈希（argon2id）、登录、失败计数与锁定、`auth.login` 审计
-- [ ] `P1-04` Access Token 签发/校验（15 分钟，不放 Cookie）
-- [ ] `P1-05` Refresh Token 全链路：随机串生成 → 存 SHA-256 → Cookie 下发（HttpOnly/SameSite=Lax/Path/配置化 Secure）→ 轮转（旧 token 置 `rotated`）→ 登出撤销
+**实施顺序**　编号保持不变。先走 `P1-01 → P1-15 → P1-03`，登录接入还需 P1-02 的角色与管理员数据。先独立验证审计写入，再随各业务操作复验。P1-03 与 P1-04 至 08 联调后才能验收登录。管理端审计查询留在 P7。
+
+- [ ] `P1-01` 先建 `users`、`tenants`，再按外键依赖迁移 `roles`、`permissions`、`user_roles`、`role_permissions`、`tenant_members`、`refresh_tokens`、`audit_logs`。覆盖改密标记、认证版本、锁定约束、撤销原因和有效成员部分唯一索引、同用户同族双向外键、清理审计与到期索引，见 DATA_MODEL §3、§4、§9
+- [ ] `P1-02` 种子数据：5 个预置角色（`DEC-009`、`DEC-014`）+ 权限字典 + 角色权限映射（DATA_MODEL §3.6）；首个平台管理员由部署脚本创建，首次登录须改密，按 `TC-AUTH-033` 核验完整映射
+- [ ] `P1-03` Argon2id 登录，按改密标记区分普通与受限会话。连续第 5 次密码错误先提交锁定、撤销与 `auth.login` 审计，再返回 401。验证 `TC-AUTH-042~045`
+- [ ] `P1-04` 签发 15 分钟 Access Token（不放 Cookie）。逐请求核对用途、账户状态和认证版本，执行受限白名单，覆盖 `TC-AUTH-046/055`
+- [ ] `P1-05` Refresh Token 全链路：随机串生成 → 存 SHA-256 → Cookie 下发（HttpOnly/SameSite=Lax/Path/配置化 Secure）→ 轮转（旧 token 置 `rotated`）→ 登出撤销。仅普通会话可刷新，按用户行、令牌行顺序加锁，复验 `TC-AUTH-054`
 - [ ] `P1-06` 重放检测：命中已 `rotated` 的 token → 吊销整个 `family_id` + `REFRESH_TOKEN_REUSED` + 审计 `auth.refresh_replay`
-- [ ] `P1-07` 全量撤销：改密、管理员重置、禁用用户、锁定 → 该用户所有 refresh 置撤销
+- [ ] `P1-07` 本人改密、管理员重置、禁用、锁定时递增认证版本并撤销全部有效 refresh，保留轮转历史。验证 `TC-AUTH-048~050/054`
 - [ ] `P1-08` CSRF 防护：Origin/Referer 校验 + 双提交 `csrf_token`，仅作用于 `/auth/refresh` `/auth/logout`
-- [ ] `P1-09` 用户管理：创建/改资料/禁用启用/重置密码/平台角色授予；最后管理员保护（`LAST_ADMIN_PROTECTED`）
-- [ ] `P1-10` 租户成员管理：添加/改角色/移除，审计含 from/to 角色
-- [ ] `P1-11` 认证依赖 + 租户上下文解析（tenant_ids 来自 `tenant_members`，不接受客户端传入）
-- [ ] `P1-12` RBAC 权限依赖 `require_permission(...)` + 按租户重算权限（不能用 `/auth/me` 的并集做判定）
+- [ ] `P1-09` 用户管理：创建/改资料/禁用启用/重置密码/平台角色授予；最后管理员保护（`LAST_ADMIN_PROTECTED`）。管理员提交初始或重置密码，无回显。与 P1-03 至 08 合验 `TC-SEC-002~005`。实现平台解锁与无可用管理员时的受控恢复，验证 `TC-AUTH-049~053`。联合 `TC-LOG-012` 核对响应和日志
+- [ ] `P1-10` 租户成员管理：添加/改角色/移除，审计含 from/to 角色。保留移除时间与操作人，重加用新 ID 与显式角色。验证 `TC-AUTH-056~058`
+- [ ] `P1-11` 按 API_SPEC §1.6 从身份与当前授权关系生成请求级上下文。校验路径、查询、资源归属，拒绝请求体声明。验证成员变更后的新请求及并发在途写入的事务边界，敏感写入与撤权串行复核
+- [ ] `P1-12` `require_permission(...)` 按目标重算 RBAC，禁用并集授权。区分平台权限、租户权限、停用只读与越权响应，覆盖 `TC-AUTH-034~038`
 - [ ] `P1-13` 租户 CRUD + 停用（软停用、审计）
-- [ ] `P1-14` `/auth/me` 返回权限与可访问租户；`/auth/change-password`、`/auth/logout-all`
-- [ ] `P1-15` 审计基础设施：`audit_logs` 写入 service + 查询接口
-- [ ] `P1-16` 前端：登录页（access 存内存、401 自动静默刷新、刷新失败跳登录）、租户列表/详情、成员与角色管理页、菜单按权限渲染
+- [ ] `P1-14` 普通 `/auth/me` 返回权限与可访问租户，受限时只返本人最小信息。实现 `/auth/change-password`、`/auth/logout-all`，改密后重新登录，覆盖 `TC-AUTH-046~048`
+- [ ] `P1-15` 在 P1-03 前完成审计写入。先用真实 PG 查库验证成功和拒绝审计（`TC-AUTH-041`），接入业务后复验回滚、失败审计和依赖故障（`TC-AUTH-044`）。用 `TC-LOG-013` 区分运行日志与审计写入失败
+- [ ] `P1-16` 前端：登录页（access 存内存、仅普通 access 过期静默刷新、刷新失败跳登录）、强制改密与平台解锁、租户列表/详情、成员与角色管理页、菜单按权限渲染。按标签独立选择租户，缓存隔离，覆盖 `TC-AUTH-039`
 - [ ] `P1-17` 前端：Cookie/CSRF 适配（读取 `csrf_token` 注入请求头），区分开发 HTTP 与生产 HTTPS 配置
-- [ ] `P1-18` 租户隔离负向测试（`TC-TEN-001~008`）
-- [ ] `P1-19` 前端统一认证请求层：`session.ts`（内存态 + `generation`）/ `refresh.ts`（L1 单飞 + 取锁 + 复核 + 重放一次）/ `http.ts`（Bearer 与 CSRF 注入、401 拦截）
+- [ ] `P1-18` 用真实租户与成员验证 001、005、007，完成 006 的成员查询和 008 的租户停用分支。补齐授权成功对照、审计与拒写复查，按 TEST_PLAN §3.2 留证
+- [ ] `P1-19` 前端统一认证请求层：`session.ts`（内存态 + `generation`）/ `refresh.ts`（L1 单飞 + 取锁 + 复核 + 重放一次）/ `http.ts`（Bearer 与 CSRF 注入、401 拦截）。区分过期、撤销和旧密码错误，改密后清空各标签会话并丢弃迟到响应
 - [ ] `P1-20` 跨标签协调层：`coordinator.ts`（Web Locks 互斥 + 世代复核）+ `channel.ts`（BroadcastChannel 广播刷新结果/登出）+ **降级实现**（无 Web Locks 的软锁、无 BC 的仅抖动），运行时输出能力探测结果
-- [ ] `P1-21` Playwright 落地（`DEC-011` / [ADR-002](adr/ADR-002-playwright-browser-e2e.md)）：`@playwright/test` + `install chromium`、`playwright.config.ts`（仅 `chromium` project、`webServer` 托管前端、`trace: 'on-first-retry'`）、首批 `TC-AUTH-026~030`（**同一 `browserContext` 多 `page`**）、CI `frontend-e2e` job（浏览器缓存 + 失败上传报告）；Vitest 覆盖世代复核与重试上限
+- [ ] `P1-21` Playwright 落地（`DEC-011` / [ADR-002](adr/ADR-002-playwright-browser-e2e.md)）：`@playwright/test` + `install chromium`、`playwright.config.ts`（仅 `chromium` project、`webServer` 托管前端、`trace: 'on-first-retry'`）、首批 `TC-AUTH-026~030`（**同一 `browserContext` 多 `page`**）、CI `frontend-e2e` job（浏览器缓存 + 失败上传报告）；Vitest 覆盖世代复核与重试上限，补充 `TC-AUTH-040` 验证多标签选择互不干扰。失败原件受限留存，验证 `TC-SEC-014~016` 的 P1 部分。Vitest 验证 `TC-AUTH-059`，Chromium 验证 `TC-AUTH-060`
+- [ ] `P1-22` 在 P1-01、05、06、15 后落实[整族清理](DATA_MODEL.md#清理顺序)和[维护授权](../scripts/README.md#保留期维护)，通过 `TC-AUTH-061~063`。审计失败、锁冲突和大族不得部分删除
 
-**验收**：同一条业务链路在两种身份下结果不同（A 租户用户访问 B 租户资源 403/404）；refresh 轮转、重放吊销、改密后旧会话失效、CSRF 拦截均有测试实证；**同标签与跨标签并发刷新各只产生一次刷新请求**（`TC-AUTH-023/026`）。
+**验收**：P1-18 的租户与成员读写均有合法对照，显式租户越权返回 403，不可见成员 ID 返回 404。refresh 轮转、重放吊销、改密后旧会话失效、CSRF 拦截均有测试实证。**同标签与跨标签并发刷新各只产生一次刷新请求**（`TC-AUTH-023/026`）。本期新增隔离分支为 001、005、006、007、008。 账户生命周期还须通过 `TC-AUTH-041~063`，留存审计与事务证据、受控恢复演练和多标签结果。
 
 ---
 
 ### P2 设备与接入配置
 
-- [ ] `P2-01` 迁移：`devices` `device_endpoints` `ingestion_configs`（含复合 FK）
-- [ ] `P2-02` 设备 CRUD + 启用/停用 + 来源白名单
-- [ ] `P2-03` 接入端点生成规则（端口分配策略按 `OPEN-001`）
-- [ ] `P2-04` 接入配置写入（开关、限流、批量参数）
-- [ ] `P2-05` 设备健康视图（`/devices/{id}/health`，数据来自 raw_events 聚合；P3 前可返回空结构并标注）
-- [ ] `P2-06` 前端：设备列表/详情、接入配置表单（含端口冲突校验提示）
+- [ ] `P2-01` 迁移：`devices` `device_endpoints` `ingestion_configs`（含复合 FK）。按 DEC-024 落实端口、分帧与设备协议约束，为 HTTP 路径凭证摘要建立唯一与状态约束
+- [ ] `P2-02` 设备登记、读取、更新 + 启用/停用 + 来源白名单
+- [ ] `P2-03` 按 DEC-024 从部署许可集合分配端口，支持显式指定。原子登记设备、端点、接入配置和审计，验证并发冲突、耗尽与回滚
+- [ ] `P2-04` 接入配置写入（开关、限流、批量参数）。支持只写 `pathToken` 与原子替换，核对 `TC-SEC-006`
+- [ ] `P2-05` 设备健康视图（`/devices/{deviceId}/health`，数据来自 raw_events 聚合；P3 前可返回空结构并标注）
+- [ ] `P2-06` 前端：设备列表/详情、接入配置表单（含端口冲突、登记状态与启用状态提示）
 
-**验收**：能在租户下登记设备并配置 Syslog TCP/UDP 端点，端口冲突被拦截。
+**验收**：能在租户下登记设备并配置 Syslog TCP/UDP 端点，端口冲突被拦截。核对[端点归属验收](TEST_PLAN.md#端点归属验收) TC-COL-015~018。本期新增隔离分支为 002、003、006、008。
 
 ---
 
@@ -167,17 +204,17 @@ $ ./scripts/check.sh
 
 - [ ] `P3-01` UDP listener（长度上限、丢弃计数、来源地址采集）
 - [ ] `P3-02` TCP listener + framing（newline / octet-counting、残留缓冲、连接上限、空闲超时）
-- [ ] `P3-03` HTTP Webhook（path token、体大小上限、限流、202 语义）
-- [ ] `P3-04` 来源识别（照 `OPEN-001` 结论）+ 未知来源处理分支
+- [ ] `P3-03` HTTP Webhook（path token、体大小上限、限流、202 语义）。摘要查找及日志保护，覆盖 `TC-SEC-007~008`。实际代理与 Collector 同验 `TC-LOG-014`
+- [ ] `P3-04` 按 DEC-024 识别接收端点，检查白名单和开关。未知来源只计数，核对长连接、共享出口及代理边界。与 P3-06 联验 TC-COL-019~024
 - [ ] `P3-05` 有界内存队列 + 背压策略（队列满的行为必须显式实现）
-- [ ] `P3-06` Raw Event Writer（写入模式按 `OPEN-002`）
-- [ ] `P3-07` 入队 Streams（失败不阻塞持久化）+ `enqueued_at` 更新
+- [ ] `P3-06` Raw Event Writer（写入模式按 `OPEN-002`）。落实 `raw_events` 和 `raw_event_payloads` 同批迁移、租户关联、清理标记和索引，T1 锁内复核端点及原始来源，双写原子性见 `TC-RET-001`。按 [DEC-020](DATA_MODEL.md#处理状态约束) 建立处理状态、调度、租约、代次、错误字段、部分索引并引用 P2-01 的设备与端点复合键，T1 提交后才允许入队或确认接收
+- [ ] `P3-07` 提交确认后首次 XADD，失败计数并保留补偿时间，成功后单调回写 `enqueued_at`。先验 F01–F04 与 F13 的 T1 部分，P5 再验证恢复。P3-09 核对处理状态与错误字段
 - [ ] `P3-08` Collector 指标（`collector_received_total` 等，见 ARCHITECTURE §8.1）
-- [ ] `P3-09` 查询接口：`GET /raw-events`、`GET /raw-events/{id}`
+- [ ] `P3-09` 查询接口：`GET /raw-events`、`GET /raw-events/{id}`。脱敏预览与可见范围内搜索，覆盖 `TC-SEC-009~010`，联同 P3-10 验证 `TC-RET-002` 的到期查询及展示
 - [ ] `P3-10` 前端：原始日志查询页（列表 + 详情）
 - [ ] `P3-11` `sample-data/` 日志生成器（可配置速率、多设备、可注入坏数据）
 
-**验收**：生成器发 N 条日志，DB 中 `raw_events` 计数一致（UDP 允许有明确记录的丢弃）；超长/半包/粘包场景行为符合设计。
+**验收**：生成器发 N 条符合接入条件的日志，DB 中 `raw_events` 计数一致（UDP 允许有明确记录的丢弃）；超长/半包/粘包场景行为符合设计。另验拒收无写入、无入队及计数证据。本期新增隔离分支为 002、006、008、009、010、013。
 
 ---
 
@@ -189,74 +226,79 @@ $ ./scripts/check.sh
 - [ ] `P4-04` 字段映射与类型转换（含默认值、`event_data` 保留未映射字段）
 - [ ] `P4-05` Schema 校验（必填、类型、枚举）
 - [ ] `P4-06` 模板 CRUD + 版本创建（不可变）
-- [ ] `P4-07` 模板测试接口（四段输出：原文/解析/映射/错误）
+- [ ] `P4-07` 模板试解析四段结构（输入来源标记、解析、映射、错误），不回显样例，按 `TC-PAR-011`、`TC-SEC-011` 和 `TC-LOG-015` 的试解析分支验证
 - [ ] `P4-08` 发布 / 绑定 / 回滚 + 审计
-- [ ] `P4-09` 前端：模板列表、编辑器、测试器（最重要页面）
-- [ ] `P4-10` `normalized_events` 写入（含 `UNIQUE(raw_event_id)` 幂等）
+- [ ] `P4-09` 前端：模板列表、编辑器、测试器（最重要页面）。本地展示样例并验证切换清理，完成 `TC-SEC-014~015`
+- [ ] `P4-10` `normalized_events` 迁移、写入与标准事件列表和详情查询（`UNIQUE(raw_event_id)` 幂等，投递记录关联在 P6 补验）。验证时间兜底值可完整写入、原始设备关联与 T3 成功分支的原子性，以合成记录验证 TC-RET-003 标准分支查询，P5 联验失效领取与 ACK。按 DEC-022 增加路由时间、目标数、未路由索引和初始汇总，P6-01 联验
 
-**验收**：同一条原始日志，用指定模板版本能生成可验证标准事件，且事件里记录该版本号。
+**验收**：同一条原始日志，用指定模板版本能生成可验证标准事件，且事件里记录该版本号。本期新增隔离分支为 002、004、006、008、009、010、011、013。
 
 ---
 
 ### P5 消息处理可靠性（技术核心）
 
-- [ ] `P5-01` Streams 封装模块（生产/消费/ACK/claim，业务代码不散落 redis 命令）
-- [ ] `P5-02` Consumer Group 消费循环（批量读、并发受控、优雅退出）
-- [ ] `P5-03` Pending 消息认领（`XAUTOCLAIM`、空闲阈值、认领上限）
-- [ ] `P5-04` 补偿扫描任务（按 `OPEN-004`，含并发领取保护与 advisory lock）
-- [ ] `P5-05` 幂等：终态直接 ACK、重复处理不产生重复事件
-- [ ] `P5-06` 错误分类函数 `classify_error`（唯一判定入口）
-- [ ] `P5-07` 有限重试 + 退避 + 超限进隔离/死信
-- [ ] `P5-08` `quarantined_events` 写入与查询接口
-- [ ] `P5-09` Pending 与积压指标
-- [ ] `P5-10` 故障演练：kill -9、Redis 重启、重复投递（`TEST_PLAN.md` 剧本 DR-03/DR-05/DR-06）
+**先读**　[三分钟入门](learning-notes/002-redis-streams-reliability.md#三分钟入门) → [DEC-020](ARCHITECTURE.md#处理事务与确认) → [故障矩阵](TEST_PLAN.md#原始日志故障矩阵)。实现依赖 P3-06、07 和 P4-10。先准备隔离表与结果约束，再联调消费、回收、重试和确认。
 
-**验收**：消费者崩溃后消息被重新认领并处理完成；重复投递不产生第二条标准事件；Redis 短暂不可用后积压自动收敛。
+- [ ] `P5-01` Streams 封装模块（生产/消费/ACK/claim，业务代码不散落 redis 命令）
+- [ ] `P5-02` Consumer Group 消费循环（批量读、并发受控、优雅退出）。T2 领取、续租和有界退出，T3 持锁复核归属、代次及有效期，过期处理者禁止提交
+- [ ] `P5-03` Pending 消息认领（`XAUTOCLAIM`、空闲阈值、认领上限）。验证 Pending 与处理资格分别恢复、重复消息逐条确认
+- [ ] `P5-04` 按 DEC-020 实现补投与到期回收，分批 `FOR UPDATE SKIP LOCKED`，先提交下次扫描时间再 XADD。故障恢复不依赖全局 advisory lock
+- [ ] `P5-05` 幂等提交与 ACK。复核结果唯一、终态及归属一致，唯一冲突先回滚，提交结果未知时查证。覆盖迟到写、同租户设备错配与跨租户拒写
+- [ ] `P5-06` 错误分类函数 `classify_error`（唯一判定入口）
+- [ ] `P5-07` 有限退避、最后一次崩溃回收及处理死信。人工恢复须先落实专用授权入口、审计和并发复核，授权未定前阻塞恢复实现。不得复用投递重试权限。验证 TC-MQ-028、034
+- [ ] `P5-08` `quarantined_events` 迁移、写入与查询接口。完成隔离详情的 `TC-SEC-010`，并验证 `TC-LOG-015` 的隔离与重试分支。增加当前隔离结果唯一和原始记录复合外键，验证隔离与原始终态同事务。与 P5-07 联验 TC-RET-003~005，先用合成到期数据检查保护条件，P6-10 复验实际清理
+- [ ] `P5-09` Pending 与积压指标。区分处理中、逾期租约、等待补投、处理死信和下游投递死信，核对重复通知未虚增尝试次数
+- [ ] `P5-10` 故障演练覆盖依赖不可用、消费者强杀、Redis 重启与重复投递（DR-01、DR-02、DR-03、DR-10、DR-06）。DR-05 下游 HTTP 故障由 P6 验证，P8 全量复验
+
+**验收**：消费者崩溃后消息被重新认领并处理完成；重复投递不产生第二条标准事件；Redis 短暂不可用后积压自动收敛。本期新增隔离分支为 002、006、008、009、010、013。 需通过 `TC-MQ-001~035`，逐项记录 F01–F20 的故障时点、库内结果、Pending 与 ACK 证据。
 
 ---
 
 ### P6 下游转发
 
-- [ ] `P6-01` 迁移：`output_destinations` `delivery_records`（+ `delivery_attempts`）
-- [ ] `P6-02` 凭证加解密（密钥来自环境变量，不进日志）
-- [ ] `P6-03` HTTP 输出（超时、状态码分类、响应摘要脱敏截断）
-- [ ] `P6-04` Syslog 输出（格式按 `OPEN-005`）
-- [ ] `P6-05` 投递调度（扫描 `pending/retrying`、按目标限速、并行隔离）
-- [ ] `P6-06` 重试退避 + 死信 + 手动重试（含审计与状态校验）
-- [ ] `P6-07` 连通性测试接口（区分于真实投递）
-- [ ] `P6-08` 前端：目标管理、投递记录、失败重试（危险操作二次确认）
-- [ ] `P6-09` 模拟下游服务（`sample-data/` 或 `scripts/`，可开关故障）
+**顺序**　从 P4-10 的标准事件和 P1-15 的审计能力开始。先建表、配置目标、准备 P6-09 模拟服务，再联调 HTTP、调度和重试。P6-04 按 [Syslog 验收](TEST_PLAN.md#syslog-输出验收)独立核对 TCP、UDP 和接收端解析。按[多目标投递验收](TEST_PLAN.md#多目标投递验收)留证。
 
-**验收**：停掉下游 → 产生失败记录并按退避重试 → 恢复后自动续投；超过上限进死信可手动重试。
+- [ ] `P6-01` 迁移 `output_destinations`、`delivery_records` 和必需的 `delivery_attempts`，补齐版本、租约、计数、唯一与租户复合外键。执行迁移往返并验证 TC-DLV-024 的数据库分支。建 Syslog 格式和参数约束，验证 TC-DLV-027
+- [ ] `P6-02` 目标创建、查询、修改及凭证加解密（密钥来自环境变量，不进日志）。凭证只写，管理响应对凭证只给配置状态，每次有效变更更新目标版本，验证 `TC-SEC-012` 与 `TC-DLV-023`。联验 Syslog 配置、地址授权与协议切换，见 TC-DLV-027/032
+- [ ] `P6-03` HTTP 输出，落实超时、稳定幂等键、分类和安全响应摘要。联合 P6-09 复验 TC-DLV-001~006、009、011~012、018、020
+- [ ] `P6-04` 按 [DEC-023](ARCHITECTURE.md#syslog-输出契约) 实现 RFC 5424 与受控 JSON、TCP 字节计长及 UDP 单报发送，联验 TC-DLV-010、028~034。状态区分本地提交和对端确认。实现时同步更新 `dispatcher/__main__.py` 中格式待定的旧说明
+- [ ] `P6-05` 按 [DEC-022](ARCHITECTURE.md#投递事务) 首次路由，逐目标限速、隔离并发、领取、提交和回收。核对汇总、配置变化与到期扫描，联验 TC-DLV-008、013~020、023
+- [ ] `P6-06` 投递查询与明细翻页，事件投递汇总，退避与死信、手动重试版本复核及审计。联验 TC-DLV-007、021~024、TC-TEN-008/014，与 P6-03、04、07 合验 TC-LOG-016
+- [ ] `P6-07` 连通性测试接口（区分于真实投递，验证 TC-DLV-036）
+- [ ] `P6-08` 前端：目标管理、投递记录、失败重试（危险操作二次确认）。展示各类目标数和版本变化，验证 TC-DLV-025、036，明确 Syslog 本地发送语义
+- [ ] `P6-09` 按[样例设计](../sample-data/README.md#投递验收样例)准备三个可控目标和请求、生效计数，联合 P6-03、05、06 验证 DR-04、DR-05。为 P6-04 准备隔离的 TCP、UDP 接收验证和合成向量
+- [ ] `P6-10` 复用 P1-22 的维护授权与审计，在 P3–P5 数据链、P6-01、05、06、09 就绪后实现[正文清理与关联链清理](DATA_MODEL.md#清理顺序)。落实并发锁序、消息窗口、延期告警和中断恢复，真实 PG、Redis 联验 [TC-RET-001~010](TEST_PLAN.md#数据保留验收)。联合 P6-04 验证 TC-DLV-035，合法清理正文后 Syslog 仍能重试
+
+**验收**：停掉下游 → 产生失败记录并按退避重试 → 恢复后自动续投；耗尽预算进死信可手动重试。TC-DLV-001~025、027~036 和 DR-04/05 全部留证。本期新增隔离分支为 002、006、008、009、013、014。P6-10 清理与保护场景须有实测证据。
 
 ---
 
 ### P7 质量看板与报告
 
-- [ ] `P7-01` 指标聚合查询（口径必须与 ARCHITECTURE §8.3 一致）
-- [ ] `P7-02` `/metrics/*` 四组接口
+- [ ] `P7-01` 指标聚合查询（口径必须与 ARCHITECTURE §8.3 一致）。联合 P7-02 至 04 验证 TC-DLV-026，按目标创建投递记录的时间分组并对照报告统计时点
+- [ ] `P7-02` 实现 `/metrics/*` 四组接口和 `GET /audit-logs` 租户与平台范围查询。在本轮测试环境重新执行 P1、P6 操作产生审计记录，再验证查询隔离。落实独立审计到期维护，联合 P7-01、04 验证 TC-RET-011
 - [ ] `P7-03` 前端数据质量看板（设备状态 / 接收量 / 解析成功率 / 隔离量 / 投递成功率）
-- [ ] `P7-04` 接入验收报告（异步生成 + 导出）
+- [ ] `P7-04` 接入验收报告（异步生成 + 导出），分别校验读取与导出、下载重验和审计（`TC-TEN-012`）。预览及导出过滤，验证 `TC-SEC-013`
 - [ ] `P7-05` Prometheus 抓取配置 + Grafana 仪表盘 JSON（进 `deploy/`）
 - [ ] `P7-06` 报告口径说明文案（分母、窗口、样本量）
 
-**验收**：看板每个数字都能在数据库里用 SQL 复现；口径在页面上可见。
+**验收**：看板每个数字都能在数据库里用 SQL 复现；口径在页面上可见。本期新增隔离分支为 008、009、012、013、014。
 
 ---
 
 ### P8 测试、部署与演示
 
-- [ ] `P8-01` 单元 + 集成测试补齐（覆盖率报告）
+- [ ] `P8-01` 单元 + 集成测试补齐，分层复核覆盖率报告，依据 P5 后的核心链路基线确定门槛并记录依据
 - [ ] `P8-02` 端到端测试脚本（TEST_PLAN §4 场景）
 - [ ] `P8-03` 故障演练执行与报告（10 个剧本）
 - [ ] `P8-04` 压测脚本 + 真实结果（含 P50/P95/P99、积压峰值与恢复时间）
-- [ ] `P8-05` 部署文档（端口、账号、备份、恢复、升级）
-- [ ] `P8-06` 备份恢复实操验证（实际跑一次 restore）
+- [ ] `P8-05` 部署文档（端口、账号、备份、恢复、升级）。实测 HTTPS、代理日志与受限测试产物，复核 `TC-SEC-008/016`。在最终部署环境复验 `TC-LOG-014` 和端口映射、来源隔离 `TC-COL-024`
+- [ ] `P8-06` 备份恢复实操验证（实际跑一次 restore）。复核到期和历史清理记录、会话失效与消费进度，验 TC-RET-012
 - [ ] `P8-07` 演示数据 + 演示脚本（PRODUCT_PLAN §17 的 16 步）
 - [ ] `P8-08` 架构图与"面试说明"（能用非 AI 语言讲清核心设计）
-- [ ] `P8-09` V1 验收清单逐条核对（TEST_PLAN §7）
+- [ ] `P8-09` V1 验收清单逐条核对（TEST_PLAN §7）。在完整环境重跑 `TC-TEN-001~014` 的全部资源分支、`TC-AUTH-039~040`、`TC-E2E-007`、`TC-AUTH-061~063`、`TC-RET-001~012`、`TC-COL-015~024` 与 `TC-DLV-001~036`，附本次结果与证据位置
 
-**验收**：干净环境部署成功并完整演示核心闭环。
+**验收**：干净环境部署成功并完整演示核心闭环。P8-09 全量复验通过，跨阶段用例不得以部分资源通过结案。
 
 ---
 
@@ -276,6 +318,20 @@ $ ./scripts/check.sh
 
 | 日期 | 内容 | 影响文档 |
 |---|---|---|
+| 2026-12-14 | 第十五轮定稿 DEC-024，关闭 OPEN-001。明确入站设备归属、写入前复核与拒收边界，新增 10 条待验用例。余 5 项，P0.6 仍为 5/7 | DEVELOPMENT_PLAN、INDEX、PRODUCT_PLAN、ARCHITECTURE、DATA_MODEL、API_SPEC、TEST_PLAN、ADR-003/004、SECURITY、根目录及 backend / frontend / collector / deploy README、学习笔记 001 |
+| 2026-12-14 | 第十四轮定稿 DEC-023，关闭 OPEN-005，补充 Syslog 字段、长度、清理与重试规则及 10 条待验用例。剩 6 项待决，P0.6 仍为 5/7 | DEVELOPMENT_PLAN、INDEX、PRODUCT_PLAN、ARCHITECTURE、DATA_MODEL、API_SPEC、TEST_PLAN、SECURITY、ADR-004、backend / frontend / dispatcher / sample-data README、学习笔记 001/002 |
+| 2026-12-14 | 第十三轮定稿 DEC-022，明确多目标路由、并发重试、尝试明细与汇总。增加 14 条待验用例，修正 DR-04/05 和演示顺序。P0.6 仍为 5/7，OPEN-005 未决 | DEVELOPMENT_PLAN、INDEX、PRODUCT_PLAN、ARCHITECTURE、DATA_MODEL、API_SPEC、TEST_PLAN、backend / frontend / dispatcher / sample-data README、学习笔记 002 |
+| 2026-12-14 | 第十二轮定稿 DEC-021，新增 P1-22、P6-10，细化正文到期、结果追溯、投递与刷新链清理，新增 15 条待验用例。清理 P2 标题原有行尾空格。仅设计，P0.6 仍为 5/7 | DEVELOPMENT_PLAN、INDEX、PRODUCT_PLAN、ARCHITECTURE、DATA_MODEL、API_SPEC、TEST_PLAN、SECURITY、ADR-001/004/005、backend / frontend / collector / processor / dispatcher / scripts README、学习笔记 002/004 |
+| 2026-12-14 | 第十一轮定稿 DEC-020，关闭 OPEN-004 设计项，补充 T1–T3、租约、处理死信和 20 个故障场景。未改实现，P0.6 仍为 5/7 | DEVELOPMENT_PLAN、ARCHITECTURE、DATA_MODEL、PRODUCT_PLAN、API_SPEC、TEST_PLAN、DEPENDENCIES、PROJECT_CHARTER、INDEX、collector / processor README、学习笔记 002 |
+| 2026-12-14 | P0.6-07 定稿真实环境验收设计，补充六条环境用例、隔离与回收条件、证据模板及 P1 基线衔接。未运行真实验收，进度仍为 5/7 | DEVELOPMENT_PLAN、TEST_PLAN、P0_BASELINE、DEPENDENCIES、INDEX、根目录及 backend / frontend / deploy / scripts README |
+| 2026-12-14 | P0.6-06-C 登记 DEC-019 与开发环境恢复方案，划分脚本分支和独立环境验收，新增 18 条待验用例。06 与 07 仍未完成 | DEVELOPMENT_PLAN、ADR-008、ARCHITECTURE、TEST_PLAN、P0_BASELINE、DEPENDENCIES、PROJECT_CHARTER、INDEX、根目录及 scripts / deploy README |
+| 2026-12-14 | P0.6-06-B 完成 DEC-018 日志与异常安全设计，补充请求追踪、探针和错误契约，登记 16 条待验用例。P0-09 与 06 仍未完成 | DEVELOPMENT_PLAN、INDEX、ARCHITECTURE、ADR-004、ADR-007、API_SPEC、DATA_MODEL、TEST_PLAN、DEPENDENCIES、PROJECT_CHARTER、P0_BASELINE、SECURITY、backend / collector / processor / dispatcher / deploy README |
+| 2026-12-13 | P0.6-06-A 仅完成 DEC-017 测试隔离设计，区分常规回滚、真实提交与独立迁移。登记 12 条待验用例，统一覆盖率门槛的决策时点，不勾选实现项 | DEVELOPMENT_PLAN、ADR-006、ARCHITECTURE、TEST_PLAN、DEPENDENCIES、P0_BASELINE、OPEN_SOURCE_BASELINE、PROJECT_CHARTER、INDEX、backend/README |
+| 2026-12-13 | P0.6-05 登记 DEC-016，明确审计写入早于登录，补齐账户与成员状态、接口及 20 条待运行用例 | DEVELOPMENT_PLAN、PROJECT_CHARTER、PRODUCT_PLAN、INDEX、ARCHITECTURE、DATA_MODEL、API_SPEC、TEST_PLAN、ADR-001、ADR-003 至 005、AGENTS、SECURITY、根目录及前后端 README、学习笔记 004 |
+| 2026-12-13 | P0.6-04 解除 P1-18 对后续资源的提前依赖，登记 P1 至 P7 的新增分支、持续回归及 P8 全量复验。区分审计写入和查询，补齐事件与投递查询的任务归属 | DEVELOPMENT_PLAN、TEST_PLAN、DEPENDENCIES、API_SPEC、PRODUCT_PLAN、PROJECT_CHARTER、INDEX |
+| 2026-12-13 | P0.6-03 确认 DEC-015，统一密码、令牌、Webhook 摘要、脱敏与证据保护。新增 16 条计划用例，未改代码与迁移 | ADR-004、ADR-001、learning-notes/003、AGENTS、SECURITY、根及 backend / frontend / collector / dispatcher / deploy README、INDEX、PROJECT_CHARTER、PRODUCT_PLAN、ARCHITECTURE、DATA_MODEL、API_SPEC、TEST_PLAN、DEVELOPMENT_PLAN |
+| 2026-12-13 | P0.6-02 确认 DEC-014，统一请求级租户授权、五角色矩阵、端点范围与审计，新增 14 条计划用例。无代码或迁移变更 | ADR-003、AGENTS、根及前后端 README、INDEX、PROJECT_CHARTER、PRODUCT_PLAN、ARCHITECTURE、DATA_MODEL、API_SPEC、TEST_PLAN、DEVELOPMENT_PLAN |
+| 2026-12-13 | P0.6-01 校正 P0 未结项，补记 P0.5 基础 CI 结果，列出 P1 前待确认事项。历史运行记录保留。 | DEVELOPMENT_PLAN、INDEX、P0_BASELINE、OPEN_SOURCE_BASELINE、TEST_PLAN、ARCHITECTURE、DEPENDENCIES、根及模块 README、CONTRIBUTING、CHANGELOG |
 | 2026-12-10 | **P0.5 开源门面落地**：MIT 许可证与元数据、CONTRIBUTING/SECURITY/CODE_OF_CONDUCT/CHANGELOG、CI（后端矩阵 + 前端三检查）、Issue/PR 模板、CONVENTIONS、check.sh 门禁、脚本执行位、compose 口令必填、空目录占位、分支改 main、版本 0.2.0。本地门禁实测全绿（14 passed / 3 deselected）。未验证：CI 实跑、compose 变量报错 | OPEN_SOURCE_BASELINE（新建）、CONVENTIONS（新建）、README、INDEX、CHANGELOG、AGENTS §5 |
 | 2026-12-10 | **定位调整（`DEC-013`）**：项目改为求职作品集，不再追求商业价值；`PRODUCT_PLAN` §15 停用；新增 `docs/PROJECT_CHARTER.md`（定位、能力矩阵、阶段优先级、简历素材规则）。**精力分配**：P3/P5/P1 做透，P2/P7 压缩，P8 演练与压测不可省；阶段执行顺序不变（有依赖） | PROJECT_CHARTER（新建）、PRODUCT_PLAN V1.4（§15 停用）、README（定位与许可）、INDEX、AGENTS §1 §2.0 |
 | 2026-12-08 | **P0 落地完成**：Python 单分发包（四进程）+ FastAPI 骨架 + 探针 + 异步 DB/Redis 基础设施 + Alembic 空基线 + Pytest（14 passed / 3 skipped）+ Vite/Vue3 前端骨架 + compose/Dockerfile + 三个数据面入口 + dev/migrate/seed 脚本。新增 `DEC-012`；新增 `docs/P0_BASELINE.md` 作为阶段交付说明。未验证：compose 起栈、真实 PG 迁移、3 条集成测试 | P0_BASELINE（新建）、ARCHITECTURE §2.1 + DEC-012、DEPENDENCIES（状态改为已引入）、README（快速开始）、INDEX、TEST_PLAN §8 |
