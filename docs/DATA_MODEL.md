@@ -1,8 +1,8 @@
 # SecData Hub 数据库详细设计
 
-> 文档版本：V1.10
+> 文档版本：V1.11
 > 文档状态：设计草案（未实现）
-> 最后更新：2026-12-14
+> 最后更新：2026-12-15
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　实体来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 9 章
 
 本文件是数据库的**唯一详细依据**。任何表结构变更（字段、类型、约束、索引、枚举值）都必须：先改本文件 → 再写 Alembic 迁移 → 迁移版本号回填到本文件对应的表说明。
@@ -304,11 +304,13 @@ CREATE UNIQUE INDEX uq_tenant_members_active
 | device_id | uuid | NOT NULL | |
 | enabled | boolean | NOT NULL DEFAULT false | 总开关，关闭后 Collector 拒收 |
 | rate_limit_per_sec | integer | NULL | NULL 表示不限 |
-| batch_size | integer | NULL | 批量落库条数（与 `OPEN-002` 联动） |
+| batch_size | integer | NULL，CHECK (batch_size BETWEEN 1 AND 100) | Syslog 每端点独立凑批，NULL 采用 100 条，1 表示逐条。HTTP 不读取该值 |
 | config | jsonb | NOT NULL DEFAULT '{}' | 协议相关扩展参数 |
 | created_at / updated_at | timestamptz | NOT NULL DEFAULT now() | |
 
 唯一约束：`UNIQUE(device_id)`（V1 一设备一套接入配置）。`(device_id, tenant_id)` 复合外键引用 `devices(id, tenant_id)`。
+
+[DEC-025](ARCHITECTURE.md#原始日志批量写入) 在 P2-01 为已有设计列增加范围约束。100 毫秒等待上限及进程容量由 Collector 统一控制，不写入设备配置。P3-06 复用原有表和索引，未新增批次表或本地文件。
 
 ---
 
@@ -424,6 +426,8 @@ CREATE UNIQUE INDEX uq_tenant_members_active
 | raw_message | text | NOT NULL | 保存期间只读，不复制到预览缓存、审计或错误字段 |
 
 `(raw_event_id, device_id, tenant_id)` 按 §10.1 引用元数据。外键保证子行有父行，不能保证每个父行都有子行。T1 同事务写入两行和调度信息，任一失败全部回滚。清理前须有且只有一份匹配的正文，清理时锁定父行、删正文、写标记和审计，同一事务提交。标记与实际行矛盾时禁止处理、确认或继续删除，转人工核验。
+
+[批量写入](ARCHITECTURE.md#原始日志批量写入) 时，假设复核后有 N 条，T1 须提交 N 条元数据和 N 条正文。按原始 ID 一一配对，保留每条的 `received_at` 和调度时间。任一行失败整笔回滚，禁止跳过冲突行后报告成功。每条独立通知与补偿，批次没有跨进程身份。
 
 ### 7.2 `normalized_events`
 
@@ -801,6 +805,7 @@ ALTER TABLE device_endpoints
 
 | 日期 | 版本 | 变更 | 关联迁移 |
 |---|---|---|---|
+| 2026-12-15 | V1.11 | DEC-025 限定批量条数与 T1 成对提交 | 无（P2-01、P3-06 待实施） |
 | 2026-12-14 | V1.10 | DEC-024 明确端点唯一性、协议约束、白名单和在线写入要求 | 无（P2-01、P3-06 待实施） |
 | 2026-12-14 | V1.9 | DEC-023 明确 Syslog 目标约束、安全输出错误码与正文独立性 | 无（P6-01 待实施） |
 | 2026-12-14 | V1.8 | DEC-022 增加路由标记、目标版本、租约与必需的尝试明细 | 无（P4-10、P6-01 待实施） |

@@ -1,8 +1,8 @@
 # SecData Hub API 接口规范
 
-> 文档版本：V1.12
+> 文档版本：V1.13
 > 文档状态：设计草案（未实现）
-> 最后更新：2026-12-14
+> 最后更新：2026-12-15
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　数据结构：[DATA_MODEL.md](DATA_MODEL.md)
 
 本文件是**对外契约**。接口行为一旦实现，本文件必须与代码一致；行为变更先改本文件并记录，再改代码。FastAPI 自动生成的 OpenAPI 是本文档的机械视图，**业务语义、错误码、权限要求以本文件为准**。
@@ -462,6 +462,13 @@ Cache-Control: no-store
 - 未登记 HTTP 却提交 `pathToken` 返回 400。已登记 HTTP 时，首次打开设备接入总开关必须已有摘要或同次提供有效凭证，更新凭证和开关须原子提交。首次配置凭证后 HTTP 端点转为 `active`，总开关关闭时所有协议仍拒收。
 - 替换提交后旧值不再有效，遗失只能更换。审计记录操作与结果，排除新旧值。接入时的拒绝规则见 §9.1。
 
+#### 批量参数
+
+[DEC-025](ARCHITECTURE.md#原始日志批量写入) · `PUT /devices/{deviceId}/ingestion` 的 `batchSize` 只影响 Syslog。配置片段 `{"batchSize":50}` 表示每个 Syslog 端点分别最多收集 50 条。等待上限固定为 100 毫秒，调整条数从下一批生效。
+
+- 允许整数 1 至 100，1 表示逐条。省略保留现值，显式 null 恢复默认 100。仅登记 HTTP 的设备不得提交该字段。非法值返回 400 `VALIDATION_ERROR`，旧配置不变。
+- HTTP 固定按请求提交，不参与跨请求凑批。含 HTTP 和 Syslog 的设备仍须遵守 §4.1 的凭证要求。
+
 ---
 
 ## 5. 解析模板 `/api/v1/parser-templates`
@@ -714,8 +721,10 @@ Syslog 的 `delivered` 仅表示本地发送完成。`lastHttpStatus`、`httpSta
 ### 9.1 `POST /ingest/{pathToken}`
 
 - 生产仅通过 HTTPS 接收。按 §4.1 对路径值计算摘要后匹配已登记端点。格式错误、未知或已替换的凭证均按未知处理。代理、应用、异常和指标仅使用固定路由名，不记录真实路径、凭证、摘要或请求正文。
-- 请求体：单条 JSON 或 NDJSON 数组（大小上限 = 该端点 `maxMessageBytes`）。
-- `202 Accepted` 仅计入 PostgreSQL 元数据与正文已在同一事务确认提交的记录。提交结果未知时先核实，未确认不得返回 202。Redis 入队失败不撤销已提交记录。响应须明确解析和投递仍是异步操作。
+- `application/json` 接受单个 JSON 对象。`application/x-ndjson` 接受 UTF-8 文本，每行一个 JSON 对象，以 LF 或 CRLF 分行，末行可无换行。空请求、空行、JSON 数组、无法解析的行或不支持的类型按 400 `VALIDATION_ERROR` 整体拒绝。此处只校验传输格式，业务字段由 Processor 校验。
+- 单请求最多 100 条，原始请求体含分隔符不得超过端点 `maxMessageBytes` 或进程总字节预算，任一超限返回 413 `PAYLOAD_TOO_LARGE`。逐条保存各自原文，去除 NDJSON 行分隔符，不把整个请求复制给每条记录。
+- [DEC-025](ARCHITECTURE.md#原始日志批量写入) 规定一个请求一个事务，无部分成功。仅确认本次全部 N 条元数据与正文提交后返回 `202 Accepted`，`accepted = persisted = N`。Redis 入队失败不撤销已提交记录。解析、投递仍是异步操作。
+- 请求无法整批获得队列容量、写入依赖不可用或提交结果到期仍无法核实，返回 503 `DEPENDENCY_UNAVAILABLE`。提交结果未知时先按原 ID 集合查主库。503 或断连不能证明没有落库，重发可能重复。限流仍返回 429。
 
 ```json
 { "accepted": 3, "persisted": 3, "note": "accepted means persisted only; parsing and delivery are asynchronous" }
@@ -763,6 +772,7 @@ Syslog 的 `delivered` 仅表示本地发送完成。`lastHttpStatus`、`httpSta
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-15 | V1.13 | DEC-025 说明批量配置、NDJSON 整体提交和过载响应 |
 | 2026-12-14 | V1.12 | DEC-024 补齐协议声明、端口分配和 Webhook 拒收契约 |
 | 2026-12-14 | V1.11 | DEC-023 补充 Syslog 目标示例、校验、测试和重试说明 |
 | 2026-12-14 | V1.10 | DEC-022 统一目标汇总、尝试明细、重试版本与指标窗口 |

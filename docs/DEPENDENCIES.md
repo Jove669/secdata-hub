@@ -1,8 +1,8 @@
 # 依赖清单
 
-> 文档版本：V1.8
+> 文档版本：V1.9
 > 文档状态：部分实现
-> 最后更新：2026-12-14
+> 最后更新：2026-12-15
 > 上级索引：[INDEX.md](INDEX.md)　｜　规则来源：[AGENTS.md](../AGENTS.md) §2.1
 
 本文件是**第三方依赖的唯一登记处**。任何 `package.json` / `pyproject.toml` / `requirements.txt` 里的依赖，必须在此有对应行。**未登记即视为未获批**，代码审查可直接打回。
@@ -99,12 +99,15 @@
 
 [DEC-020](ARCHITECTURE.md#调度与业务领取) 复用 PostgreSQL 行锁、条件更新与事务，Redis 7 的消费组、`XAUTOCLAIM` 和 `XACK`。Pytest 单元测试覆盖状态与时间边界。[故障矩阵](TEST_PLAN.md#原始日志故障矩阵)使用隔离的真实 PostgreSQL、Redis 与独立进程，跨连接提交与回滚按模式 B 核验。尚未实施，未增加运行器或外部调度服务。
 
+[DEC-025](ARCHITECTURE.md#原始日志批量写入) 使用 Python 标准库 asyncio 的有界队列、单调时钟与应用层字节计数，复用 SQLAlchemy、asyncpg 和 PostgreSQL 事务。用 Pytest 控制时间边界，按模式 B 真实验证提交、断连与恢复。未新增本地缓存组件或第三方依赖。
+
 ---
 
 ## 6. 变更记录
 
 | 日期 | 变更 | 决策 |
 |---|---|---|
+| 2026-12-15 | DEC-025 明确批量写入与故障验证的依赖，无新增 | [批量写入验收](TEST_PLAN.md#批量写入验收) |
 | 2026-12-14 | DEC-020 说明消费恢复与故障验证所用的现有依赖，无依赖增减 | [原始日志故障矩阵](TEST_PLAN.md#原始日志故障矩阵) |
 | 2026-12-14 | P0.6-07 补充进程内测试和真实网络客户端的职责，未增减依赖 | [TEST_PLAN §3.12](TEST_PLAN.md#真实环境验收流程) |
 | 2026-12-14 | P0.6-06-C 补记现有 Docker、Compose 与 Bash 环境要求及测试分工 | [DEC-019 / ADR-008](adr/ADR-008-development-startup.md) |

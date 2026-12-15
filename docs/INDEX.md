@@ -1,8 +1,8 @@
 # 文档地图与索引
 
-> 文档版本：V1.20
+> 文档版本：V1.21
 > 文档状态：部分实现
-> 最后更新：2026-12-14
+> 最后更新：2026-12-15
 > 上级索引：[README.md](../README.md)　｜　AI 规则：[AGENTS.md](../AGENTS.md)
 
 **这份文件解决的问题**：仓库里有一堆文档时，人和 AI 都会花大量时间猜"该看哪一份、哪一份才是最新的"。这里定义**每份文档的唯一职责**、阅读顺序、以及"改了什么代码要同步哪份文档"。
@@ -69,6 +69,7 @@ AGENTS.md（规则）
 | 加/改接口 | `API_SPEC.md` → `DATA_MODEL.md`（若有表变动）→ `ARCHITECTURE.md` §3 |
 | 改表结构 | `DATA_MODEL.md` → `ARCHITECTURE.md` §5（若涉及状态）→ 迁移规范 §13 |
 | 动 Collector | [两台设备的例子](learning-notes/001-asyncio-tcp-framing.md#两台设备共用一个出口) → [DEC-024](ARCHITECTURE.md#414-入站端点归属) → [登记契约](API_SPEC.md#41-接入端点管理) → [端点归属验收](TEST_PLAN.md#端点归属验收)。分帧见 ARCHITECTURE §4.1 和 TC-COL-003~007 |
+| 动原始日志写入 | [一条日志要等多久](learning-notes/002-redis-streams-reliability.md#一条日志要等多久) → [DEC-025](ARCHITECTURE.md#原始日志批量写入) → [批量参数](API_SPEC.md#批量参数) → [批量写入验收](TEST_PLAN.md#批量写入验收) |
 | 动队列/可靠性 | [三分钟入门](learning-notes/002-redis-streams-reliability.md#三分钟入门) → [DEC-020](ARCHITECTURE.md#调度与业务领取) → [处理状态约束](DATA_MODEL.md#处理状态约束) → [故障矩阵](TEST_PLAN.md#原始日志故障矩阵) |
 | 动数据保留 | [第 31 天的例子](learning-notes/002-redis-streams-reliability.md#第-31-天还查得到什么) → [保留期限](DATA_MODEL.md#保留期限) → [安全条件](ARCHITECTURE.md#数据到期与清理) → [验收矩阵](TEST_PLAN.md#数据保留验收) |
 | 动解析 | `ARCHITECTURE.md` §7 → `learning-notes/003` → `DATA_MODEL.md` §6 |
@@ -87,17 +88,17 @@ AGENTS.md（规则）
 | README.md | V1.10 | 部分实现（P0.6 整改中） | 全局 | 2026-12-14 |
 | AGENTS.md | V1.5 | 部分实现（规则生效，DEC-016 已同步） | 全局 | 2026-12-13 |
 | SECURITY.md | V1.5 | 部分实现（报告流程与安全基线） | 全局 | 2026-12-14 |
-| docs/INDEX.md | V1.20 | 部分实现 | 全局 | 2026-12-14 |
+| docs/INDEX.md | V1.21 | 部分实现 | 全局 | 2026-12-15 |
 | PROJECT_CHARTER.md | V1.8 | 部分实现（项目定位生效） | 全局 | 2026-12-14 |
 | CONVENTIONS.md | V1.0 | **生效（命名唯一来源）** | 全局 | 2026-12-10 |
 | OPEN_SOURCE_BASELINE.md | V1.2 | 部分实现（基础 CI 已通过，后台仍有余项） | 全局 | 2026-12-13 |
-| PRODUCT_PLAN.md | V1.13 | 部分实现（需求基线，§15 已停用） | 全局 | 2026-12-14 |
-| ARCHITECTURE.md | V1.16 | 部分实现（P0 骨架，DEC-024 已登记） | P0–P8 | 2026-12-14 |
-| DATA_MODEL.md | V1.10 | 设计草案（未实现） | P1–P8 | 2026-12-14 |
-| API_SPEC.md | V1.12 | 设计草案（未实现） | P1–P7 | 2026-12-14 |
-| DEVELOPMENT_PLAN.md | V1.20 | 部分实现（P0.6 进行中，P1 未开始） | P0–P8 | 2026-12-14 |
-| TEST_PLAN.md | V1.18 | 部分实现（已有 P0 单测与基础 CI 记录，07 真实验收未执行） | P0–P8 | 2026-12-14 |
-| DEPENDENCIES.md | V1.8 | 部分实现（P0 依赖已引入，P1+ 计划中） | P0–P8 | 2026-12-14 |
+| PRODUCT_PLAN.md | V1.14 | 部分实现（需求基线，§15 已停用） | 全局 | 2026-12-15 |
+| ARCHITECTURE.md | V1.17 | 部分实现（P0 骨架，DEC-025 已登记） | P0–P8 | 2026-12-15 |
+| DATA_MODEL.md | V1.11 | 设计草案（未实现） | P1–P8 | 2026-12-15 |
+| API_SPEC.md | V1.13 | 设计草案（未实现） | P1–P7 | 2026-12-15 |
+| DEVELOPMENT_PLAN.md | V1.21 | 部分实现（P0.6 进行中，P1 未开始） | P0–P8 | 2026-12-15 |
+| TEST_PLAN.md | V1.19 | 部分实现（已有 P0 单测与基础 CI 记录，07 真实验收未执行） | P0–P8 | 2026-12-15 |
+| DEPENDENCIES.md | V1.9 | 部分实现（P0 依赖已引入，P1+ 计划中） | P0–P8 | 2026-12-15 |
 | P0_BASELINE.md | V1.5 | 部分实现（P0-04、05、09 未结） | P0 | 2026-12-14 |
 | adr/ADR-001 | V1.3 | 设计草案（未实现） | P1、P8 | 2026-12-14 |
 | adr/ADR-002 | V1.0 | **已接受（Accepted）** | P1、P8 | 2026-12-08 |
@@ -107,17 +108,17 @@ AGENTS.md（规则）
 | adr/ADR-006 | V1.0 | 设计草案（未实现） | P0.6–P8 | 2026-12-13 |
 | adr/ADR-007 | V1.0 | 设计草案（未实现） | P0.6–P8 | 2026-12-14 |
 | adr/ADR-008 | V1.0 | 设计草案（未实现） | P0.6、P8 | 2026-12-14 |
-| backend/README.md | V1.10 | 部分实现 | P0–P8 | 2026-12-14 |
-| frontend/README.md | V1.8 | 部分实现 | P0–P7 | 2026-12-14 |
-| collector/README.md | V1.5 | 部分实现 | P0–P8 | 2026-12-14 |
+| backend/README.md | V1.11 | 部分实现 | P0–P8 | 2026-12-15 |
+| frontend/README.md | V1.9 | 部分实现 | P0–P7 | 2026-12-15 |
+| collector/README.md | V1.6 | 部分实现 | P0–P8 | 2026-12-15 |
 | processor/README.md | V1.3 | 部分实现 | P0–P8 | 2026-12-14 |
 | dispatcher/README.md | V1.5 | 部分实现 | P0–P8 | 2026-12-14 |
 | deploy/README.md | V1.5 | 部分实现 | P0–P8 | 2026-12-14 |
 | scripts/README.md | V1.3 | 部分实现（启动契约待实现） | P0–P8 | 2026-12-14 |
 | sample-data/README.md | V1.1 | 设计草案（未实现） | P3–P8 | 2026-12-14 |
 | learning-notes/README.md | V1.2 | 生效（9 篇索引，4 篇已成文） | 全局 | 2026-12-08 |
-| learning-notes/001-asyncio-tcp-framing.md | V1.1 | 设计草案（未实现） | P2、P3、P6 | 2026-12-14 |
-| learning-notes/002-redis-streams-reliability.md | V1.4 | 设计草案（未实现） | P3–P8 | 2026-12-14 |
+| learning-notes/001-asyncio-tcp-framing.md | V1.2 | 设计草案（未实现） | P2、P3、P6 | 2026-12-15 |
+| learning-notes/002-redis-streams-reliability.md | V1.5 | 设计草案（未实现） | P3–P8 | 2026-12-15 |
 | learning-notes/003-parser-template-versioning.md | V1.1 | 设计草案（未实现） | P4 | 2026-12-13 |
 | learning-notes/004-refresh-token-rotation.md | V1.2 | 设计草案（未实现） | P1 | 2026-12-14 |
 
@@ -165,9 +166,9 @@ PRODUCT_PLAN.md（产品范围）
 | `DR-<nn>` | 故障演练剧本 | `TEST_PLAN.md` §5 | |
 | `NNN-<主题>` | 学习笔记 | `learning-notes/` | 顺序递增 |
 
-**当前待决项共 5 条**　`OPEN-002` `OPEN-006` `OPEN-007` `OPEN-008` `OPEN-010`，汇总在 `DEVELOPMENT_PLAN.md` §2。备选方案分布在 [ARCHITECTURE §11.1](ARCHITECTURE.md)（1 条）、[DATA_MODEL §14.2](DATA_MODEL.md)（3 条）和 [API_SPEC §11](API_SPEC.md)（1 条）。
+**当前待决项共 4 条**　`OPEN-006` `OPEN-007` `OPEN-008` `OPEN-010`，汇总在 [DEVELOPMENT_PLAN §2](DEVELOPMENT_PLAN.md)。[DATA_MODEL §14.2](DATA_MODEL.md) 还有 3 条，[API_SPEC §11](API_SPEC.md) 还有 1 条。架构文档的待决项已全部定稿。
 
-**已定稿 6 条**　2026-12-14 确认 `OPEN-001` → [DEC-024](ARCHITECTURE.md#414-入站端点归属)（设备接入端点与来源校验）。2026-12-14 确认 `OPEN-005` → [DEC-023](ARCHITECTURE.md#syslog-输出契约)（Syslog 标准事件 JSON）。2026-12-14 确认 `OPEN-004` → [DEC-020](ARCHITECTURE.md#调度与业务领取)（补偿扫描与处理租约）。2026-12-08 已确认 `OPEN-003` → `DEC-006`（token 轮转 + PG 存撤销状态）、`OPEN-009` → `DEC-007`（HttpOnly Cookie + CSRF）、`OPEN-011` → `DEC-008` `DEC-009`（V1 基础 IAM + 5 个预置角色）。定稿流程已完整走一遍，后续照此办理：选备选 → 记 `DEC` → 从 `OPEN` 表移除 → 同步受影响文档 + 测试用例。
+**已定稿 7 条**　2026-12-15 确认 `OPEN-002` → [DEC-025](ARCHITECTURE.md#原始日志批量写入)（小批量写入与整请求提交）。2026-12-14 确认 `OPEN-001` → [DEC-024](ARCHITECTURE.md#414-入站端点归属)（设备接入端点与来源校验）。2026-12-14 确认 `OPEN-005` → [DEC-023](ARCHITECTURE.md#syslog-输出契约)（Syslog 标准事件 JSON）。2026-12-14 确认 `OPEN-004` → [DEC-020](ARCHITECTURE.md#调度与业务领取)（补偿扫描与处理租约）。2026-12-08 已确认 `OPEN-003` → `DEC-006`（token 轮转 + PG 存撤销状态）、`OPEN-009` → `DEC-007`（HttpOnly Cookie + CSRF）、`OPEN-011` → `DEC-008` `DEC-009`（V1 基础 IAM + 5 个预置角色）。定稿流程已完整走一遍，后续照此办理：选备选 → 记 `DEC` → 从 `OPEN` 表移除 → 同步受影响文档 + 测试用例。
 
 ---
 
@@ -191,6 +192,7 @@ PRODUCT_PLAN.md（产品范围）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-15 | V1.21 | 登记 DEC-025 和批量写入验收，OPEN-002 已定，余 4 项 |
 | 2026-12-14 | V1.20 | DEC-024 登记入站端点与归属验收，OPEN-001 已定，余 5 项 |
 | 2026-12-14 | V1.19 | DEC-023 登记 Syslog 输出与学习笔记 001，OPEN-005 已定，余 6 项 |
 | 2026-12-14 | V1.18 | DEC-022 登记逐目标投递、版本复核和验收入口，补充 sample-data 索引 |
