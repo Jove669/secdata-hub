@@ -1,6 +1,6 @@
 # processor —— 解析与标准化进程
 
-> 文档版本：V1.5
+> 文档版本：V1.6
 > 文档状态：部分实现
 > 最后更新：2026-12-16
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §4.3 §7](../docs/ARCHITECTURE.md)　｜　笔记：[002 Streams](../docs/learning-notes/002-redis-streams-reliability.md)、[003 模板版本化](../docs/learning-notes/003-parser-template-versioning.md)
@@ -46,12 +46,13 @@ tests/         unit + integration
 - **原值追溯**　成功标准化的未映射字段进入 `event_data`。失败输入留在原始记录，不复制到隔离错误或运行日志。
 - **运行日志（待实现）**　按 [ADR-007](../docs/adr/ADR-007-safe-logging-and-errors.md) 通过 `raw_event_id` 和 `event_id` 关联已有记录。每次处理或重试生成独立追踪 ID。仅记录固定阶段、错误码和允许的标识，禁止记录样例、解析片段或异常原文。隔离字段另按 DATA_MODEL 的安全说明和原因码保存。日志故障不改变 ACK 或重试规则。P4、P5 分步验证 TC-LOG-015。
 
-## 待定决策
+## 隔离与恢复边界
 
-`OPEN-008`（隔离区批量重处理），见 [DATA_MODEL §14.2](../docs/DATA_MODEL.md)。处理死信的受控恢复由 [P5-07](../docs/DEVELOPMENT_PLAN.md) 跟踪。
+按 [DEC-029](../docs/ARCHITECTURE.md#隔离终态与处置) 在 T3 写入 `open`、`retryable=false` 和唯一隔离结果。重复消息只复核终态与结果，符合条件才 ACK。模板变更不重算，Processor 不执行处置或清理。[P5-07](../docs/DEVELOPMENT_PLAN.md) 的人工恢复只适用于处理死信，授权入口未定前禁止执行。
 
 ## 变更记录
 
+- 2026-12-16 · V1.6 · DEC-029 区分隔离终态和死信恢复。
 - 2026-12-16 · V1.5 · DEC-028 明确只读历史规则与缓存要求。
 - 2026-12-16 · V1.4 · DEC-027 明确选版时机和异常处理。
 - 2026-12-14 · V1.3 · DEC-021 区分已清理与异常缺失的正文。

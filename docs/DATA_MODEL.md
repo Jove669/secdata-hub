@@ -1,6 +1,6 @@
 # SecData Hub 数据库详细设计
 
-> 文档版本：V1.14
+> 文档版本：V1.15
 > 文档状态：设计草案（未实现）
 > 最后更新：2026-12-16
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　实体来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 9 章
@@ -513,14 +513,20 @@ CREATE UNIQUE INDEX uq_tenant_members_active
 | error_code | varchar(64) | NOT NULL | 稳定错误码，见 §11 |
 | error_message | text | NOT NULL | 从稳定错误码映射固定安全说明，无法分类时用通用说明，不拼接输入或异常 |
 | error_detail | jsonb | NULL | 仅允许已登记字段名、原因码和数值偏移。未知输入键、匹配文本、校验器上下文等不保存 |
-| retryable | boolean | NOT NULL DEFAULT false | 是否属于可恢复错误 |
-| resolution_status | varchar(16) | NOT NULL, CHECK in (`open`,`reprocessing`,`resolved`,`ignored`), DEFAULT `open` | |
+| retryable | boolean | NOT NULL DEFAULT false, CHECK (retryable = false) | V1 隔离数据不重试 |
+| resolution_status | varchar(16) | NOT NULL DEFAULT `open`, CHECK in (`open`,`ignored`) | 待核准处置或已授权放弃恢复 |
 | failed_at | timestamptz | NOT NULL DEFAULT now() | |
-| resolved_at | timestamptz | NULL | |
+| resolved_at | timestamptz | NULL | 维护事务执行处置的 UTC 时间，与正文清理标记使用同一时刻 |
 
 索引：`(tenant_id, failed_at DESC, id DESC)`、`(tenant_id, device_id, failed_at DESC, id DESC)`、`(failed_at DESC, id DESC)`、`(error_code)`、`(resolution_status) WHERE resolution_status='open'`。
 
-隔离失败的输入值由 `raw_event_id` 关联元数据，正文仅在保留期内按授权受控追溯。禁止为失败结果构造虚假标准事件或把错误输入复制到 `error_detail`。管理端到期后无预览，正文清理后不能重放。`OPEN-008` 若引入重处理历史，须先另行定稿历史保存与结果切换约束。
+#### 隔离处置约束
+
+P5-08 建表时约束 `CHECK ((resolution_status = 'open' AND resolved_at IS NULL) OR (resolution_status = 'ignored' AND resolved_at IS NOT NULL))`。T3 插入 `open`，管理端只有读取权。仅 P6-10 的独立维护身份可按[清理顺序](#清理顺序)从 `open` 条件更新至 `ignored`，不得反向更新。行内 CHECK 只能检查字段组合，跨表一致性与单向流转须由权限、锁和事务共同保证。尚未执行迁移。
+
+按 DEC-027，T3 只接受与固定绑定一致的模板 ID 和版本。两列在表中允许 NULL，但隔离写入时任一值缺失或不匹配均拒写并告警。重复通知发现上述异常时不得 ACK。
+
+隔离失败的输入值经 `raw_event_id` 关联，禁止复制到 `error_detail`、拼回原文或构造标准事件。无论正文是否到期，均不允许重处理。
 
 ---
 
@@ -747,7 +753,7 @@ ALTER TABLE device_endpoints
 | `parser_type` | `json` `kv` `syslog` | `parser_templates` |
 | `event_time_source` | `parsed` `device_reported` `fallback_received_at` | `normalized_events` |
 | `quarantine.stage` | `parse` `map` `validate` | `quarantined_events` |
-| `quarantine.resolution_status` | `open` `reprocessing` `resolved` `ignored` | `quarantined_events` |
+| `quarantine.resolution_status` | `open` `ignored` | `quarantined_events`，仅表示处置进度，原始状态始终为 `quarantined` |
 | `error_code` | 见下表 | 原始记录 `last_error_code`、隔离区、投递记录 |
 | `user.status` | `active` `disabled` `locked` | `users`，改密标记独立于账户状态 |
 | `refresh_token.revoked_reason` | `rotated` `logout` `password_change` `user_disabled` `account_locked` `reuse_detected` `admin_revoke` | `refresh_tokens` |
@@ -806,7 +812,7 @@ ALTER TABLE device_endpoints
 | `raw_event_payloads` | `received_at` 起默认 30 天，可配置，保留天数必须为正 | 到期停止展示和搜索正文，受保护任务的正文延期清理。若延长保留，元数据不得提前删除 |
 | `raw_events` | `received_at` 起至少 90 天 | 须等正文和所有关联结果均可清理，处理死信另需处置确认 |
 | `normalized_events` | `processed_at` 起默认 90 天 | 关联的 `delivery_records` 和 `delivery_attempts` 同批到期，仍在投递或重试则保留 |
-| `quarantined_events` | `failed_at` 起默认 90 天 | V1 已解决也不提前删。重处理中保留，未解决项须先核准处置 |
+| `quarantined_events` | `failed_at` 起默认 90 天 | `open` 须先核准处置。`ignored` 不提前删除，也不从处置日重新计时 |
 | `audit_logs` | `created_at` 起默认 1 年 | 独立授权批次，禁止业务清理连带删除。应用仍只追加 |
 | `refresh_tokens` | 整族 `MAX(expires_at)` 再加 7 天 | 轮转或撤销不缩短期限，整族保留期间仍先识别 `rotated` 重放 |
 | 分区 | V1 **不分区**；当单表 > 5000 万行或查询 P95 明显退化时，按月分区 | 需实测数据支撑，见 `DEC-D2` |
@@ -816,7 +822,10 @@ ALTER TABLE device_endpoints
 ### 清理顺序
 
 1. **复核范围。** [维护流程](../scripts/README.md#保留期维护)按授权目标、租户、类别和截止点分批。锁内重查归属、到期条件、关联完整性和保护项。删除与 `retention.purge` 成功审计同事务。将唯一批次 UUID 写入 `resource_id`，只记录类别、截止点、计数和安全原因码。按 §9.1 对成功批次去重，提交响应丢失先在主库查证，禁止盲重放。失败按架构 §9.4 处理。每批限制记录数、锁等待与总耗时，按到期基准与 ID 稳定翻页，跳过项另行复核。
-2. **先清正文。** 满期且处于合法终态才可清理。等待、处理中、需正文的重试、重处理或恢复一律延期。处理死信和未解决隔离需有明确放弃恢复的授权与审计（核准单关联原始 ID、当前代次及批次，清理标记阻止后续恢复），否则保留并告警。不得从投递状态单独推断是否仍需原文。Syslog 输出无需正文，合法清理不阻塞其重试。正文清理后保留标记与结果，禁止从其他表拼回原文。
+2. **先清正文。** 满期且处于合法终态才可清理。等待、处理中、需正文的重试或恢复一律延期。处理死信和待处置隔离均须明确授权放弃恢复并留证，否则保留并告警。不得从投递状态单独推断是否仍需原文。Syslog 输出无需正文，合法清理不阻塞其重试。正文清理后保留标记与结果，禁止从其他表拼回原文。
+   - 隔离核准单限单租户，逐条关联原始 ID、当前 `processing_version` 与维护批次 UUID。先锁原始行再锁隔离行，复核授权、归属、代次、正文到期、正文存在且无清理标记、唯一隔离记录为 `open` 且无标准事件。预览、到期或普通读取权限都不构成批准。仅预览选批时可跳过单条。批次核准后任何一行锁冲突、超时或复核失败均须整批回滚，不得缩小清单复用原批次 UUID。
+   - 同一事务删除对应正文、写 `payload_purged_at`、将 `open` 更新为 `ignored` 并填入相同的 `resolved_at`，同批只登记一次 `retention.purge` 成功审计。按批次 UUID 关联受控核准单，审计不复制原文或整份清单。每条条件写入须命中一行。异常或审计失败全批回滚，提交不明先查主库，再核对批次和各行状态。
+   - 已处置行不得重复处置。清理标记、正文、处置状态或证据冲突时停止相关清理并告警。删除整条链前复核核准及清理证据，仍须满足各期限、授权与消息维护窗口。
 3. **再清关联链。** 元数据、正文和对应结果都满足期限与[安全条件](ARCHITECTURE.md#数据到期与清理)才可最终删除。共用父行锁，按原始行 → 标准或隔离行 → 投递记录 → 尝试明细加锁，同层按 ID 排序。标准分支按尝试明细 → 投递记录 → 标准事件 → 元数据删除。隔离分支按隔离记录 → 元数据删除。已核准处置的处理死信无结果行。若正文尚在，同批先按上一步处理，仅登记一次批次成功审计。整条链及成功审计同事务，计数或状态不符全批回滚。
 4. **单独清理刷新链。** 先锁用户，再按 ID 锁定整族，重新读取所有成员，核实单一用户、链完整、无有效成员且最晚到期已满 7 天。单条 `DELETE` 覆盖该用户整个 `family_id`，核对行数，语句结束时双向自引用均已消失。不能逐条删除或拆族分页。超大族超过事务预算则跳过、告警并安排独立受控窗口。持续轮转会延长整族占用。
 5. **审计单独到期。** 只允许专门授权的维护身份清理满期且无保全要求的历史审计，同事务追加本批审计。未核销的清理证据继续保留。不得借此删除账户、租户或设备。备份与 WAL 有独立生命周期，主库清理不等于所有副本已擦除。恢复后先隔离并重核到期和清理记录，再开放查询或消费。
@@ -849,12 +858,11 @@ ALTER TABLE device_endpoints
 | `DEC-D7` | [DEC-022](ARCHITECTURE.md#投递事务) 固化目标集合与版本，投递记录和尝试明细分表，明确 DEC-D5 的明细为必需 | 需要跨表事务、在途约束与到期回收，明细随关联链清理 |
 | `DEC-D8` | [DEC-027](ARCHITECTURE.md#设备模板绑定) 记录绑定区间及首次处理所选绑定 | 跨行历史连续性依赖锁内操作，已引用行须保留 |
 | `DEC-D9` | [DEC-028](#模板版本保护) 用行级触发器、最小权限和部分唯一索引保护发布历史 | 需要验证迁移角色、运行角色、允许的状态变化和失败回滚 |
+| `DEC-D10` | [DEC-029](ARCHITECTURE.md#隔离终态与处置) 保留唯一隔离结果，处置状态只允许 `open → ignored` | 依赖独立维护核准、处置时间约束与批次审计 |
 
 ### 14.2 待决事项
 
-| ID | 问题 | 阻塞阶段 | 备选 |
-|---|---|---|---|
-| `OPEN-008` | 隔离区是否支持"修正模板后批量重处理" | 7 | A. V1 只读展示（范围小）；B. 支持选中重处理（需 `reprocessing` 状态与幂等保护） |
+本节已无待决项。`OPEN-008` 已按 [DEC-029](ARCHITECTURE.md#隔离终态与处置) 定稿。
 
 ---
 
@@ -862,6 +870,7 @@ ALTER TABLE device_endpoints
 
 | 日期 | 版本 | 变更 | 关联迁移 |
 |---|---|---|---|
+| 2026-12-16 | V1.15 | DEC-029 收敛隔离处置状态、时间与清理约束 | 无（P5-08、P6-10 待实施） |
 | 2026-12-16 | V1.14 | DEC-028 登记发布者、部分唯一索引、触发器与权限 | 无（P4-01 待实施） |
 | 2026-12-16 | V1.13 | DEC-027 拆出绑定历史与原始行引用 | 无（P4-01 待实施） |
 | 2026-12-15 | V1.12 | DEC-026 统一查询排序、复合索引与清理扫描 | 无（P3 至 P6 待实施） |

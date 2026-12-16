@@ -1,6 +1,6 @@
 # SecData Hub
 
-> 文档版本：V1.13
+> 文档版本：V1.14
 > 文档状态：部分实现
 > 最后更新：2026-12-16
 > 上级索引：[文档地图](docs/INDEX.md)
@@ -96,7 +96,8 @@ secdata-hub/
 │   │   ├── ADR-008-development-startup.md         # 开发启动与恢复
 │   │   ├── ADR-009-event-pagination.md            # 事件列表分页
 │   │   ├── ADR-010-device-parser-bindings.md     # 设备模板绑定与首次领取
-│   │   └── ADR-011-published-template-immutability.md  # 已发布模板版本保护
+│   │   ├── ADR-011-published-template-immutability.md  # 已发布模板版本保护
+│   │   └── ADR-012-quarantine-disposition.md      # 隔离终态与授权处置
 │   └── learning-notes/        # 技术学习笔记（每个模块一篇）
 │       └── 009-postgresql-indexes-and-partitioning.md  # 复合索引与游标
 ├── backend/                   # 管理 API（模块化单体）
@@ -249,8 +250,11 @@ cd frontend && npm install && npm run dev
 
 ```
 创建租户 → 创建设备 → 配置接入 → 发送日志 → 原始日志持久化
-        → 解析标准化 → 异常隔离 → 下游转发 → 查看投递状态与质量报告
+        → 解析与校验 ┬ 成功 → 标准事件 → 按目标转发 → 查看投递状态
+                     └ 数据错误 → 只读隔离区 → 查看失败原因
 ```
+
+两条路径共同计入质量报告。[隔离记录](docs/ARCHITECTURE.md#隔离终态与处置)不进入下游投递。
 
 这条链路能重复跑通，加上租户隔离、重复消费、消费者崩溃恢复、下游故障恢复、Docker 干净环境部署等测试通过，才算 V1 完成。**不以页面数量验收。**
 
@@ -282,6 +286,7 @@ cd frontend && npm install && npm run dev
 
 ## 变更记录
 
+- 2026-12-16 · V1.14 · DEC-029 区分标准事件转发与数据隔离路径。
 - 2026-12-16 · V1.13 · DEC-028 登记发布版本保护决策。
 - 2026-12-16 · V1.12 · DEC-027 登记设备模板绑定决策。
 - 2026-12-15 · V1.11 · DEC-026 登记事件分页决策与学习笔记。

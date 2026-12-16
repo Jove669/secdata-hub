@@ -1,6 +1,6 @@
 # SecData Hub API 接口规范
 
-> 文档版本：V1.16
+> 文档版本：V1.17
 > 文档状态：设计草案（未实现）
 > 最后更新：2026-12-16
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　数据结构：[DATA_MODEL.md](DATA_MODEL.md)
@@ -616,7 +616,7 @@ Cache-Control: no-store
 | GET | `/raw-events/{rawEventId}` | `event:read` | 资源 | 按需 | 原始日志详情（处理状态、关联事件，正文限制见下） |
 | GET | `/events` | `event:read` | 查询或显式跨租户 | 按需 | 标准事件列表 |
 | GET | `/events/{eventId}` | `event:read` | 资源 | 按需 | 事件详情（含 rawEventId、模板版本、投递记录） |
-| GET | `/quarantined-events` | `event:read` | 查询或显式跨租户 | 按需 | 隔离列表（`errorCode`、`deviceId`、时间过滤） |
+| GET | `/quarantined-events` | `event:read` | 查询或显式跨租户 | 按需 | [只读隔离列表](#隔离区查询)，支持处置状态、错误码、设备和时间筛选 |
 | GET | `/quarantined-events/{id}` | `event:read` | 资源 | 按需 | 隔离详情（含脱敏预览与错误定位） |
 
 以下查询参数只用于三个列表接口，详情按资源归属判定。
@@ -626,7 +626,7 @@ Cache-Control: no-store
 | `tenantId` | 单租户列表必填。仅显式 `scope=all` 可替代，二者互斥 |
 | `deviceId` | 可选 |
 | `from` / `to` | 按[事件游标契约](#事件游标契约)分别取接收时间、事件时间或隔离失败时间 |
-| `status` | 原始记录按处理状态，标准事件按投递汇总状态，隔离记录按 `resolution_status`。取值见 DATA_MODEL §11 |
+| `status` | 原始记录按处理状态，标准事件按投递汇总状态。隔离列表按 `resolution_status` 过滤，仅接受 `open` 或 `ignored` |
 | `errorCode` | 仅隔离列表，按稳定错误码过滤 |
 | `keyword` | 只匹配已授权且允许展示的脱敏预览或安全摘要。不得对隐藏原文做匹配、计数或生成命中片段 |
 | `before` / `pageSize` | 见 §1.4。三个列表的 `scope=all` 仍须逐页核对权限和审计 |
@@ -645,7 +645,25 @@ Cache-Control: no-store
 
 详情提供 `attemptCount`、`nextAttemptAt`、`processedAt`、`lastErrorCode` 和 `lastErrorAt`，可空字段没有值时返回 `null`。只返回安全错误码，禁止暴露租约身份、原始异常和输入值。示例请求 `GET /raw-events?tenantId=<uuid>&status=dead_letter` 只查目标租户的处理死信。仍按 §1.6 校验范围及 `event:read`，其中不包含投递失败。下游 `/deliveries/{deliveryId}/retry` 不接受原始日志 ID 作为处理死信恢复依据，本轮不增加管理写接口。
 
-**多目标投递（DEC-022）**　标准事件的 `status` 筛选按 [delivery_status 枚举](DATA_MODEL.md#投递一致性约束)。列表和详情返回 `deliveryStatus` 与 `deliverySummary`。尚未路由时分别为 `pending` 和 `null`。确认无目标时为 `not_required` 和全零计数。各计数必须来自同一快照，合计等于 `total`。示例为 `data` 内的字段片段。
+### 隔离区查询
+
+[DEC-029](ARCHITECTURE.md#隔离终态与处置) · 仅有列表和详情 GET。列表省略 `status` 时包含两种处置状态，其他值返回 400 `VALIDATION_ERROR`。处置状态参与 §1.4 的游标校验。详情按隔离 ID 判权，列表的跨租户授权、脱敏与审计仍按 §1.6、§6 执行。
+
+列表和详情均提供 `id`、`rawEventId`、`deviceId`、`parserTemplateId`、`parserTemplateVersion`、`stage`、`errorCode`、固定安全说明 `errorMessage`、`failedAt` 及下列处置字段。详情另按 §6 返回安全预览。以下为同一条记录在核准清理前后的字段片段。
+
+```json
+{ "resolutionStatus": "open", "retryable": false, "resolvedAt": null }
+```
+
+```json
+{ "resolutionStatus": "ignored", "retryable": false, "resolvedAt": "2026-12-16T02:00:00Z" }
+```
+
+`resolvedAt` 是处置时间。两种情况下原始记录均为 `quarantined`。正文到期后即使仍为 `open`，预览也为空，不能据此推定已清理。管理面无处置、重新处理或转发接口。`event:read` 和 `delivery:retry` 均不授予维护权限。
+
+### 标准事件的多目标投递（DEC-022）
+
+标准事件的 `status` 筛选按 [delivery_status 枚举](DATA_MODEL.md#投递一致性约束)。列表和详情返回 `deliveryStatus` 与 `deliverySummary`。尚未路由时分别为 `pending` 和 `null`。确认无目标时为 `not_required` 和全零计数。各计数必须来自同一快照，合计等于 `total`。示例为 `data` 内的字段片段。
 
 `{"deliveryStatus":"retrying","deliverySummary":{"total":3,"pending":0,"retrying":1,"delivered":1,"deadLetter":1}}`
 
@@ -769,6 +787,8 @@ Syslog 的 `delivered` 仅表示本地发送完成。`lastHttpStatus`、`httpSta
 - 分母为 0 时返回 `null` 而非 `0`，避免"0% 成功率"的误读。
 - 不允许返回硬编码或示例数据；数据不足时返回 `"insufficientData": true`。
 
+**隔离指标（DEC-029）**　设备健康、概览、质量看板和报告按[架构 §8.3](ARCHITECTURE.md#83-质量指标口径)取处理完成时间。`open`、`ignored` 均计入隔离数，授权处置不能算作解析成功或新增一次解析。
+
 **投递指标（DEC-022）。** 概览、设备质量、`/metrics/delivery` 与报告统一按[架构 §8.3](ARCHITECTURE.md#83-质量指标口径)计算。按投递记录 `createdAt` 取 `[from,to)`，在 `asOf` 时刻统计当前快照。按目标分组后用计数重新求总比率，不平均各组百分比。`successRate` 是 0 至 1 的比值，客户端将其转为百分比显示。示例字段为 `{"total":3,"delivered":1,"retryCount":2,"deadLetter":1,"successRate":0.3333333333333333,"insufficientData":false}`。重试次数统计序号大于 1 的尝试，死信数统计当前死信目标。
 
 ---
@@ -846,6 +866,7 @@ Syslog 的 `delivered` 仅表示本地发送完成。`lastHttpStatus`、`httpSta
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | V1.17 | DEC-029 明确只读隔离查询、处置字段及指标 |
 | 2026-12-16 | V1.16 | DEC-028 明确发布预期、发布人、返回结果和异常重查 |
 | 2026-12-16 | V1.15 | DEC-027 明确绑定历史查询、预期 ID 和回滚目标 |
 | 2026-12-15 | V1.14 | DEC-026 确定事件列表游标、窗口、过滤和错误契约 |
