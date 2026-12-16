@@ -1,6 +1,6 @@
 # SecData Hub
 
-> 文档版本：V1.14
+> 文档版本：V1.15
 > 文档状态：部分实现
 > 最后更新：2026-12-16
 > 上级索引：[文档地图](docs/INDEX.md)
@@ -135,7 +135,7 @@ cd secdata-hub
 test -f .env || cp .env.example .env
 ```
 
-替换示例占位值，核对 `POSTGRES_USER`、`POSTGRES_PASSWORD`、`POSTGRES_DB` 与宿主机 `DATABASE_URL` 指向同一身份和库。**模板中的密码与连接串当前不一致。** 留意宿主环境变量覆盖及 URL 特殊字符。已有数据库卷不会因修改 `.env` 自动更改密码。禁止提交或粘贴真实连接串。
+[示例](.env.example)中的 PostgreSQL 初始化密码与宿主机连接串密码使用相同占位值，运行前须替换。核对宿主环境覆盖、URL 特殊字符及数据库归属。已有卷不会因更改初始化变量自动改密，切勿据此删卷。禁止提交或粘贴真实连接串。
 
 ### 2. 后端
 
@@ -152,7 +152,9 @@ docker compose --env-file .env -f deploy/docker-compose.yml up -d postgres redis
 docker compose --env-file .env -f deploy/docker-compose.yml ps --all postgres redis
 ```
 
-确认两项各有一个容器且均在运行、健康值为 `healthy`。初始化中可重复最后一条查询，按设计最多等待 90 秒。缺项、查询失败、异常或超时立即停止。`up -d` 返回成功不能证明依赖就绪。另用应用实际连接设置核实目标库、身份和连接权限，确认是允许迁移的开发库后再执行下列命令。
+确认两项各有一个容器且均在运行、健康值为 `healthy`。初始化中可重复最后一条查询，按设计最多等待 90 秒。缺项、查询失败、异常或超时立即停止。`up -d` 返回成功不能证明依赖就绪。
+
+迁移前确认目标是允许迁移的开发库，单独为迁移进程提供并核对迁移身份。启动 API 前另核对应用身份。当前脚本不会自动分权。隔离测试须按[凭证交付设计](deploy/README.md#测试环境的凭证交付)准备，当前容器模式复用初始化账号，不能作为分权通过的证据。
 
 ```bash
 ./scripts/migrate.sh upgrade head     # P0 只有空基线
@@ -286,6 +288,7 @@ cd frontend && npm install && npm run dev
 
 ## 变更记录
 
+- 2026-12-16 · V1.15 · 区分初始化、迁移和应用身份，校正占位值说明。
 - 2026-12-16 · V1.14 · DEC-029 区分标准事件转发与数据隔离路径。
 - 2026-12-16 · V1.13 · DEC-028 登记发布版本保护决策。
 - 2026-12-16 · V1.12 · DEC-027 登记设备模板绑定决策。

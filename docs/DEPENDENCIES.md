@@ -1,6 +1,6 @@
 # 依赖清单
 
-> 文档版本：V1.13
+> 文档版本：V1.14
 > 文档状态：部分实现
 > 最后更新：2026-12-16
 > 上级索引：[INDEX.md](INDEX.md)　｜　规则来源：[AGENTS.md](../AGENTS.md) §2.1
@@ -89,6 +89,8 @@
 
 按 [ADR-006](adr/ADR-006-test-database-isolation.md) 和 [TC-DB 验收表](TEST_PLAN.md#数据库隔离验收) 分工。Pytest 与 pytest-asyncio 管理用例、异步资源与清理。SQLAlchemy 2 与 asyncpg 支持 A 的保存点和 B 的独立事务。Alembic 负责阶段迁移及 C 的版本往返。pytest-cov 单独报告覆盖率。应用账号不承担临时库创建与回收，缺少受控测试环境时记录阻塞。以上复用已登记依赖，夹具仍待实现。
 
+P0.6-06-A 按[测试库分权](adr/ADR-006-test-database-isolation.md#测试库分权)使用 PostgreSQL 自带的角色、授权和系统目录复核权限。06-C 分离进程配置，07 在真实环境复验。测试分层与依赖不变。
+
 依赖未就绪时记录阻塞原因和负责阶段。到期的集成测试被跳过、未收集或只跑了单元测试，均不能作为该阶段通过证据。Vitest、Playwright 的职责及浏览器验收要求保持不变。
 
 [DEC-018 / ADR-007](adr/ADR-007-safe-logging-and-errors.md) 复用 structlog、Python 标准 logging 和 ContextVar。FastAPI 与 Pydantic 负责校验，应用按契约映射错误。Uvicorn、SQLAlchemy、Redis 客户端及代理输出须分别核验。由 Pytest 覆盖字段、接口、独立进程和真实依赖分支，代理验收按 [TEST_PLAN §3.10](TEST_PLAN.md#日志与异常安全验收) 使用真实部署。当前不新增采集或追踪组件。
@@ -115,6 +117,7 @@
 
 | 日期 | 变更 | 决策 |
 |---|---|---|
+| 2026-12-16 | 细化测试角色分工，复用 PostgreSQL 16，无增减 | [ADR-006](adr/ADR-006-test-database-isolation.md#测试库分权) |
 | 2026-12-16 | DEC-029 复用既有验证与维护机制，无新增 | [隔离区验收](TEST_PLAN.md#隔离区验收) |
 | 2026-12-16 | DEC-028 复用 PostgreSQL 16 和 Alembic，无新增 | [发布验收](TEST_PLAN.md#模板发布验收) |
 | 2026-12-16 | DEC-027 沿用 PostgreSQL 行锁与索引，无新增 | [设备绑定验收](TEST_PLAN.md#设备绑定验收) |

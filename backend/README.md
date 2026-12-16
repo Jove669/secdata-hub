@@ -1,6 +1,6 @@
 # backend —— 管理 API
 
-> 文档版本：V1.15
+> 文档版本：V1.16
 > 文档状态：部分实现
 > 最后更新：2026-12-16
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
@@ -76,7 +76,9 @@ tests/                 # unit / integration / e2e
 
 当前 [公共夹具](tests/conftest.py) 提供配置缓存重置和 HTTP 客户端。[三条集成测试](tests/integration/test_dependencies.py) 仅验证 PostgreSQL、Redis 和就绪探针。`SECDATA_INTEGRATION` 用于显式启用集成测试，不能保证目标库安全。
 
-按 [ADR-006](../docs/adr/ADR-006-test-database-isolation.md) 先核对测试目标与身份。常规写入由夹具管理外层事务，应用会话绑定同一连接并使用保存点。需要验证审计提交、锁竞争或跨连接可见性时使用每例独立库。迁移验证另用独立空库。退出时恢复依赖覆盖并释放连接，清理前复核归属。验收与报告见 [TEST_PLAN §3.9](../docs/TEST_PLAN.md#数据库隔离验收) 和 §8.1。
+按[测试库分权](../docs/adr/ADR-006-test-database-isolation.md#测试库分权)先核对显式目标，禁止用 `get_settings()` 的开发默认值或普通 `.env` 补缺。连接池重建和配置切换后复核实际身份，应用进程不得取得管理或迁移凭证。
+
+按 [ADR-006](../docs/adr/ADR-006-test-database-isolation.md) 选择事务模式。常规写入由夹具管理外层事务，应用会话绑定同一连接并使用保存点。需要验证审计提交、锁竞争或跨连接可见性时使用每例独立库。迁移验证另用独立空库。退出时恢复依赖覆盖并释放连接，清理前复核归属。验收与报告见 [TEST_PLAN §3.9](../docs/TEST_PLAN.md#数据库隔离验收) 和 §8.1。
 
 ### P0 真实服务验收（待运行）
 
@@ -90,6 +92,7 @@ tests/                 # unit / integration / e2e
 
 ## 变更记录
 
+- 2026-12-16 · V1.16 · 明确测试目标来源和角色核验。
 - 2026-12-16 · V1.15 · DEC-029 明确只读查询与隔离统计。
 - 2026-12-16 · V1.14 · DEC-028 独立校验已保存规则和发布前提。
 - 2026-12-16 · V1.13 · DEC-027 登记设备绑定查询与切换事务。

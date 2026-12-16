@@ -1,6 +1,6 @@
 # 文档地图与索引
 
-> 文档版本：V1.27
+> 文档版本：V1.28
 > 文档状态：部分实现
 > 最后更新：2026-12-16
 > 上级索引：[README.md](../README.md)　｜　AI 规则：[AGENTS.md](../AGENTS.md)
@@ -30,7 +30,7 @@
 | [ADR-003](adr/ADR-003-tenant-authorization-context.md) | 请求级租户选择、后端授权与客户端职责的取舍 | 逐接口规则见 API_SPEC §1.6 和端点表 |
 | [ADR-004](adr/ADR-004-sensitive-data-boundary.md) | 凭证签发、存储及敏感数据展示边界 | 接口字段见 API_SPEC，执行记录见 TEST_PLAN |
 | [ADR-005](adr/ADR-005-account-lifecycle-and-audit.md) | 账户生命周期、会话失效、成员历史与审计事务 | 具体约束见 DATA_MODEL，验收见 TEST_PLAN §3.1 |
-| [ADR-006](adr/ADR-006-test-database-isolation.md) | PostgreSQL 测试隔离、事务边界和资源回收 | 验收用例见 [TEST_PLAN §3.9](TEST_PLAN.md#数据库隔离验收)，执行结果见 §8 |
+| [ADR-006](adr/ADR-006-test-database-isolation.md) | PostgreSQL [测试库分权](adr/ADR-006-test-database-isolation.md#测试库分权)、事务边界和资源回收 | 验收用例见 [TEST_PLAN §3.9](TEST_PLAN.md#数据库隔离验收)，执行结果见 §8 |
 | [ADR-007](adr/ADR-007-safe-logging-and-errors.md) | 运行日志、追踪 ID、异常与探针输出的安全边界 | 字段见架构 §8.2，响应见 API_SPEC §1、§9，验证见 [日志验收矩阵](TEST_PLAN.md#日志与异常安全验收) |
 | [ADR-008](adr/ADR-008-development-startup.md) | 开发启动成功条件、截止时间与失败恢复 | 退出码见 [脚本说明](../scripts/README.md#退出码契约)，验证见 [TC-DEV](TEST_PLAN.md#开发启动验收) |
 | [ADR-009](adr/ADR-009-event-pagination.md) | 事件分页选择、代价和一致性边界 | 字段见 [API_SPEC §1.4](API_SPEC.md#事件游标契约) |
@@ -97,42 +97,42 @@ AGENTS.md（规则）
 
 | 文档 | 版本 | 状态 | 覆盖阶段 | 最后更新 |
 |---|---|---|---|---|
-| README.md | V1.14 | 部分实现（P0.6 整改中） | 全局 | 2026-12-16 |
+| README.md | V1.15 | 部分实现（P0.6 整改中） | 全局 | 2026-12-16 |
 | AGENTS.md | V2.2 | 部分实现（协作规则生效） | 全局 | 2026-12-16 |
 | CONTRIBUTING.md | V1.1 | 部分实现 | 全局 | 2026-12-16 |
 | CHANGELOG.md | V1.1 | 部分实现 | 全局 | 2026-12-16 |
 | SECURITY.md | V1.5 | 部分实现（报告流程与安全基线） | 全局 | 2026-12-14 |
-| docs/INDEX.md | V1.27 | 部分实现 | 全局 | 2026-12-16 |
+| docs/INDEX.md | V1.28 | 部分实现 | 全局 | 2026-12-16 |
 | PROJECT_CHARTER.md | V1.12 | 部分实现（项目定位生效） | 全局 | 2026-12-16 |
 | CONVENTIONS.md | V1.1 | 部分实现（命名唯一来源） | 全局 | 2026-12-16 |
 | OPEN_SOURCE_BASELINE.md | V1.3 | 部分实现（基础 CI 已通过，后台仍有余项） | 全局 | 2026-12-16 |
 | PRODUCT_PLAN.md | V1.18 | 部分实现（需求基线，§15 已停用） | 全局 | 2026-12-16 |
-| ARCHITECTURE.md | V1.21 | 部分实现（P0 骨架，DEC-029 已登记） | P0–P8 | 2026-12-16 |
+| ARCHITECTURE.md | V1.22 | 部分实现（P0 骨架，DEC-029 已登记） | P0–P8 | 2026-12-16 |
 | DATA_MODEL.md | V1.15 | 设计草案（未实现） | P1–P8 | 2026-12-16 |
 | API_SPEC.md | V1.17 | 设计草案（未实现） | P1–P7 | 2026-12-16 |
-| DEVELOPMENT_PLAN.md | V1.27 | 部分实现（P0.6 进行中，P1 未开始） | P0–P8 | 2026-12-16 |
-| TEST_PLAN.md | V1.24 | 部分实现（已有 P0 单测与基础 CI 记录，07 真实验收未执行） | P0–P8 | 2026-12-16 |
-| DEPENDENCIES.md | V1.13 | 部分实现（P0 依赖已引入，P1+ 计划中） | P0–P8 | 2026-12-16 |
-| P0_BASELINE.md | V1.5 | 部分实现（P0-04、05、09 未结） | P0 | 2026-12-14 |
+| DEVELOPMENT_PLAN.md | V1.28 | 部分实现（P0.6 进行中，P1 未开始） | P0–P8 | 2026-12-16 |
+| TEST_PLAN.md | V1.25 | 部分实现（已有 P0 单测与基础 CI 记录，07 真实验收未执行） | P0–P8 | 2026-12-16 |
+| DEPENDENCIES.md | V1.14 | 部分实现（P0 依赖已引入，P1+ 计划中） | P0–P8 | 2026-12-16 |
+| P0_BASELINE.md | V1.6 | 部分实现（P0-04、05、09 未结） | P0 | 2026-12-16 |
 | adr/ADR-001 | V1.3 | 设计草案（未实现） | P1、P8 | 2026-12-14 |
 | adr/ADR-002 | V1.0 | **已接受（Accepted）** | P1、P8 | 2026-12-08 |
 | adr/ADR-003 | V1.4 | 设计草案（未实现） | P1–P7 | 2026-12-16 |
 | adr/ADR-004 | V1.6 | 设计草案（未实现） | P0.6–P8 | 2026-12-15 |
 | adr/ADR-005 | V1.1 | 设计草案（未实现） | P1–P8 | 2026-12-14 |
-| adr/ADR-006 | V1.0 | 设计草案（未实现） | P0.6–P8 | 2026-12-13 |
+| adr/ADR-006 | V1.1 | 设计草案（未实现） | P0.6–P8 | 2026-12-16 |
 | adr/ADR-007 | V1.0 | 设计草案（未实现） | P0.6–P8 | 2026-12-14 |
 | adr/ADR-008 | V1.0 | 设计草案（未实现） | P0.6、P8 | 2026-12-14 |
 | adr/ADR-009 | V1.0 | 设计草案（未实现） | P3–P8 | 2026-12-15 |
 | adr/ADR-010 | V1.2 | 设计草案（未实现） | P4、P5 | 2026-12-16 |
 | adr/ADR-011 | V1.0 | 设计草案（未实现） | P4、P5 | 2026-12-16 |
 | adr/ADR-012 | V1.0 | 设计草案（未实现） | P5–P7 | 2026-12-16 |
-| backend/README.md | V1.15 | 部分实现 | P0–P8 | 2026-12-16 |
+| backend/README.md | V1.16 | 部分实现 | P0–P8 | 2026-12-16 |
 | frontend/README.md | V1.13 | 部分实现 | P0–P7 | 2026-12-16 |
 | collector/README.md | V1.6 | 部分实现 | P0–P8 | 2026-12-15 |
 | processor/README.md | V1.6 | 部分实现 | P0–P8 | 2026-12-16 |
 | dispatcher/README.md | V1.6 | 部分实现 | P0–P8 | 2026-12-16 |
-| deploy/README.md | V1.5 | 部分实现 | P0–P8 | 2026-12-14 |
-| scripts/README.md | V1.4 | 部分实现（启动契约待实现） | P0–P8 | 2026-12-16 |
+| deploy/README.md | V1.6 | 部分实现 | P0–P8 | 2026-12-16 |
+| scripts/README.md | V1.5 | 部分实现（启动契约待实现） | P0–P8 | 2026-12-16 |
 | sample-data/README.md | V1.1 | 设计草案（未实现） | P3–P8 | 2026-12-14 |
 | learning-notes/README.md | V1.5 | 部分实现（9 篇索引，5 篇已成文） | 全局 | 2026-12-16 |
 | learning-notes/001-asyncio-tcp-framing.md | V1.2 | 设计草案（未实现） | P2、P3、P6 | 2026-12-15 |
@@ -185,7 +185,7 @@ PRODUCT_PLAN.md（产品范围）
 | `DR-<nn>` | 故障演练剧本 | `TEST_PLAN.md` §5 | |
 | `NNN-<主题>` | 学习笔记 | `learning-notes/` | 顺序递增 |
 
-**已登记的 `OPEN` 项剩余 0 条**　原 11 项均已定稿。[跨模块联合终审](DEVELOPMENT_PLAN.md#跨模块联合终审)另列 17 项待核对的整改建议，优先处理测试库分权。实施与验收进度见[开发计划](DEVELOPMENT_PLAN.md)。
+**已登记的 `OPEN` 项剩余 0 条**　原 11 项均已定稿。[跨模块联合终审](DEVELOPMENT_PLAN.md#跨模块联合终审)列出 17 项建议。第 01 项测试库分权已完成设计，下一项是 P0-05 实施。实施与验收进度见[开发计划](DEVELOPMENT_PLAN.md)。
 
 **已定稿 11 条**　2026-12-16 确认 `OPEN-008` → [DEC-029](ARCHITECTURE.md#隔离终态与处置)（隔离区只读与授权处置）。2026-12-16 确认 `OPEN-007` → [DEC-028](ARCHITECTURE.md#模板发布事务)（发布校验与不可变保护）。2026-12-16 确认 `OPEN-006` → [DEC-027](ARCHITECTURE.md#设备模板绑定)（设备绑定历史和首次领取选版）。2026-12-15 确认 `OPEN-010` → [DEC-026](ARCHITECTURE.md#事件列表分页)（事件游标分页）。2026-12-15 确认 `OPEN-002` → [DEC-025](ARCHITECTURE.md#原始日志批量写入)（小批量写入与整请求提交）。2026-12-14 确认 `OPEN-001` → [DEC-024](ARCHITECTURE.md#414-入站端点归属)（设备接入端点与来源校验）。2026-12-14 确认 `OPEN-005` → [DEC-023](ARCHITECTURE.md#syslog-输出契约)（Syslog 标准事件 JSON）。2026-12-14 确认 `OPEN-004` → [DEC-020](ARCHITECTURE.md#调度与业务领取)（补偿扫描与处理租约）。2026-12-08 已确认 `OPEN-003` → `DEC-006`（token 轮转 + PG 存撤销状态）、`OPEN-009` → `DEC-007`（HttpOnly Cookie + CSRF）、`OPEN-011` → `DEC-008` `DEC-009`（V1 基础 IAM + 5 个预置角色）。定稿流程已完整走一遍，后续照此办理：选备选 → 记 `DEC` → 从 `OPEN` 表移除 → 同步受影响文档 + 测试用例。
 
@@ -211,6 +211,7 @@ PRODUCT_PLAN.md（产品范围）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | V1.28 | 终审 01 分权设计已定，更新验收入口与下一项任务 |
 | 2026-12-16 | V1.27 | 增加跨模块联合终审入口，区分原有决策与待确认的整改建议 |
 | 2026-12-16 | V1.26 | DEC-029 登记 ADR-012，关闭 OPEN-008，当前无待决项 |
 | 2026-12-16 | V1.25 | DEC-028 登记 ADR-011，关闭 OPEN-007，余 1 项 |
