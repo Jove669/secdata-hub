@@ -1,6 +1,6 @@
 # 依赖清单
 
-> 文档版本：V1.11
+> 文档版本：V1.12
 > 文档状态：部分实现
 > 最后更新：2026-12-16
 > 上级索引：[INDEX.md](INDEX.md)　｜　规则来源：[AGENTS.md](../AGENTS.md) §2.1
@@ -105,12 +105,15 @@
 
 [DEC-027](ARCHITECTURE.md#设备模板绑定) 复用 PostgreSQL 行锁、部分唯一索引、复合外键和 Alembic。历史区间由切换事务维护，不引入扩展或缓存通知服务。测试分工见[设备绑定验收](TEST_PLAN.md#设备绑定验收)。
 
+[DEC-028](ARCHITECTURE.md#模板发布事务) 使用 PostgreSQL 16 自带的 PL/pgSQL 触发器、行锁、CHECK 和部分唯一索引，由 Alembic 管理。迁移身份与运行身份分离。沿用 Pytest、Vitest、Playwright 分工，见[发布验收](TEST_PLAN.md#模板发布验收)。无需新增扩展、包或服务。
+
 ---
 
 ## 6. 变更记录
 
 | 日期 | 变更 | 决策 |
 |---|---|---|
+| 2026-12-16 | DEC-028 复用 PostgreSQL 16 和 Alembic，无新增 | [发布验收](TEST_PLAN.md#模板发布验收) |
 | 2026-12-16 | DEC-027 沿用 PostgreSQL 行锁与索引，无新增 | [设备绑定验收](TEST_PLAN.md#设备绑定验收) |
 | 2026-12-15 | DEC-026 登记游标签名与分页验证的现有依赖，无新增 | [事件分页验收](TEST_PLAN.md#事件分页验收) |
 | 2026-12-15 | DEC-025 明确批量写入与故障验证的依赖，无新增 | [批量写入验收](TEST_PLAN.md#批量写入验收) |

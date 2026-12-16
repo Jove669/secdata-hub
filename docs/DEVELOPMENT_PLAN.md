@@ -1,6 +1,6 @@
 # SecData Hub 开发计划与进度
 
-> 文档版本：V1.24
+> 文档版本：V1.25
 > 文档状态：部分实现
 > 最后更新：2026-12-16
 > 上级索引：[INDEX.md](INDEX.md)　｜　路线图来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 16 章
@@ -19,7 +19,7 @@
 | P1 | 认证 / 租户 / 权限 | ⬜ 未开始 | — | — | 已有 DEC-006 至 DEC-011、DEC-014 至 DEC-016、DEC-021，验收与实现依赖见 P0.6 |
 | P2 | 设备与接入配置 | ⬜ 未开始 | — | — | 按 DEC-024 登记设备与端点，默认关闭接入 |
 | P3 | Collector 与原始日志 | ⬜ 未开始 | — | — | 按 DEC-024 复核归属，按 DEC-025 批量写入，按 DEC-026 查询原始日志，P3-06 按 DEC-020、021 同事务写元数据与正文 |
-| P4 | 解析引擎与模板 | ⬜ 未开始 | — | — | 绑定按 DEC-027，仍依赖 `OPEN-007` |
+| P4 | 解析引擎与模板 | ⬜ 未开始 | — | — | 按 DEC-027、028 实施绑定与发布保护，P4 设计待决项已清空 |
 | P5 | 消息处理可靠性 | ⬜ 未开始 | — | — | DEC-020 设计已确认，待实现与故障验证，本项目技术核心 |
 | P6 | 下游转发 | ⬜ 未开始 | — | — | DEC-022、023 已定稿，Syslog 输出待实现，P6-10 联验保留策略 |
 | P7 | 质量看板与报告 | ⬜ 未开始 | — | — | 依赖 P3–P6 数据积累及 `OPEN-008` |
@@ -27,7 +27,7 @@
 
 状态图例：⬜ 未开始　🟨 进行中　🟩 已完成　🔴 阻塞
 
-**当前进度**　P0.6-01 至 05 已完成。06-A 至 06-C 和 [07 真实环境验收](TEST_PLAN.md#真实环境验收流程)均已完成设计。全局复审后的首项整改已定稿 [DEC-020](ARCHITECTURE.md#调度与业务领取)，第二项 [DEC-021](ARCHITECTURE.md#数据到期与清理) 已定稿。第三项 [DEC-022](ARCHITECTURE.md#投递事务) 明确逐目标投递、并发重试和汇总。[DEC-023](ARCHITECTURE.md#syslog-输出契约) 已确定 Syslog 标准事件 JSON 输出。[DEC-024](ARCHITECTURE.md#414-入站端点归属) 已确定设备识别与端点归属。[DEC-025](ARCHITECTURE.md#原始日志批量写入) 已确认写入模式。[DEC-026](ARCHITECTURE.md#事件列表分页) 已确定分页方式，P3 的待决设计已清空。[DEC-027](ARCHITECTURE.md#设备模板绑定) 已确定首次领取固定绑定。下一项设计建议核对 `OPEN-007` 发布后不可变性。实现仍从 P0-05 开始，06 全部通过后执行 07。P0 待补验，P1 未开始。
+**当前进度**　P0.6-01 至 05 已完成。06-A 至 06-C 和 [07 真实环境验收](TEST_PLAN.md#真实环境验收流程)均已完成设计。全局复审后的首项整改已定稿 [DEC-020](ARCHITECTURE.md#调度与业务领取)，第二项 [DEC-021](ARCHITECTURE.md#数据到期与清理) 已定稿。第三项 [DEC-022](ARCHITECTURE.md#投递事务) 明确逐目标投递、并发重试和汇总。[DEC-023](ARCHITECTURE.md#syslog-输出契约) 已确定 Syslog 标准事件 JSON 输出。[DEC-024](ARCHITECTURE.md#414-入站端点归属) 已确定设备识别与端点归属。[DEC-025](ARCHITECTURE.md#原始日志批量写入) 已确认写入模式。[DEC-026](ARCHITECTURE.md#事件列表分页) 已确定分页方式，P3 的待决设计已清空。[DEC-027](ARCHITECTURE.md#设备模板绑定) 已确定首次领取固定绑定。[DEC-028](ARCHITECTURE.md#模板发布事务) 已确定发布保护。下一项设计建议核对 `OPEN-008` 隔离区批量重处理。实现仍从 P0-05 开始，06 全部通过后执行 07。P0 待补验，P1 未开始。
 
 ---
 
@@ -35,7 +35,6 @@
 
 | ID | 问题 | 阻塞 | 决策人 |
 |---|---|---|---|
-| `OPEN-007` | 是否加 trigger 保证模板版本不可变 | P4 | 项目负责人 |
 | `OPEN-008` | 隔离区是否支持批量重处理 | P7 | 项目负责人 |
 
 **已定稿（2026-12-08）**：`OPEN-003` → `DEC-006`（token 轮转，撤销状态存 PG，不用 Redis 黑名单）；`OPEN-009` → `DEC-007`（refresh 走 HttpOnly Cookie + CSRF）；`OPEN-011` → `DEC-008` `DEC-009`（V1 做基础 IAM + 5 个预置角色）。**P0 因此不需要为认证引入 Redis 依赖**，Redis 只服务数据面消息队列。
@@ -51,6 +50,8 @@
 **已定稿（2026-12-15）**　`OPEN-010` → [DEC-026](ARCHITECTURE.md#事件列表分页)。四类事件列表按时间和 ID 翻页，验收随 P3 至 P6 逐步补齐。剩余 3 项待决。
 
 **已定稿（2026-12-16）**　`OPEN-006` → [DEC-027](ARCHITECTURE.md#设备模板绑定)。P4 建历史，P5 联验首次领取和重试。剩余 2 项待决。
+
+**已定稿（2026-12-16）**　`OPEN-007` → [DEC-028](ARCHITECTURE.md#模板发布事务)。发布校验、数据库不可变保护和回滚边界已定。剩余 1 项待决。
 
 > 这是**设计空白清单，不是待办清单**。处理方式：选一个备选 → 在 `ARCHITECTURE.md`（或 `DATA_MODEL.md` / `API_SPEC.md`）的决策记录里新增 `DEC-00X` → 从 `OPEN` 表移除 → 同步受影响文档。
 
@@ -223,15 +224,15 @@ P1 前需完成 P0-05 的数据库隔离与覆盖率报告验收、P0.6-07 的�
 
 ### P4 解析引擎与模板
 
-- [ ] `P4-01` 按 [DEC-027](DATA_MODEL.md#设备绑定历史) 迁移 `parser_templates`、`parser_template_versions`、`device_parser_bindings`，为已有 `raw_events` 增加可空引用和复合外键。验证 TC-BIND-001，P2、P3 不依赖 P4 表
+- [ ] `P4-01` 按 [DEC-027](DATA_MODEL.md#设备绑定历史) 迁移 `parser_templates`、`parser_template_versions`、`device_parser_bindings`，为已有 `raw_events` 增加可空引用和复合外键。验证 TC-BIND-001，P2、P3 不依赖 P4 表。按[版本保护](DATA_MODEL.md#模板版本保护)建发布人外键、检查约束、部分唯一索引和两表触发器。分离迁移与运行身份，验证 [TC-PUB-001~004](TEST_PLAN.md#模板发布验收)
 - [ ] `P4-02` Parser 协议与错误模型（`ParseError` 带 stage/code/detail）
 - [ ] `P4-03` JSON Parser + KV Parser + 基础 Syslog Parser
 - [ ] `P4-04` 字段映射与类型转换（含默认值、`event_data` 保留未映射字段）
 - [ ] `P4-05` Schema 校验（必填、类型、枚举）
-- [ ] `P4-06` 模板 CRUD + 版本创建（不可变）
-- [ ] `P4-07` 模板试解析四段结构（输入来源标记、解析、映射、错误），不回显样例，按 `TC-PAR-011`、`TC-SEC-011` 和 `TC-LOG-015` 的试解析分支验证
-- [ ] `P4-08` 发布、查询绑定历史、切换与回滚，含锁内复核和同事务审计。验证 [TC-BIND-002~006](TEST_PLAN.md#设备绑定验收) 和 TC-TEN-004、011
-- [ ] `P4-09` 前端：模板列表、编辑器、测试器（最重要页面）。本地展示样例并验证切换清理，完成 `TC-SEC-014~015`。绑定选择与冲突刷新验证 TC-BIND-007
+- [ ] `P4-06` 模板创建、查询与草稿创建。固定模板归属和解析类型，锁主行分配版本号，修改另存新版本并返回版本行 UUID。发布人和创建人分开展示，联验 TC-PAR-012、TC-PUB-002~004
+- [ ] `P4-07` 模板试解析四段结构（输入来源标记、解析、映射、错误），不回显样例，按 `TC-PAR-011`、`TC-SEC-011` 和 `TC-LOG-015` 的试解析分支验证，与发布校验对照 TC-PUB-005
+- [ ] `P4-08` 发布、查询绑定历史、切换与回滚，含锁内复核和同事务审计。验证 [TC-BIND-002~006](TEST_PLAN.md#设备绑定验收) 和 TC-TEN-004、011。按 DEC-028 校验已保存草稿并原子发布，验证 TC-PUB-005~010、012 的管理面分支
+- [ ] `P4-09` 前端：模板列表、编辑器、测试器（最重要页面）。本地展示样例并验证切换清理，完成 `TC-SEC-014~015`。绑定选择与冲突刷新验证 TC-BIND-007，发布交互验证 TC-PUB-011
 - [ ] `P4-10` `normalized_events` 迁移、写入与标准事件列表和详情查询（`UNIQUE(raw_event_id)` 幂等，投递记录关联在 P6 补验）。验证时间兜底值可完整写入、原始设备关联与 T3 成功分支的原子性，以合成记录验证 TC-RET-003 标准分支查询，P5 联验失效领取与 ACK。按 DEC-022 增加路由时间、目标数、未路由索引和初始汇总，P6-01 联验。按 DEC-026 建标准事件索引并按事件时间翻页。用固定绑定验证标准结果的模板和版本，P5 联验 TC-BIND-012
 - [ ] `P4-11` 前端完成标准事件查询页和详情，依赖 P3-10、P4-10。按事件时间翻页，P6-06 就绪后复验投递状态筛选和汇总
 
@@ -244,7 +245,7 @@ P1 前需完成 P0-05 的数据库隔离与覆盖率报告验收、P0.6-07 的�
 **先读**　[三分钟入门](learning-notes/002-redis-streams-reliability.md#三分钟入门) → [DEC-020](ARCHITECTURE.md#处理事务与确认) → [故障矩阵](TEST_PLAN.md#原始日志故障矩阵)。实现依赖 P3-06、07 和 P4-10。先准备隔离表与结果约束，再联调消费、回收、重试和确认。
 
 - [ ] `P5-01` Streams 封装模块（生产/消费/ACK/claim，业务代码不散落 redis 命令）
-- [ ] `P5-02` Consumer Group 消费循环（批量读、并发受控、优雅退出）。T2 领取、续租和有界退出，T3 持锁复核归属、代次及有效期，过期处理者禁止提交。按 DEC-027 选版并加载规则，验证 TC-BIND-008~009
+- [ ] `P5-02` Consumer Group 消费循环（批量读、并发受控、优雅退出）。T2 领取、续租和有界退出，T3 持锁复核归属、代次及有效期，过期处理者禁止提交。按 DEC-027 选版并加载规则，验证 TC-BIND-008~009。联验 TC-PUB-012 的进程重启与历史版本加载
 - [ ] `P5-03` Pending 消息认领（`XAUTOCLAIM`、空闲阈值、认领上限）。验证 Pending 与处理资格分别恢复、重复消息逐条确认
 - [ ] `P5-04` 按 DEC-020 实现补投与到期回收，分批 `FOR UPDATE SKIP LOCKED`，先提交下次扫描时间再 XADD。故障恢复不依赖全局 advisory lock。补验 TC-COL-034~036 的恢复分支。联验 TC-BIND-010 的崩溃、重领与缓存
 - [ ] `P5-05` 幂等提交与 ACK。复核结果唯一、终态及归属一致，唯一冲突先回滚，提交结果未知时查证。覆盖迟到写、同租户设备错配与跨租户拒写
@@ -323,6 +324,7 @@ P1 前需完成 P0-05 的数据库隔离与覆盖率报告验收、P0.6-07 的�
 
 | 日期 | 内容 | 影响文档 |
 |---|---|---|
+| 2026-12-16 | 第二十轮确认 DEC-028，关闭 OPEN-007。新增 12 条待验用例，P4 设计待决项清空，余 OPEN-008。P0.6 仍为 5/7 | DEVELOPMENT_PLAN、INDEX、PRODUCT_PLAN、ARCHITECTURE、DATA_MODEL、API_SPEC、TEST_PLAN、DEPENDENCIES、PROJECT_CHARTER、ADR-010、ADR-011、AGENTS、根目录及前后端和 Processor README、学习笔记 003 |
 | 2026-12-16 | 第十九轮确认 AGENTS V2.0，用同一任务的分工兼顾交付与学习，明确逐轮备份。仅更新协作规则，P0.6 保持 5/7，仍待 OPEN-007、008 | AGENTS、INDEX、DEVELOPMENT_PLAN、CONVENTIONS、OPEN_SOURCE_BASELINE、CONTRIBUTING、CHANGELOG、学习笔记索引、TEST_PLAN |
 | 2026-12-16 | 第十八轮定稿 DEC-027，关闭 OPEN-006。P4、P5 增加绑定和恢复验收，余 2 项待决。P0.6 仍为 5/7 | DEVELOPMENT_PLAN、INDEX、PRODUCT_PLAN、ARCHITECTURE、DATA_MODEL、API_SPEC、TEST_PLAN、DEPENDENCIES、PROJECT_CHARTER、ADR-003、ADR-010、AGENTS、根及前后端和 Processor README、学习笔记索引与 002、003 |
 | 2026-12-15 | 第十七轮定稿 DEC-026，关闭 OPEN-010。新增 P4-11、P5-11 与 12 条待验用例，余 3 项待决，P0.6 仍为 5/7 | DEVELOPMENT_PLAN、INDEX、PRODUCT_PLAN、ARCHITECTURE、DATA_MODEL、API_SPEC、TEST_PLAN、DEPENDENCIES、ADR-003/004/009、AGENTS、PROJECT_CHARTER、根目录及前后端 README、学习笔记索引与 009 |

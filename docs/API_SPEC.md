@@ -1,6 +1,6 @@
 # SecData Hub API 接口规范
 
-> 文档版本：V1.15
+> 文档版本：V1.16
 > 文档状态：设计草案（未实现）
 > 最后更新：2026-12-16
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　数据结构：[DATA_MODEL.md](DATA_MODEL.md)
@@ -144,6 +144,7 @@
 - 创建类接口可选支持 `Idempotency-Key` 请求头（阶段 2 起对设备/目标创建启用）。
 - `POST /deliveries/{deliveryId}/retry` 必须按[手动重试契约](#手动重试契约)提交版本。重复请求不能反复授予发送资格，每次调用都记录审计。
 - [设备绑定与回滚](#绑定与回滚契约)用 `expectedBindingId` 校验当前记录。请求中的 `version` 表示模板版本。
+- [版本发布](#模板发布契约)用 `expectedVersionId` 和 `expectedPublishedVersion` 核对用户确认的草稿及当时的当前发布版。路径中的 `version` 指要发布的草稿。
 
 ### 1.6 权限模型
 
@@ -497,11 +498,11 @@ Cache-Control: no-store
 |---|---|---|---|---|---|
 | POST | `/parser-templates` | `template:write` | 查询 | 必记 | 创建模板（主记录 + 首个 draft 版本） |
 | GET | `/parser-templates` | `template:read` | 查询 | 按需 | 列表（`vendor`/`parserType`/`status` 过滤；含平台级公共模板） |
-| GET | `/parser-templates/{templateId}` | `template:read` | 查询＋资源 | 按需 | 详情 + 版本列表（含各版本状态与发布人） |
+| GET | `/parser-templates/{templateId}` | `template:read` | 查询＋资源 | 按需 | 详情、当前发布版 `publishedVersion` 和版本列表，含各版本状态、发布人和时间 |
 | GET | `/parser-templates/{templateId}/versions/{version}` | `template:read` | 查询＋资源 | 按需 | 单个版本完整配置 |
-| POST | `/parser-templates/{templateId}/versions` | `template:write` | 资源 | 必记 | 基于某版本创建新 draft |
+| POST | `/parser-templates/{templateId}/versions` | `template:write` | 资源 | 必记 | 基于某版本另存新草稿，返回新 `versionId` 和 `version` |
 | POST | `/parser-templates/{templateId}/versions/{version}/test` | `template:test` | 查询＋资源 | 按需 | 用样例日志试解析（不保存试解析业务数据、不改状态） |
-| POST | `/parser-templates/{templateId}/versions/{version}/publish` | `template:publish` | 资源 | 必记 | 发布，版本状态→`published`，旧版本→`superseded` |
+| POST | `/parser-templates/{templateId}/versions/{version}/publish` | `template:publish` | 资源 | 必记 | 独立校验已保存草稿，按[模板发布契约](#模板发布契约)替换当前发布版 |
 | GET | `/devices/{deviceId}/parser-binding` | `template:bind` + `template:read` | 资源 | 按需 | 查询本设备的当前绑定和历史供回滚选择，按 §1.4 配置列表分页 |
 | POST | `/devices/{deviceId}/parser-binding` | `template:bind` + `template:read` | 资源 | 必记 | 绑定设备到指定模板版本 |
 | POST | `/devices/{deviceId}/parser-binding/rollback` | `template:bind` + `template:read` | 资源 | 必记 | 将绑定回退到历史版本（不修改历史版本内容） |
@@ -567,6 +568,43 @@ Cache-Control: no-store
 - 按 §1.6 拒绝不可见设备、版本不存在或历史不属于该设备的请求（404 `RESOURCE_NOT_FOUND`）。显式引用其他租户私有模板返回 403 `TENANT_SCOPE_DENIED`，不泄露详情。缺操作权限返回 403 `AUTHZ_FORBIDDEN`。
 - 锁内预期与当前不符（含并发首次绑定或重复提交）返回 409 `CONFLICT`。先重查，禁止自动覆盖。普通绑定只接受 `published`。回滚接受合法历史中的 `published` 或 `superseded`，目标为当前行、目标与当前模板及版本均相同、版本状态不合规均返回 409 `INVALID_STATE_TRANSITION`。
 - 两个 POST 成功返回 200，`data` 为新绑定，字段同列表项。`device.parser_bind` 或 `device.parser_rollback` 与切换同事务，按 §1.6 记录操作者、设备、前后绑定 ID、模板 ID、版本及结果，回滚另记目标 ID。禁止记录请求原文、自由文本、日志或凭证。必需审计不可用返回 503 `DEPENDENCY_UNAVAILABLE` 并回滚。拒绝审计按 §1.6 执行。
+
+### 5.3 发布版本
+
+#### 模板发布契约
+
+[DEC-028](ARCHITECTURE.md#模板发布事务) · `POST /parser-templates/{templateId}/versions/{version}/publish`。例如已有 v1，要发布 v2，路径选 v2，请求体如下。
+
+```json
+{ "expectedVersionId": "65766199-09d8-4ef2-9b5f-d31beae67958", "expectedPublishedVersion": 1 }
+```
+
+请求只接受两个必填字段。`expectedVersionId` 是版本列表或详情中用户确认的目标草稿 `versionId`（UUID）。已保存规则不原地修改，编辑后另存新版本。`expectedPublishedVersion` 是模板详情的 `publishedVersion`，首次发版显式传 null，其他情况为正整数。禁止携带样例、`overrideConfig`、状态、发布人或客户端测试结果。服务端按 §1.6 复核目标和 `template:publish` 权限。租户不能发布公共模板。
+
+成功返回 200，以下为 §1.1 的 `data` 示例。模板详情及版本读取返回同名发布字段。`publishedBy` 取实际操作者的用户 ID，和草稿创建者分开。未发布时发布人和时间均为 null，被取代后保留原值。
+
+```json
+{
+  "templateId": "cc66e2fa-828c-4f56-8cf5-0ca847daf275",
+  "versionId": "65766199-09d8-4ef2-9b5f-d31beae67958",
+  "version": 2,
+  "status": "published",
+  "publishedBy": "3266411b-74f8-49a8-8c5e-54908d8e625c",
+  "publishedAt": "2026-12-16T02:00:00Z"
+}
+```
+
+| 条件 | 响应 | 处理 |
+|---|---|---|
+| 输入非法、缺少预期或附带未声明字段 | 400 `VALIDATION_ERROR` | 不修改版本 |
+| 不可见模板、版本不属于该模板 | 404 `RESOURCE_NOT_FOUND` | 不暴露实际归属。权限不足或租户操作公共模板按 §1.6 返回 403 |
+| 复核时目标已处于 `test_failed`、`published`、`superseded` 或其他非草稿状态 | 400 `INVALID_STATE_TRANSITION` | 优先于预期比较，重复请求不新增发布效果。停用租户也拒绝发布 |
+| 草稿 UUID 不符、当前发布版与预期不同或校验输入过期 | 409 `CONFLICT` | 丢弃校验结果，重查后由用户确认 |
+| 当前版未变但草稿版本号不高于当前版 | 400 `INVALID_STATE_TRANSITION` | 不允许通过发布倒退。设备回滚走 §5.2 |
+| 保存的规则不合格 | 422 `UNPROCESSABLE_ENTITY` | `test_failed` 和失败审计已提交，保留旧发布版。提示修正后另存新版本 |
+| 依赖、必需审计不可用或无法确认提交结果 | 503 `DEPENDENCY_UNAVAILABLE` | 已知未提交则无部分变更。响应丢失或结果未知先查目标版本和当前版，不自动重发 |
+
+按 §1.6 记录 `template.publish`、操作者、范围、模板、目标与原发布版本、结果和安全原因码。成功审计与版本替换同事务。提交状态不明须按[本次审计 ID](ARCHITECTURE.md#模板发布事务)复核，不按客户端请求 ID 推断。不得记录样例、配置正文、SQL 或异常原文。旧版被取代不改变设备绑定。
 
 ---
 
@@ -808,6 +846,7 @@ Syslog 的 `delivered` 仅表示本地发送完成。`lastHttpStatus`、`httpSta
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | V1.16 | DEC-028 明确发布预期、发布人、返回结果和异常重查 |
 | 2026-12-16 | V1.15 | DEC-027 明确绑定历史查询、预期 ID 和回滚目标 |
 | 2026-12-15 | V1.14 | DEC-026 确定事件列表游标、窗口、过滤和错误契约 |
 | 2026-12-15 | V1.13 | DEC-025 说明批量配置、NDJSON 整体提交和过载响应 |

@@ -1,6 +1,6 @@
 # SecData Hub 产品计划书
 
-> 文档版本：V1.16
+> 文档版本：V1.17
 > 文档状态：部分实现
 > 最后更新：2026-12-16
 > 上级索引：[docs/INDEX.md](INDEX.md)
@@ -661,8 +661,9 @@ V1 按 [DEC-025](ARCHITECTURE.md#原始日志批量写入) 接收。Syslog 按�
 - created_by
 - created_at
 - published_at
+- published_by
 
-发布版本不可变。修改内容必须生成新版本。
+发布人和发布时间在发布成功时确定。发布过的版本永久保留，内容变更须创建新版本。模板的租户归属和解析类型在创建后固定，换解析类型需新建模板。
 
 ## 8.3 模板生命周期
 
@@ -682,6 +683,8 @@ PUBLISHED
   |
   +----> SUPERSEDED（被新版本替代）
 ```
+
+试解析允许使用未保存的配置，不改变版本状态。修改后另存新草稿。发布时服务端核对用户确认的版本，独立校验已保存的规则。TESTING 和 READY 是发布事务中的中间步骤。配置不合格时保留 TEST_FAILED 及安全原因码，原发布版继续可用，修正后另存新草稿。发布成功只表示规则通过配置校验，实际日志的解析质量还需用样例验证。见 [DEC-028](ARCHITECTURE.md#模板发布事务)。
 
 发布新版本后，已接入设备继续使用原版本。管理员可显式切换，也可从本设备的历史记录中选一条回滚。每次切换都保留生效区间和审计记录。已开始处理的日志自动重试时沿用原版本，排队中尚未领取的日志按首次领取时的绑定处理。见 [DEC-027](ARCHITECTURE.md#设备模板绑定)。
 
@@ -761,8 +764,8 @@ V1 先实现有限字段子集：
 | devices | 设备 | id, tenant_id, name, type, vendor, model, status |
 | device_endpoints | 设备接入端点 | id, tenant_id, device_id, protocol, listen_port, status |
 | ingestion_configs | 接入配置 | id, tenant_id, device_id, enabled |
-| parser_templates | 模板主表 | id, name, vendor, product |
-| parser_template_versions | 模板版本 | id, template_id, version, config, status |
+| parser_templates | 模板主表 | id, tenant_id, name, vendor, product, parser_type |
+| parser_template_versions | 模板版本 | id, template_id, version, parser_config, field_mappings, status, published_by, published_at |
 | device_parser_bindings | 设备绑定历史 | id, tenant_id, device_id, template_id, template_version, effective_from, effective_to |
 | raw_events | 原始日志元数据 | id, tenant_id, device_id, parser_binding_id, received_at, status |
 | raw_event_payloads | 原始正文 | raw_event_id, tenant_id, device_id, raw_message |
@@ -843,12 +846,14 @@ V1 先实现有限字段子集：
 
 - `POST /parser-templates`
 - `GET /parser-templates`
-- `GET /parser-templates/{template_id}`
-- `POST /parser-templates/{template_id}/versions`
-- `POST /parser-templates/{template_id}/test`
-- `POST /parser-templates/{template_id}/publish`
-- `POST /devices/{device_id}/parser-binding`
-- `POST /devices/{device_id}/parser-binding/rollback`
+- `GET /parser-templates/{templateId}`
+- `GET /parser-templates/{templateId}/versions/{version}`
+- `POST /parser-templates/{templateId}/versions`
+- `POST /parser-templates/{templateId}/versions/{version}/test`
+- `POST /parser-templates/{templateId}/versions/{version}/publish`
+- `GET /devices/{deviceId}/parser-binding`
+- `POST /devices/{deviceId}/parser-binding`
+- `POST /devices/{deviceId}/parser-binding/rollback`
 
 ## 10.5 事件查询
 
@@ -1518,6 +1523,7 @@ Dispatcher：
 
 | 日期 | 版本 | 内容 |
 |---|---|---|
+| 2026-12-16 | V1.17 | DEC-028 分开试解析和发布校验，按版本定位发布接口 |
 | 2026-12-16 | V1.16 | DEC-027 说明切换对排队和重试日志的影响 |
 | 2026-12-15 | V1.15 | DEC-026 明确配置页和事件页的不同交互 |
 | 2026-12-15 | V1.14 | DEC-025 明确接收、批量提交和过载边界 |

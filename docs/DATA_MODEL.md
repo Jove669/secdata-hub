@@ -1,6 +1,6 @@
 # SecData Hub 数据库详细设计
 
-> 文档版本：V1.13
+> 文档版本：V1.14
 > 文档状态：设计草案（未实现）
 > 最后更新：2026-12-16
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　实体来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 9 章
@@ -333,13 +333,15 @@ CREATE UNIQUE INDEX uq_tenant_members_active
 
 唯一约束：`UNIQUE(tenant_id, name)`（`tenant_id` 为 NULL 时用部分唯一索引 `WHERE tenant_id IS NULL`）。
 
+`id`、`tenant_id`、`parser_type` 在创建时确定。主表更新触发器拒绝变更这三项，含公共与私有之间的转换。比较可空归属用 `IS DISTINCT FROM`。修改展示信息不改变版本规则。
+
 ### 6.2 `parser_template_versions`（不可变版本）
 
 | 字段 | 类型 | 约束 | 说明 |
 |---|---|---|---|
 | id | uuid | PK | |
-| template_id | uuid | NOT NULL FK→parser_templates | |
-| version | integer | NOT NULL | 从 1 递增 |
+| template_id | uuid | NOT NULL FK→parser_templates(id) ON DELETE NO ACTION | 不随主表清理级联删除 |
+| version | integer | NOT NULL, CHECK > 0 | 从 1 递增，创建时锁模板主行分配 |
 | status | varchar(16) | NOT NULL, CHECK in (`draft`,`testing`,`test_failed`,`ready`,`published`,`superseded`) | |
 | parser_config | jsonb | NOT NULL | 解析阶段配置（分隔符、正则、KV 规则…） |
 | field_mappings | jsonb | NOT NULL | 源字段 → 统一 Schema 路径 + 类型转换 |
@@ -347,15 +349,25 @@ CREATE UNIQUE INDEX uq_tenant_members_active
 | required_fields | text[] | NULL | 必填字段清单，校验用 |
 | change_note | text | NULL | 版本变更说明 |
 | test_sample | text | NULL | 仅允许单独保存的脱敏样例。试解析请求不写此列，无法确保安全则不保存 |
-| test_result | jsonb | NULL | 最近一次测试结果摘要 |
+| test_result | jsonb | NULL | 仅发布校验的固定结果码，不保存样例、配置片段或异常原文。试解析不写此列 |
 | created_by | uuid | FK→users | |
 | created_at | timestamptz | NOT NULL DEFAULT now() | |
-| published_at | timestamptz | NULL | 发布后此版本行不可 UPDATE（除 status→superseded） |
+| published_by | uuid | NULL FK→users(id) ON DELETE NO ACTION | 实际发布人，独立于创建人 |
+| published_at | timestamptz | NULL | 首次发布的数据库 UTC 时间，后续不可改 |
 
 唯一约束：`UNIQUE(template_id, version)`。
 索引：`(template_id, version DESC)`、`(status)`。
 
-**不可变性由应用层 + 数据库权限双重保证**：发布后的版本记录不允许修改 `parser_config` / `field_mappings`；修改必须插入新版本行。若数据库账号权限允许，可加 `BEFORE UPDATE` trigger 仅允许 `status` 字段变更（V1 可选，见 `OPEN-007`）。
+#### 模板版本保护
+
+[DEC-028](ARCHITECTURE.md#模板发布事务) · P4-01 由 Alembic 建立以下保护，尚无已执行的迁移版本。
+
+- 部分唯一索引 `UNIQUE (template_id) WHERE status = 'published'` 保证每模板至多一个当前发布版。行级 CHECK 要求 `published` 和 `superseded` 的两个发布字段均非空，其余状态两者均为空。部分唯一索引无法保证始终有当前版，版本替换由发布事务负责。
+- 版本表用逐行 `BEFORE INSERT OR UPDATE OR DELETE` 触发器。插入只允许草稿，发布字段及校验结果为空。只允许删除草稿。身份、所属模板、版本号、创建人和创建时间不得改写。禁止把同一行挪到其他模板或复用已发布的版本号。
+- 更新按 [§5.4 状态机](ARCHITECTURE.md#54-模板版本dec-028)放行。草稿创建时保存规则，后续修改另存新草稿，禁止原地替换配置或复用旧行 UUID。`draft → testing` 仅改状态，`testing → ready/test_failed` 仅改状态和校验结果，`ready → published` 仅改状态、发布人及发布时间。禁止跳步或将失败版本改回草稿。
+- 旧行状态为 `published` 时只放行 `published → superseded`，且除状态外新旧行所有列均须相等。旧行状态为 `superseded` 或 `test_failed` 时拒绝任何更新。排除允许变更的列后，对整行其余属性做 NULL 安全比较，新增列默认受保护。违规抛错中止语句，不静默跳过。禁止只检查 `NEW.status` 或只比较两列配置。
+- 运行角色不得是对象所有者、超级用户或可切换至迁移身份。管理面按职责授予必要的 DML 权限，Processor 对模板及版本只读。运行角色不得 `TRUNCATE`、修改对象定义、禁用触发器或替换函数。表、函数和触发器由独立迁移身份管理，函数无需提升调用者权限。数据库不代替服务端授权、校验及审计。
+- P4-01 在事务内建表、约束、索引、函数和触发器并核验权限。独立空库降级时先移除原始行引用和绑定，再按依赖顺序撤销触发器、函数、索引和表。禁止为修正线上规则删除版本或临时关闭保护。
 
 ### 6.3 `device_parser_bindings`
 
@@ -648,6 +660,8 @@ LIMIT :take
 索引：`(tenant_id, created_at DESC)`、`(actor_id, created_at DESC)`、`(action, created_at DESC)`。**应用只追加不更新**，到期维护例外见 §12。
 - `idx_audit_logs_retention (created_at, id)` 用于独立到期检查。`uq_audit_logs_purge_batch (resource_id) WHERE action = 'retention.purge' AND result = 'success'` 防止重复登记。该动作成功时用 CHECK 约束批次 ID 非空。
 
+`template.publish` 写入前由服务端生成并保留本次 `audit_logs.id`。可核实目标时 `resource_id` 为版本行 UUID，`detail` 仅记必要模板 ID、版本号和安全原因码。提交结果不明按[发布事务](ARCHITECTURE.md#模板发布事务)复核。
+
 审计字段按动作逐项构造，`detail` 禁止保存异常对象、堆栈、SQL 参数或未经校验的输入。`user_agent` 等外部元数据需过滤控制字符与敏感内容，仅在该动作允许缺省时才可留空，刷新重放等必记字段仍遵守 API_SPEC §2.3。必需审计要素缺失时按架构 §9.4 处理，禁止回退到运行日志。
 
 P1-01 在 `users` 和 `tenants` 后建立此表，P1-15 写入服务先于登录。登录失败记 `auth.login` 和 `failure`，达到阈值另记 `user.lock`。解锁记 `user.unlock`，明确区分平台操作和受控恢复。认证失败的目标仅在已确定时写 `resource_id`。`detail` 只存允许的安全原因、角色变更、恢复单与经核验的操作人标识等必要信息。
@@ -699,6 +713,7 @@ ALTER TABLE device_endpoints
 | `UNIQUE(delivery_id, attempt_no)` | `delivery_attempts` | 尝试序号唯一 |
 | `uq_delivery_attempts_in_flight` 部分唯一索引（§8.3） | `delivery_attempts` | 每条投递最多一条未结束明细 |
 | `UNIQUE(template_id, version)` | `parser_template_versions` | 版本不重复 |
+| `UNIQUE(template_id) WHERE status = 'published'` | `parser_template_versions` | 每模板最多一个当前发布版本 |
 | `UNIQUE(tenant_id, device_id) WHERE effective_to IS NULL` | `device_parser_bindings` | 每台设备至多一个当前绑定 |
 | `UNIQUE(token_hash)` | `refresh_tokens` | 一个 token 只能命中一条记录 |
 | `UNIQUE(path_token_hash)` | `device_endpoints` | 非空摘要唯一，一个有效凭证仅对应一个端点 |
@@ -713,7 +728,7 @@ ALTER TABLE device_endpoints
 |---|---|
 | 租户 | 停用（`status=disabled`）→ 归档（`archived`）→ 清理需授权 + 审计 + 先备份 |
 | 设备 | 禁用，保留历史事件；物理删除仅限"从未产生数据"的误建记录。释放端口前须确认旧发送方已停发、旧映射和在途连接已清退，无法确认则保留绑定 |
-| 模板版本 | 不删除已发布版本（只能 `superseded`）；草稿可删 |
+| 模板版本 | 仅草稿可删。发布过的版本与失败记录均保留，回滚只新增绑定 |
 | 事件 / 原始日志 | 按保留策略批量清理，不提供单条删除接口 |
 | 用户 | 软删除，保留审计关联 |
 
@@ -727,7 +742,7 @@ ALTER TABLE device_endpoints
 | `delivery.status` | `pending` `delivered` `retrying` `dead_letter` | `delivery_records` |
 | `normalized_event.delivery_status` | `pending` `delivered` `retrying` `dead_letter` `not_required` | `normalized_events` |
 | `delivery_attempt.result` | `in_flight` `success` `failed` `unknown` | `delivery_attempts` |
-| `template_version.status` | `draft` `testing` `test_failed` `ready` `published` `superseded` | `parser_template_versions` |
+| `template_version.status` | `draft` `testing` `test_failed` `ready` `published` `superseded` | `parser_template_versions`，`testing` 与 `ready` 仅在发布事务内经过 |
 | `protocol` | `syslog_udp` `syslog_tcp` `http` | `device_endpoints` `raw_events` |
 | `parser_type` | `json` `kv` `syslog` | `parser_templates` |
 | `event_time_source` | `parsed` `device_reported` `fallback_received_at` | `normalized_events` |
@@ -833,12 +848,12 @@ ALTER TABLE device_endpoints
 | `DEC-D6` | [DEC-021](ARCHITECTURE.md#数据到期与清理) 拆分正文，关联链按依赖顺序清理，刷新令牌整族清理 | 增加联表与维护成本，保留期是最早清理时间，保护项需跟踪 |
 | `DEC-D7` | [DEC-022](ARCHITECTURE.md#投递事务) 固化目标集合与版本，投递记录和尝试明细分表，明确 DEC-D5 的明细为必需 | 需要跨表事务、在途约束与到期回收，明细随关联链清理 |
 | `DEC-D8` | [DEC-027](ARCHITECTURE.md#设备模板绑定) 记录绑定区间及首次处理所选绑定 | 跨行历史连续性依赖锁内操作，已引用行须保留 |
+| `DEC-D9` | [DEC-028](#模板版本保护) 用行级触发器、最小权限和部分唯一索引保护发布历史 | 需要验证迁移角色、运行角色、允许的状态变化和失败回滚 |
 
 ### 14.2 待决事项
 
 | ID | 问题 | 阻塞阶段 | 备选 |
 |---|---|---|---|
-| `OPEN-007` | 是否加 trigger 保证已发布模板版本不可变 | 4 | A. 仅应用层保证（简单，依赖代码纪律）；B. `BEFORE UPDATE` trigger 限制可改字段（强约束，调试稍麻烦） |
 | `OPEN-008` | 隔离区是否支持"修正模板后批量重处理" | 7 | A. V1 只读展示（范围小）；B. 支持选中重处理（需 `reprocessing` 状态与幂等保护） |
 
 ---
@@ -847,6 +862,7 @@ ALTER TABLE device_endpoints
 
 | 日期 | 版本 | 变更 | 关联迁移 |
 |---|---|---|---|
+| 2026-12-16 | V1.14 | DEC-028 登记发布者、部分唯一索引、触发器与权限 | 无（P4-01 待实施） |
 | 2026-12-16 | V1.13 | DEC-027 拆出绑定历史与原始行引用 | 无（P4-01 待实施） |
 | 2026-12-15 | V1.12 | DEC-026 统一查询排序、复合索引与清理扫描 | 无（P3 至 P6 待实施） |
 | 2026-12-15 | V1.11 | DEC-025 限定批量条数与 T1 成对提交 | 无（P2-01、P3-06 待实施） |
