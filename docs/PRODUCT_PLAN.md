@@ -1,8 +1,8 @@
 # SecData Hub 产品计划书
 
-> 文档版本：V1.15
+> 文档版本：V1.16
 > 文档状态：部分实现
-> 最后更新：2026-12-15
+> 最后更新：2026-12-16
 > 上级索引：[docs/INDEX.md](INDEX.md)
 > 拆分说明：原 `SecData_Hub_Product_Plan_AI_Development_Spec.md` 已迁移为 `PRODUCT_PLAN.md`。其中第 5/9/10/14/16 章的架构、数据模型、API、测试、路线图内容已拆分细化为 `ARCHITECTURE.md`、`DATA_MODEL.md`、`API_SPEC.md`、`TEST_PLAN.md`、`DEVELOPMENT_PLAN.md`。**原则：本文档定义「做什么、为什么」，拆分文档定义「怎么做、做成什么样」。两者冲突时，产品范围以本文档为准，技术细节以拆分文档为准，并必须提交冲突记录。**  
 > **定位调整（2026-12-10，`DEC-013`）**：本项目为**求职作品集项目**，不追求商业价值与市场曝光。本文件中的"产品形态 / 客户 / 商业"表述仅作为**场景设定**保留，用于给技术复杂度提供真实语境；§15「商业模式与市场验证」已停用，不参与任何设计决策与优先级排序。定位、目标、优先级与素材规则以 [PROJECT_CHARTER.md](PROJECT_CHARTER.md) 为准。  
@@ -683,7 +683,7 @@ PUBLISHED
   +----> SUPERSEDED（被新版本替代）
 ```
 
-回滚不是修改旧版本内容，而是将设备当前绑定版本重新指向一个历史版本，并记录审计信息。
+发布新版本后，已接入设备继续使用原版本。管理员可显式切换，也可从本设备的历史记录中选一条回滚。每次切换都保留生效区间和审计记录。已开始处理的日志自动重试时沿用原版本，排队中尚未领取的日志按首次领取时的绑定处理。见 [DEC-027](ARCHITECTURE.md#设备模板绑定)。
 
 ## 8.4 统一 Schema 原则
 
@@ -763,7 +763,8 @@ V1 先实现有限字段子集：
 | ingestion_configs | 接入配置 | id, tenant_id, device_id, enabled |
 | parser_templates | 模板主表 | id, name, vendor, product |
 | parser_template_versions | 模板版本 | id, template_id, version, config, status |
-| raw_events | 原始日志元数据 | id, tenant_id, device_id, received_at, status |
+| device_parser_bindings | 设备绑定历史 | id, tenant_id, device_id, template_id, template_version, effective_from, effective_to |
+| raw_events | 原始日志元数据 | id, tenant_id, device_id, parser_binding_id, received_at, status |
 | raw_event_payloads | 原始正文 | raw_event_id, tenant_id, device_id, raw_message |
 | normalized_events | 标准事件 | id, tenant_id, device_id, raw_event_id, event_time, event_data |
 | quarantined_events | 隔离记录 | id, tenant_id, raw_event_id, error_code, error_message |
@@ -1517,6 +1518,7 @@ Dispatcher：
 
 | 日期 | 版本 | 内容 |
 |---|---|---|
+| 2026-12-16 | V1.16 | DEC-027 说明切换对排队和重试日志的影响 |
 | 2026-12-15 | V1.15 | DEC-026 明确配置页和事件页的不同交互 |
 | 2026-12-15 | V1.14 | DEC-025 明确接收、批量提交和过载边界 |
 | 2026-12-14 | V1.13 | DEC-024 区分设备归属校验与解析隔离，补充共享出口限制 |

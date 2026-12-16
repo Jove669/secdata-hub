@@ -1,8 +1,8 @@
 # SecData Hub 数据库详细设计
 
-> 文档版本：V1.12
+> 文档版本：V1.13
 > 文档状态：设计草案（未实现）
-> 最后更新：2026-12-15
+> 最后更新：2026-12-16
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　实体来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 9 章
 
 本文件是数据库的**唯一详细依据**。任何表结构变更（字段、类型、约束、索引、枚举值）都必须：先改本文件 → 再写 Alembic 迁移 → 迁移版本号回填到本文件对应的表说明。
@@ -44,7 +44,9 @@ erDiagram
     devices ||--o{ device_endpoints : exposes
     devices ||--o{ ingestion_configs : configured_by
     parser_templates ||--o{ parser_template_versions : versions
-    parser_template_versions ||--o{ devices : bound_to
+    devices ||--o{ device_parser_bindings : history
+    parser_template_versions ||--o{ device_parser_bindings : selected
+    device_parser_bindings o|--o{ raw_events : pinned
 
     tenants ||--o{ raw_events : owns
     devices ||--o{ raw_events : produces
@@ -61,7 +63,7 @@ erDiagram
     users ||--o{ audit_logs : acts
 ```
 
-> 图中 `parser_template_versions ||--o{ devices` 表示「设备绑定到某个模板版本」，落地方式见 §5.3，当前设计为 `devices` 上的两个外键列（`OPEN-006` 待确认是否独立绑定表）。
+> P2 先建设备，P3 建原始记录，P4 才增加[绑定历史与可空引用](#设备绑定历史)。
 
 ---
 
@@ -256,8 +258,6 @@ CREATE UNIQUE INDEX uq_tenant_members_active
 | management_ip | inet | NULL | 设备管理地址（展示用） |
 | source_ip_allowlist | inet[] | NULL | 各协议共用，按规范化后的单个主机地址精确匹配。空数组拒绝全部，NULL 仅限明确的本地开发环境放行，其他环境拒绝 |
 | status | varchar(16) | NOT NULL, CHECK in (`enabled`,`disabled`,`unreachable`), DEFAULT `disabled` | **设备状态，与数据处理状态无关** |
-| parser_template_id | uuid | NULL FK→parser_templates | 当前绑定模板 |
-| parser_template_version | integer | NULL | 当前绑定版本号（与 template_id 一起指向不可变版本） |
 | last_seen_at | timestamptz | NULL | 最近一次收到该设备日志的时间 |
 | remark | text | NULL | |
 | created_at / updated_at | timestamptz | NOT NULL DEFAULT now() | |
@@ -266,7 +266,7 @@ CREATE UNIQUE INDEX uq_tenant_members_active
 唯一约束：`UNIQUE(tenant_id, name)`。
 索引：`(tenant_id, status)`。
 
-> `parser_template_id + parser_template_version` 的落地方式见 `OPEN-006`。若改为独立绑定表，本节与 `DATA_MODEL` 索引、`API_SPEC` 的 parser-binding 接口需同步改。
+> 当前模板通过[设备绑定历史](#设备绑定历史)查询。设备表不重复存版本。
 
 ### 5.2 `device_endpoints`
 
@@ -357,6 +357,27 @@ CREATE UNIQUE INDEX uq_tenant_members_active
 
 **不可变性由应用层 + 数据库权限双重保证**：发布后的版本记录不允许修改 `parser_config` / `field_mappings`；修改必须插入新版本行。若数据库账号权限允许，可加 `BEFORE UPDATE` trigger 仅允许 `status` 字段变更（V1 可选，见 `OPEN-007`）。
 
+### 6.3 `device_parser_bindings`
+
+#### 设备绑定历史
+
+`device_parser_bindings` 由 P4-01 建立。每次切换生成新 ID，回到同一版本也一样。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| id | uuid | PK | 绑定身份 |
+| tenant_id | uuid | NOT NULL | 设备所属租户 |
+| device_id | uuid | NOT NULL | 与租户共同引用设备 |
+| template_id | uuid | NOT NULL | 私有或公共模板 |
+| template_version | integer | NOT NULL, CHECK > 0 | 与模板共同引用版本 |
+| effective_from | timestamptz | NOT NULL | 区间起点，包含 |
+| effective_to | timestamptz | NULL | 区间终点，不含。空值代表当前绑定 |
+
+- `(device_id, tenant_id)` 引用 `devices(id, tenant_id)`，`(template_id, template_version)` 引用 `parser_template_versions(template_id, version)`。建立 `UNIQUE(id, device_id, tenant_id)` 供原始行引用。外键均用 `ON DELETE NO ACTION`。历史保留，禁止删除被引用的设备或版本。
+- 唯一索引 `(tenant_id, device_id) WHERE effective_to IS NULL` 防止多个当前绑定。历史查询索引为 `(tenant_id, device_id, effective_from DESC, id DESC)`。`CHECK (effective_to IS NULL OR effective_to > effective_from)` 检查单行区间。
+- 部分唯一索引不能排除历史区间重叠。仅允许[切换事务](ARCHITECTURE.md#设备模板绑定)在设备锁内取数据库当前 UTC 时间，同一时刻关闭旧行并开启新行。时间未超过旧起点则整笔回滚并报冲突。禁止补写过去、预约生效或重开历史行。提交后对外可见，按绑定 ID 追溯，不按日志时间反推。
+- P4-01 在 P3 的 `raw_events` 增加 `(parser_binding_id, device_id, tenant_id)` 引用上述三列唯一键，既有未领取行留空。P4-10 和 P5-08 写结果时核对该行的模板与版本，禁止取设备最新值。
+
 ---
 
 ## 7. 数据域（大表，需重点设计）
@@ -369,6 +390,7 @@ CREATE UNIQUE INDEX uq_tenant_members_active
 | tenant_id | uuid | NOT NULL | |
 | device_id | uuid | NOT NULL | |
 | endpoint_id | uuid | NULL | 表结构保留可空性。V1 三种在线接入一律写入已验证端点，禁止用 NULL 接纳未识别来源 |
+| parser_binding_id | uuid | NULL，P4-01 新增 | T1 留空。T2 首次选定后不可随自动重试变化，已领取且为空表示当时无绑定 |
 | source_ip | inet | NULL | 三种在线接入均记录核验后的来源地址，与日志正文中的业务 IP 分开 |
 | protocol | varchar(16) | NOT NULL | `syslog_udp`/`syslog_tcp`/`http` |
 | payload_purged_at | timestamptz | NULL | 清理正文时同事务登记的实际时间。为空却缺正文须告警，不能判为已清理 |
@@ -656,7 +678,7 @@ ALTER TABLE device_endpoints
   FOREIGN KEY (device_id, tenant_id) REFERENCES devices (id, tenant_id);
 ```
 
-必须使用复合 FK 的表对：`device_endpoints`、`ingestion_configs`、`raw_events`、`raw_event_payloads`、`normalized_events`、`quarantined_events`、`delivery_records`（对 `normalized_events` / `output_destinations`）及 `delivery_attempts`。
+必须使用复合 FK 的表对：`device_parser_bindings`、`device_endpoints`、`ingestion_configs`、`raw_events`、`raw_event_payloads`、`normalized_events`、`quarantined_events`、`delivery_records`（对 `normalized_events` / `output_destinations`）及 `delivery_attempts`。
 
 - `raw_events(device_id, tenant_id)` 引用设备复合键。提供端点时，`(endpoint_id, device_id, tenant_id)` 引用 `device_endpoints(id, device_id, tenant_id)`，后者须建立对应唯一键。端点为空时设备归属约束仍然生效。复合外键不检查开关、协议或白名单，Collector 在 T1 内复核并填入实际协议。
 - `raw_events` 建立 `UNIQUE(id, device_id, tenant_id)`。原始正文、标准事件和隔离记录分别以 `(raw_event_id, device_id, tenant_id)` 引用该键，三个引用列均非空。仅校验租户无法排除同一租户下的设备错配。
@@ -664,7 +686,7 @@ ALTER TABLE device_endpoints
 - 两张结果表各自唯一仍允许同一个 ID 分别出现在两表中。所有结果写入都须先锁定并复核原始行，同一事务检查互斥、写入唯一合法结果并更新终态。结果冲突先回滚，再独立核验，见[架构 §6.2](ARCHITECTURE.md#处理事务与确认)。
 - 上述数据链外键均用 `ON DELETE NO ACTION`，先删除子行，再删除父行。投递明细引用键见 §8.3。
 
-设备绑定及回滚时验证模板版本确属该模板，私有模板必须与设备同租户。仅平台公共模板可例外，禁止把查询不到的归属当作 NULL。具体绑定存储见 `OPEN-006`。
+设备绑定及回滚时验证模板版本确属该模板，私有模板必须与设备同租户。仅平台公共模板可例外，禁止把查询不到的归属当作 NULL。复合外键只能验证版本存在，服务端按[授权规则](adr/ADR-003-tenant-authorization-context.md)另验可见性和归属。
 
 ### 10.2 唯一约束清单（必须在数据库层）
 
@@ -677,6 +699,7 @@ ALTER TABLE device_endpoints
 | `UNIQUE(delivery_id, attempt_no)` | `delivery_attempts` | 尝试序号唯一 |
 | `uq_delivery_attempts_in_flight` 部分唯一索引（§8.3） | `delivery_attempts` | 每条投递最多一条未结束明细 |
 | `UNIQUE(template_id, version)` | `parser_template_versions` | 版本不重复 |
+| `UNIQUE(tenant_id, device_id) WHERE effective_to IS NULL` | `device_parser_bindings` | 每台设备至多一个当前绑定 |
 | `UNIQUE(token_hash)` | `refresh_tokens` | 一个 token 只能命中一条记录 |
 | `UNIQUE(path_token_hash)` | `device_endpoints` | 非空摘要唯一，一个有效凭证仅对应一个端点 |
 | `UNIQUE(tenant_id, name)` | `devices` / `output_destinations` | 租户内名称唯一 |
@@ -726,7 +749,7 @@ ALTER TABLE device_endpoints
 | `MAP_FIELD_TYPE` | 字段类型转换失败 | false |
 | `MAP_REQUIRED_MISSING` | 必填字段缺失 | false |
 | `SCHEMA_ENUM_INVALID` | 枚举值不在允许集合 | false |
-| `TPL_NOT_FOUND` | 绑定模板/版本不存在 | false |
+| `TPL_NOT_FOUND` | 首次领取确认设备无绑定。已有引用断裂须异常核验 | false |
 | `TPL_CONFIG_INVALID` | 模板配置本身非法 | false |
 | `SYS_DB_UNAVAILABLE` | 数据库不可用 | true |
 | `SYS_REDIS_UNAVAILABLE` | Redis 不可用 | true |
@@ -809,12 +832,12 @@ ALTER TABLE device_endpoints
 | `DEC-D5` | `delivery_records` 用 `更新 attempts` 而非每次插新行，明细进 `delivery_attempts` | 多一张表；若省略 `delivery_attempts` 则丢失历史尝试记录 |
 | `DEC-D6` | [DEC-021](ARCHITECTURE.md#数据到期与清理) 拆分正文，关联链按依赖顺序清理，刷新令牌整族清理 | 增加联表与维护成本，保留期是最早清理时间，保护项需跟踪 |
 | `DEC-D7` | [DEC-022](ARCHITECTURE.md#投递事务) 固化目标集合与版本，投递记录和尝试明细分表，明确 DEC-D5 的明细为必需 | 需要跨表事务、在途约束与到期回收，明细随关联链清理 |
+| `DEC-D8` | [DEC-027](ARCHITECTURE.md#设备模板绑定) 记录绑定区间及首次处理所选绑定 | 跨行历史连续性依赖锁内操作，已引用行须保留 |
 
 ### 14.2 待决事项
 
 | ID | 问题 | 阻塞阶段 | 备选 |
 |---|---|---|---|
-| `OPEN-006` | 设备↔模板版本的绑定放在 `devices` 两列，还是独立 `device_parser_bindings` 表（支持绑定历史与生效时间） | 4 | A. devices 冗余两列（简单，无绑定历史）；B. 独立表 + `effective_from`（可审计绑定变更，多一次 join） |
 | `OPEN-007` | 是否加 trigger 保证已发布模板版本不可变 | 4 | A. 仅应用层保证（简单，依赖代码纪律）；B. `BEFORE UPDATE` trigger 限制可改字段（强约束，调试稍麻烦） |
 | `OPEN-008` | 隔离区是否支持"修正模板后批量重处理" | 7 | A. V1 只读展示（范围小）；B. 支持选中重处理（需 `reprocessing` 状态与幂等保护） |
 
@@ -824,6 +847,7 @@ ALTER TABLE device_endpoints
 
 | 日期 | 版本 | 变更 | 关联迁移 |
 |---|---|---|---|
+| 2026-12-16 | V1.13 | DEC-027 拆出绑定历史与原始行引用 | 无（P4-01 待实施） |
 | 2026-12-15 | V1.12 | DEC-026 统一查询排序、复合索引与清理扫描 | 无（P3 至 P6 待实施） |
 | 2026-12-15 | V1.11 | DEC-025 限定批量条数与 T1 成对提交 | 无（P2-01、P3-06 待实施） |
 | 2026-12-14 | V1.10 | DEC-024 明确端点唯一性、协议约束、白名单和在线写入要求 | 无（P2-01、P3-06 待实施） |

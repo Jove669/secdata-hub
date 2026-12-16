@@ -1,8 +1,8 @@
 # processor —— 解析与标准化进程
 
-> 文档版本：V1.3
+> 文档版本：V1.4
 > 文档状态：部分实现
-> 最后更新：2026-12-14
+> 最后更新：2026-12-16
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §4.3 §7](../docs/ARCHITECTURE.md)　｜　笔记：[002 Streams](../docs/learning-notes/002-redis-streams-reliability.md)、[003 模板版本化](../docs/learning-notes/003-parser-template-versioning.md)
 
 `python -m processor --once` 可验证进程入口。解析计划在 P4 实现，消费与恢复计划在 P5 实现。
@@ -12,7 +12,7 @@
 消费 Redis Streams 中的待处理任务，把原始日志变成标准事件：
 
 1. 读取新消息或认领 Pending，按 `raw_event_id` 复核 PostgreSQL 中的租户与设备归属。
-2. T2 短事务领取有期限的处理权并递增代次，提交后再加载设备绑定的模板版本。
+2. T2 按[DEC-027](../docs/ARCHITECTURE.md#设备模板绑定)在领取事务中固定绑定。提交后按模板 ID 和版本加载规则，重领沿用旧选择。
 3. 事务外解析 JSON、KV 或 Syslog，完成字段映射和 Schema 校验。
 4. T3 锁定原始记录，复核处理者、代次和有效期，同事务提交标准事件、隔离或处理死信与相应终态。
 5. 核实结果与终态一致后按 Stream ID 确认。暂时故障保留 Pending，按预算退避。
@@ -40,17 +40,18 @@ tests/         unit + integration
 
 - **幂等**　有效处理者才能提交。唯一冲突先回滚，提交结果未知时换连接核验。状态、结果或归属有矛盾时告警，不 ACK。见 [DEC-020](../docs/ARCHITECTURE.md#处理事务与确认)。
 - **错误分类**　`classify_error()` 集中区分数据隔离、暂时故障退避与处理死信。处理死信停止自动重试，人工恢复须授权并审计。
-- **版本固化**：事件必须记录 `parser_template_version`，且不随模板升级变化。
+- **版本固化**　缓存仅保存按模板 ID 与版本区分的不可变规则。首次无绑定或规则非法走处理死信，引用断裂走异常核验。标准和解析隔离结果均记录固定的模板 ID 和版本。
 - **时间不伪造**：`@timestamp` 缺失时才用 `received_at` 兜底，并标 `event_time_source`。
 - **原值追溯**　成功标准化的未映射字段进入 `event_data`。失败输入留在原始记录，不复制到隔离错误或运行日志。
 - **运行日志（待实现）**　按 [ADR-007](../docs/adr/ADR-007-safe-logging-and-errors.md) 通过 `raw_event_id` 和 `event_id` 关联已有记录。每次处理或重试生成独立追踪 ID。仅记录固定阶段、错误码和允许的标识，禁止记录样例、解析片段或异常原文。隔离字段另按 DATA_MODEL 的安全说明和原因码保存。日志故障不改变 ACK 或重试规则。P4、P5 分步验证 TC-LOG-015。
 
 ## 待定决策
 
-`OPEN-006` `OPEN-007`（模板绑定与不可变性）和 `OPEN-008`（隔离区批量重处理），见 [DATA_MODEL §14.2](../docs/DATA_MODEL.md)。处理死信的受控恢复由 [P5-07](../docs/DEVELOPMENT_PLAN.md) 跟踪。
+`OPEN-007`（模板不可变性）和 `OPEN-008`（隔离区批量重处理），见 [DATA_MODEL §14.2](../docs/DATA_MODEL.md)。处理死信的受控恢复由 [P5-07](../docs/DEVELOPMENT_PLAN.md) 跟踪。
 
 ## 变更记录
 
+- 2026-12-16 · V1.4 · DEC-027 明确选版时机和异常处理。
 - 2026-12-14 · V1.3 · DEC-021 区分已清理与异常缺失的正文。
 - 2026-12-14 · V1.2 · DEC-020 明确补偿、过期回收、处理死信、结果复核与 ACK，待实现。
 - 2026-12-14 · V1.1 · P0.6-06-B 补充解析错误与重试日志约束。

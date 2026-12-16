@@ -1,8 +1,8 @@
 # AGENTS.md — AI 编码工具规则与项目约束
 
-> 文档版本：V1.6
+> 文档版本：V1.7
 > 文档状态：部分实现
-> 最后更新：2026-12-15
+> 最后更新：2026-12-16
 > 上级索引：[docs/INDEX.md](docs/INDEX.md)
 
 > 适用对象：任何在本仓库工作的 AI 编码工具（Claude Code / Codex / Cursor / Copilot / WorkBuddy / 其他）。
@@ -151,6 +151,7 @@ PostgreSQL、Redis（Streams）、FastAPI、Vue 3 + TypeScript、SQLAlchemy 2、
 | 新增/修改表、字段、约束、索引、枚举值 | `DATA_MODEL.md` + Alembic 迁移脚本 | 更新表的字段表、索引表、枚举字典；标注迁移版本号 |
 | 接口路径、入参、出参、错误码、权限要求变化 | `API_SPEC.md` | 更新端点表与示例；同步 `docs/ARCHITECTURE.md` 的模块职责（如涉及） |
 | 事件分页、排序键或游标边界变化 | [ADR-009](docs/adr/ADR-009-event-pagination.md) + ARCHITECTURE + DATA_MODEL + API_SPEC + TEST_PLAN + 前后端 README + [学习笔记 009](docs/learning-notes/009-postgresql-indexes-and-partitioning.md) | 核对排序、索引、逐页授权、可见性、历史回看与并发用例 |
+| 设备绑定、回滚或首次处理选版变化 | [ADR-010](docs/adr/ADR-010-device-parser-bindings.md) + ARCHITECTURE + DATA_MODEL + API_SPEC + TEST_PLAN + 前后端与 Processor README + 学习笔记 002、003 | 核对历史归属、锁序、切换审计、重领与版本追溯 |
 | 租户选择、角色权限或跨租户授权变化 | `docs/adr/ADR-003-tenant-authorization-context.md` + ARCHITECTURE §3、§9.3 + DATA_MODEL §3、§4 + API_SPEC §1.6 与端点表 + TEST_PLAN + 前后端 README | 同步服务端范围、客户端选择、逐接口权限与审计、越权和撤权用例，角色职责变化须同步 PRODUCT_PLAN §3 |
 | 凭证交付、敏感字段、日志预览或脱敏边界变化 | `docs/adr/ADR-004-sensitive-data-boundary.md` + ARCHITECTURE + DATA_MODEL + API_SPEC + TEST_PLAN + SECURITY + 相关 README | 同步存储、传输、展示、日志、测试证据与失败时的限制，检查前后端和部署链路 |
 | 账户状态、受限登录、成员移除或审计事务变化 | `docs/adr/ADR-005-account-lifecycle-and-audit.md` + ARCHITECTURE §5、§9 + DATA_MODEL + API_SPEC + TEST_PLAN + SECURITY + 前后端 README | 核对令牌失效边界、有效成员约束、审计依赖及并发和恢复测试。涉及授权或凭证时同时同步 ADR-003、004 |
@@ -236,6 +237,7 @@ PRODUCT_PLAN.md（产品范围）  >  ARCHITECTURE.md（架构与可靠性语义
 
 ## 变更记录
 
+- 2026-12-16 · V1.7 · DEC-027 登记绑定与重领的同步范围。
 - 2026-12-15 · V1.6 · DEC-026 登记事件分页的文档同步范围。
 - 2026-12-13 · V1.5 · P0.6-05 补充账户安全、受限签发与审计同步要求。
 - 2026-12-13 · V1.4 · P0.6-03 更新 §2.4 和 §5 的凭证与日志保护规则。

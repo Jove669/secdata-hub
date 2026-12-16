@@ -1,8 +1,8 @@
 # SecData Hub API 接口规范
 
-> 文档版本：V1.14
+> 文档版本：V1.15
 > 文档状态：设计草案（未实现）
-> 最后更新：2026-12-15
+> 最后更新：2026-12-16
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　数据结构：[DATA_MODEL.md](DATA_MODEL.md)
 
 本文件是**对外契约**。接口行为一旦实现，本文件必须与代码一致；行为变更先改本文件并记录，再改代码。FastAPI 自动生成的 OpenAPI 是本文档的机械视图，**业务语义、错误码、权限要求以本文件为准**。
@@ -143,6 +143,7 @@
 - 可并发修改的资源返回 `version`（整数乐观锁）；`PATCH` 可带 `If-Match: <version>`，不匹配返回 `409 CONFLICT`。
 - 创建类接口可选支持 `Idempotency-Key` 请求头（阶段 2 起对设备/目标创建启用）。
 - `POST /deliveries/{deliveryId}/retry` 必须按[手动重试契约](#手动重试契约)提交版本。重复请求不能反复授予发送资格，每次调用都记录审计。
+- [设备绑定与回滚](#绑定与回滚契约)用 `expectedBindingId` 校验当前记录。请求中的 `version` 表示模板版本。
 
 ### 1.6 权限模型
 
@@ -501,6 +502,7 @@ Cache-Control: no-store
 | POST | `/parser-templates/{templateId}/versions` | `template:write` | 资源 | 必记 | 基于某版本创建新 draft |
 | POST | `/parser-templates/{templateId}/versions/{version}/test` | `template:test` | 查询＋资源 | 按需 | 用样例日志试解析（不保存试解析业务数据、不改状态） |
 | POST | `/parser-templates/{templateId}/versions/{version}/publish` | `template:publish` | 资源 | 必记 | 发布，版本状态→`published`，旧版本→`superseded` |
+| GET | `/devices/{deviceId}/parser-binding` | `template:bind` + `template:read` | 资源 | 按需 | 查询本设备的当前绑定和历史供回滚选择，按 §1.4 配置列表分页 |
 | POST | `/devices/{deviceId}/parser-binding` | `template:bind` + `template:read` | 资源 | 必记 | 绑定设备到指定模板版本 |
 | POST | `/devices/{deviceId}/parser-binding/rollback` | `template:bind` + `template:read` | 资源 | 必记 | 将绑定回退到历史版本（不修改历史版本内容） |
 
@@ -543,16 +545,28 @@ Cache-Control: no-store
 
 ### 5.2 绑定与回滚
 
-`POST /devices/{deviceId}/parser-binding` 请求体
+#### 绑定与回滚契约
+
+[DEC-027](ARCHITECTURE.md#设备模板绑定) · 三个请求均按设备实际归属判权，必须同时具备 `template:bind` 和 `template:read`。每次复核私有模板同租户或公共模板可读，禁止从历史 ID 推断授权。停用租户只读。
+
+`GET /devices/{deviceId}/parser-binding?page=1&pageSize=20` 按 `effectiveFrom`、`bindingId` 降序返回 §1.1 页码列表。每项含 `bindingId`、`templateId`、`version`、`effectiveFrom`、`effectiveTo`。第一页首项为当前记录，`effectiveTo=null`，从未绑定则列表为空。回滚只选已关闭的记录。切换后从第一页重查。
+
+`POST /devices/{deviceId}/parser-binding` 首次绑定示例，后续切换将 `expectedBindingId` 换成最新读到的当前 ID。
 
 ```json
-{ "templateId": "uuid", "version": 3, "effectiveNote": "客户现场验证通过" }
+{ "templateId": "cc66e2fa-828c-4f56-8cf5-0ca847daf275", "version": 3, "expectedBindingId": null, "effectiveNote": "样例验证通过" }
 ```
 
-- 以设备实际归属为准，同时校验 `template:read` 和 `template:bind`。绑定、回滚均检查版本归属，允许同租户私有模板或公共模板。引用其他租户私有模板返回 403 `TENANT_SCOPE_DENIED`，不得泄露模板细节。
-- 只能绑定 `published` 版本，否则 `409 INVALID_STATE_TRANSITION`。
-- 绑定变更写审计（`device.parser_bind` / `device.parser_rollback`），记录 from/to 版本。
-- 回滚请求体：`{ "targetVersion": 2, "reason": "解析后字段异常" }`。
+`POST /devices/{deviceId}/parser-binding/rollback` 回滚示例。目标为本设备历史绑定 ID，可区分不同模板下相同的版本号。
+
+```json
+{ "expectedBindingId": "dae1f13e-ea4d-4e86-b3b4-124462c78021", "targetBindingId": "c2320fac-7e5f-4175-9217-f09a851a21f6", "reason": "解析字段异常" }
+```
+
+- `expectedBindingId` 必填，仅首次绑定允许显式 null。ID 用 UUID，版本为正整数。`effectiveNote` 可省略，`reason` 必填，说明均为去空白后 1 至 200 字符。拒绝 `targetVersion`、归属声明和无效输入，返回 400 `VALIDATION_ERROR`。
+- 按 §1.6 拒绝不可见设备、版本不存在或历史不属于该设备的请求（404 `RESOURCE_NOT_FOUND`）。显式引用其他租户私有模板返回 403 `TENANT_SCOPE_DENIED`，不泄露详情。缺操作权限返回 403 `AUTHZ_FORBIDDEN`。
+- 锁内预期与当前不符（含并发首次绑定或重复提交）返回 409 `CONFLICT`。先重查，禁止自动覆盖。普通绑定只接受 `published`。回滚接受合法历史中的 `published` 或 `superseded`，目标为当前行、目标与当前模板及版本均相同、版本状态不合规均返回 409 `INVALID_STATE_TRANSITION`。
+- 两个 POST 成功返回 200，`data` 为新绑定，字段同列表项。`device.parser_bind` 或 `device.parser_rollback` 与切换同事务，按 §1.6 记录操作者、设备、前后绑定 ID、模板 ID、版本及结果，回滚另记目标 ID。禁止记录请求原文、自由文本、日志或凭证。必需审计不可用返回 503 `DEPENDENCY_UNAVAILABLE` 并回滚。拒绝审计按 §1.6 执行。
 
 ---
 
@@ -794,6 +808,7 @@ Syslog 的 `delivered` 仅表示本地发送完成。`lastHttpStatus`、`httpSta
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | V1.15 | DEC-027 明确绑定历史查询、预期 ID 和回滚目标 |
 | 2026-12-15 | V1.14 | DEC-026 确定事件列表游标、窗口、过滤和错误契约 |
 | 2026-12-15 | V1.13 | DEC-025 说明批量配置、NDJSON 整体提交和过载响应 |
 | 2026-12-14 | V1.12 | DEC-024 补齐协议声明、端口分配和 Webhook 拒收契约 |

@@ -1,8 +1,8 @@
 # 技术学习笔记
 
-> 文档版本：V1.3
+> 文档版本：V1.4
 > 文档状态：部分实现
-> 最后更新：2026-12-15
+> 最后更新：2026-12-16
 > 上级索引：[INDEX.md](../INDEX.md)
 
 本目录不是教程，是**这个项目里每个技术决策的"为什么"**。目的有两个：
@@ -47,7 +47,7 @@
 |---|---|---|---|
 | [001](001-asyncio-tcp-framing.md) | asyncio 与 TCP 字节流 framing | 设计意图（未实现） | P3 |
 | [002](002-redis-streams-reliability.md) | Redis Streams 可靠性：消费组、ACK、Pending、补偿 | 设计意图（未实现） | P5 |
-| [003](003-parser-template-versioning.md) | 解析模板版本化与可追溯性 | 设计意图（未实现） | P4 |
+| [003](003-parser-template-versioning.md) | 解析模板版本化与可追溯性 · [一条日志用哪一版](003-parser-template-versioning.md#一条日志用哪一版) | 设计意图（未实现） | P4、P5 |
 | [004](004-refresh-token-rotation.md) | Refresh Token 轮转与撤销（含重放检测、Cookie 与 CSRF） | 设计意图（未实现） | P1 |
 | 005 | 多租户隔离的三道防线 | 计划中 | P1 |
 | 006 | 错误分类：可恢复 vs 不可恢复 | 计划中 | P5 |
@@ -59,4 +59,5 @@
 
 ## 变更记录
 
+- 2026-12-16 · V1.4 · DEC-027 补充笔记 003 的领取与重试示例入口。
 - 2026-12-15 · V1.3 · DEC-026 登记笔记 009，补齐索引头部。

@@ -1,8 +1,8 @@
 # 文档地图与索引
 
-> 文档版本：V1.22
+> 文档版本：V1.23
 > 文档状态：部分实现
-> 最后更新：2026-12-15
+> 最后更新：2026-12-16
 > 上级索引：[README.md](../README.md)　｜　AI 规则：[AGENTS.md](../AGENTS.md)
 
 **这份文件解决的问题**：仓库里有一堆文档时，人和 AI 都会花大量时间猜"该看哪一份、哪一份才是最新的"。这里定义**每份文档的唯一职责**、阅读顺序、以及"改了什么代码要同步哪份文档"。
@@ -34,6 +34,7 @@
 | [ADR-007](adr/ADR-007-safe-logging-and-errors.md) | 运行日志、追踪 ID、异常与探针输出的安全边界 | 字段见架构 §8.2，响应见 API_SPEC §1、§9，验证见 [日志验收矩阵](TEST_PLAN.md#日志与异常安全验收) |
 | [ADR-008](adr/ADR-008-development-startup.md) | 开发启动成功条件、截止时间与失败恢复 | 退出码见 [脚本说明](../scripts/README.md#退出码契约)，验证见 [TC-DEV](TEST_PLAN.md#开发启动验收) |
 | [ADR-009](adr/ADR-009-event-pagination.md) | 事件分页选择、代价和一致性边界 | 字段见 [API_SPEC §1.4](API_SPEC.md#事件游标契约) |
+| [ADR-010](adr/ADR-010-device-parser-bindings.md) | 设备绑定历史和重试选版 | [绑定与回滚](API_SPEC.md#绑定与回滚契约) |
 | [learning-notes/](learning-notes/README.md) | 每个技术决策的"为什么 + 失败场景 + 限制 + 演进" | 不抄通用教程，不写与本项目无关的内容 |
 | [学习笔记 009](learning-notes/009-postgresql-indexes-and-partitioning.md) | 从 Vue 列表理解复合索引和分区 | 实际执行计划见 TEST_PLAN §6 的验证要求 |
 
@@ -73,6 +74,7 @@ AGENTS.md（规则）
 | 动 Collector | [两台设备的例子](learning-notes/001-asyncio-tcp-framing.md#两台设备共用一个出口) → [DEC-024](ARCHITECTURE.md#414-入站端点归属) → [登记契约](API_SPEC.md#41-接入端点管理) → [端点归属验收](TEST_PLAN.md#端点归属验收)。分帧见 ARCHITECTURE §4.1 和 TC-COL-003~007 |
 | 动原始日志写入 | [一条日志要等多久](learning-notes/002-redis-streams-reliability.md#一条日志要等多久) → [DEC-025](ARCHITECTURE.md#原始日志批量写入) → [批量参数](API_SPEC.md#批量参数) → [批量写入验收](TEST_PLAN.md#批量写入验收) |
 | 动事件分页 | [两分钟看懂翻页](learning-notes/009-postgresql-indexes-and-partitioning.md#两分钟看懂翻页) → [DEC-026](ARCHITECTURE.md#事件列表分页) → [接口](API_SPEC.md#事件游标契约) → [索引](DATA_MODEL.md#事件查询索引) → [验收](TEST_PLAN.md#事件分页验收) |
+| 动设备绑定或处理选版 | [一条日志用哪一版](learning-notes/003-parser-template-versioning.md#一条日志用哪一版) → [DEC-027](ARCHITECTURE.md#设备模板绑定) → [接口](API_SPEC.md#绑定与回滚契约) → [约束](DATA_MODEL.md#设备绑定历史) → [验收](TEST_PLAN.md#设备绑定验收) |
 | 动队列/可靠性 | [三分钟入门](learning-notes/002-redis-streams-reliability.md#三分钟入门) → [DEC-020](ARCHITECTURE.md#调度与业务领取) → [处理状态约束](DATA_MODEL.md#处理状态约束) → [故障矩阵](TEST_PLAN.md#原始日志故障矩阵) |
 | 动数据保留 | [第 31 天的例子](learning-notes/002-redis-streams-reliability.md#第-31-天还查得到什么) → [保留期限](DATA_MODEL.md#保留期限) → [安全条件](ARCHITECTURE.md#数据到期与清理) → [验收矩阵](TEST_PLAN.md#数据保留验收) |
 | 动解析 | `ARCHITECTURE.md` §7 → `learning-notes/003` → `DATA_MODEL.md` §6 |
@@ -88,42 +90,43 @@ AGENTS.md（规则）
 
 | 文档 | 版本 | 状态 | 覆盖阶段 | 最后更新 |
 |---|---|---|---|---|
-| README.md | V1.11 | 部分实现（P0.6 整改中） | 全局 | 2026-12-15 |
-| AGENTS.md | V1.6 | 部分实现（规则生效，DEC-016 已同步） | 全局 | 2026-12-15 |
+| README.md | V1.12 | 部分实现（P0.6 整改中） | 全局 | 2026-12-16 |
+| AGENTS.md | V1.7 | 部分实现（规则生效，DEC-027 已同步） | 全局 | 2026-12-16 |
 | SECURITY.md | V1.5 | 部分实现（报告流程与安全基线） | 全局 | 2026-12-14 |
-| docs/INDEX.md | V1.22 | 部分实现 | 全局 | 2026-12-15 |
-| PROJECT_CHARTER.md | V1.9 | 部分实现（项目定位生效） | 全局 | 2026-12-15 |
+| docs/INDEX.md | V1.23 | 部分实现 | 全局 | 2026-12-16 |
+| PROJECT_CHARTER.md | V1.10 | 部分实现（项目定位生效） | 全局 | 2026-12-16 |
 | CONVENTIONS.md | V1.0 | **生效（命名唯一来源）** | 全局 | 2026-12-10 |
 | OPEN_SOURCE_BASELINE.md | V1.2 | 部分实现（基础 CI 已通过，后台仍有余项） | 全局 | 2026-12-13 |
-| PRODUCT_PLAN.md | V1.15 | 部分实现（需求基线，§15 已停用） | 全局 | 2026-12-15 |
-| ARCHITECTURE.md | V1.18 | 部分实现（P0 骨架，DEC-026 已登记） | P0–P8 | 2026-12-15 |
-| DATA_MODEL.md | V1.12 | 设计草案（未实现） | P1–P8 | 2026-12-15 |
-| API_SPEC.md | V1.14 | 设计草案（未实现） | P1–P7 | 2026-12-15 |
-| DEVELOPMENT_PLAN.md | V1.22 | 部分实现（P0.6 进行中，P1 未开始） | P0–P8 | 2026-12-15 |
-| TEST_PLAN.md | V1.20 | 部分实现（已有 P0 单测与基础 CI 记录，07 真实验收未执行） | P0–P8 | 2026-12-15 |
-| DEPENDENCIES.md | V1.10 | 部分实现（P0 依赖已引入，P1+ 计划中） | P0–P8 | 2026-12-15 |
+| PRODUCT_PLAN.md | V1.16 | 部分实现（需求基线，§15 已停用） | 全局 | 2026-12-16 |
+| ARCHITECTURE.md | V1.19 | 部分实现（P0 骨架，DEC-027 已登记） | P0–P8 | 2026-12-16 |
+| DATA_MODEL.md | V1.13 | 设计草案（未实现） | P1–P8 | 2026-12-16 |
+| API_SPEC.md | V1.15 | 设计草案（未实现） | P1–P7 | 2026-12-16 |
+| DEVELOPMENT_PLAN.md | V1.23 | 部分实现（P0.6 进行中，P1 未开始） | P0–P8 | 2026-12-16 |
+| TEST_PLAN.md | V1.21 | 部分实现（已有 P0 单测与基础 CI 记录，07 真实验收未执行） | P0–P8 | 2026-12-16 |
+| DEPENDENCIES.md | V1.11 | 部分实现（P0 依赖已引入，P1+ 计划中） | P0–P8 | 2026-12-16 |
 | P0_BASELINE.md | V1.5 | 部分实现（P0-04、05、09 未结） | P0 | 2026-12-14 |
 | adr/ADR-001 | V1.3 | 设计草案（未实现） | P1、P8 | 2026-12-14 |
 | adr/ADR-002 | V1.0 | **已接受（Accepted）** | P1、P8 | 2026-12-08 |
-| adr/ADR-003 | V1.3 | 设计草案（未实现） | P1–P7 | 2026-12-15 |
+| adr/ADR-003 | V1.4 | 设计草案（未实现） | P1–P7 | 2026-12-16 |
 | adr/ADR-004 | V1.6 | 设计草案（未实现） | P0.6–P8 | 2026-12-15 |
 | adr/ADR-005 | V1.1 | 设计草案（未实现） | P1–P8 | 2026-12-14 |
 | adr/ADR-006 | V1.0 | 设计草案（未实现） | P0.6–P8 | 2026-12-13 |
 | adr/ADR-007 | V1.0 | 设计草案（未实现） | P0.6–P8 | 2026-12-14 |
 | adr/ADR-008 | V1.0 | 设计草案（未实现） | P0.6、P8 | 2026-12-14 |
 | adr/ADR-009 | V1.0 | 设计草案（未实现） | P3–P8 | 2026-12-15 |
-| backend/README.md | V1.12 | 部分实现 | P0–P8 | 2026-12-15 |
-| frontend/README.md | V1.10 | 部分实现 | P0–P7 | 2026-12-15 |
+| adr/ADR-010 | V1.0 | 设计草案（未实现） | P4、P5 | 2026-12-16 |
+| backend/README.md | V1.13 | 部分实现 | P0–P8 | 2026-12-16 |
+| frontend/README.md | V1.11 | 部分实现 | P0–P7 | 2026-12-16 |
 | collector/README.md | V1.6 | 部分实现 | P0–P8 | 2026-12-15 |
-| processor/README.md | V1.3 | 部分实现 | P0–P8 | 2026-12-14 |
+| processor/README.md | V1.4 | 部分实现 | P0–P8 | 2026-12-16 |
 | dispatcher/README.md | V1.5 | 部分实现 | P0–P8 | 2026-12-14 |
 | deploy/README.md | V1.5 | 部分实现 | P0–P8 | 2026-12-14 |
 | scripts/README.md | V1.3 | 部分实现（启动契约待实现） | P0–P8 | 2026-12-14 |
 | sample-data/README.md | V1.1 | 设计草案（未实现） | P3–P8 | 2026-12-14 |
-| learning-notes/README.md | V1.3 | 部分实现（9 篇索引，5 篇已成文） | 全局 | 2026-12-15 |
+| learning-notes/README.md | V1.4 | 部分实现（9 篇索引，5 篇已成文） | 全局 | 2026-12-16 |
 | learning-notes/001-asyncio-tcp-framing.md | V1.2 | 设计草案（未实现） | P2、P3、P6 | 2026-12-15 |
-| learning-notes/002-redis-streams-reliability.md | V1.5 | 设计草案（未实现） | P3–P8 | 2026-12-15 |
-| learning-notes/003-parser-template-versioning.md | V1.1 | 设计草案（未实现） | P4 | 2026-12-13 |
+| learning-notes/002-redis-streams-reliability.md | V1.6 | 设计草案（未实现） | P3–P8 | 2026-12-16 |
+| learning-notes/003-parser-template-versioning.md | V1.2 | 设计草案（未实现） | P4、P5 | 2026-12-16 |
 | learning-notes/004-refresh-token-rotation.md | V1.2 | 设计草案（未实现） | P1 | 2026-12-14 |
 | learning-notes/009-postgresql-indexes-and-partitioning.md | V1.0 | 设计草案（未实现） | P3–P8 | 2026-12-15 |
 
@@ -171,9 +174,9 @@ PRODUCT_PLAN.md（产品范围）
 | `DR-<nn>` | 故障演练剧本 | `TEST_PLAN.md` §5 | |
 | `NNN-<主题>` | 学习笔记 | `learning-notes/` | 顺序递增 |
 
-**当前待决项共 3 条**　`OPEN-006` `OPEN-007` `OPEN-008`，汇总在 [DEVELOPMENT_PLAN §2](DEVELOPMENT_PLAN.md)，备选见 [DATA_MODEL §14.2](DATA_MODEL.md)。架构与 API 文档的待决项已全部定稿。
+**当前待决项共 2 条**　`OPEN-007` `OPEN-008`，汇总在 [DEVELOPMENT_PLAN §2](DEVELOPMENT_PLAN.md)，备选见 [DATA_MODEL §14.2](DATA_MODEL.md)。架构与 API 文档的待决项已全部定稿。
 
-**已定稿 8 条**　2026-12-15 确认 `OPEN-010` → [DEC-026](ARCHITECTURE.md#事件列表分页)（事件游标分页）。2026-12-15 确认 `OPEN-002` → [DEC-025](ARCHITECTURE.md#原始日志批量写入)（小批量写入与整请求提交）。2026-12-14 确认 `OPEN-001` → [DEC-024](ARCHITECTURE.md#414-入站端点归属)（设备接入端点与来源校验）。2026-12-14 确认 `OPEN-005` → [DEC-023](ARCHITECTURE.md#syslog-输出契约)（Syslog 标准事件 JSON）。2026-12-14 确认 `OPEN-004` → [DEC-020](ARCHITECTURE.md#调度与业务领取)（补偿扫描与处理租约）。2026-12-08 已确认 `OPEN-003` → `DEC-006`（token 轮转 + PG 存撤销状态）、`OPEN-009` → `DEC-007`（HttpOnly Cookie + CSRF）、`OPEN-011` → `DEC-008` `DEC-009`（V1 基础 IAM + 5 个预置角色）。定稿流程已完整走一遍，后续照此办理：选备选 → 记 `DEC` → 从 `OPEN` 表移除 → 同步受影响文档 + 测试用例。
+**已定稿 9 条**　2026-12-16 确认 `OPEN-006` → [DEC-027](ARCHITECTURE.md#设备模板绑定)（设备绑定历史和首次领取选版）。2026-12-15 确认 `OPEN-010` → [DEC-026](ARCHITECTURE.md#事件列表分页)（事件游标分页）。2026-12-15 确认 `OPEN-002` → [DEC-025](ARCHITECTURE.md#原始日志批量写入)（小批量写入与整请求提交）。2026-12-14 确认 `OPEN-001` → [DEC-024](ARCHITECTURE.md#414-入站端点归属)（设备接入端点与来源校验）。2026-12-14 确认 `OPEN-005` → [DEC-023](ARCHITECTURE.md#syslog-输出契约)（Syslog 标准事件 JSON）。2026-12-14 确认 `OPEN-004` → [DEC-020](ARCHITECTURE.md#调度与业务领取)（补偿扫描与处理租约）。2026-12-08 已确认 `OPEN-003` → `DEC-006`（token 轮转 + PG 存撤销状态）、`OPEN-009` → `DEC-007`（HttpOnly Cookie + CSRF）、`OPEN-011` → `DEC-008` `DEC-009`（V1 基础 IAM + 5 个预置角色）。定稿流程已完整走一遍，后续照此办理：选备选 → 记 `DEC` → 从 `OPEN` 表移除 → 同步受影响文档 + 测试用例。
 
 ---
 
@@ -189,7 +192,7 @@ PRODUCT_PLAN.md（产品范围）
 
 预计后续会新增（暂未创建，避免空目录）：`docs/reports/`（阶段 8 建立，存放演练/压测/验收报告）。
 
-**ADR 的使用规则（2026-12-08 起）**：凡是"有多个可行方案、需要权衡、且决定后影响多个模块"的决策，除在 `ARCHITECTURE.md` §11.2 登记一行 `DEC-0XX` 外，另建 `docs/adr/ADR-00X-<主题>.md` 承载完整论证（背景、备选与否决理由、后果、残留风险）。一行 `DEC` 负责"可检索"，ADR 负责"可说服"。现有 [ADR-001 会话协调](adr/ADR-001-refresh-single-flight.md)、[ADR-002 浏览器测试](adr/ADR-002-playwright-browser-e2e.md)、[ADR-003 租户授权](adr/ADR-003-tenant-authorization-context.md)、[ADR-004 凭证与敏感数据](adr/ADR-004-sensitive-data-boundary.md)、[ADR-005 账户与审计](adr/ADR-005-account-lifecycle-and-audit.md)、[ADR-006 测试隔离](adr/ADR-006-test-database-isolation.md)、[ADR-007 日志与异常安全](adr/ADR-007-safe-logging-and-errors.md)、[ADR-008 开发启动](adr/ADR-008-development-startup.md)、[ADR-009 事件分页](adr/ADR-009-event-pagination.md)。
+**ADR 的使用规则（2026-12-08 起）**：凡是"有多个可行方案、需要权衡、且决定后影响多个模块"的决策，除在 `ARCHITECTURE.md` §11.2 登记一行 `DEC-0XX` 外，另建 `docs/adr/ADR-00X-<主题>.md` 承载完整论证（背景、备选与否决理由、后果、残留风险）。一行 `DEC` 负责"可检索"，ADR 负责"可说服"。现有 [ADR-001 会话协调](adr/ADR-001-refresh-single-flight.md)、[ADR-002 浏览器测试](adr/ADR-002-playwright-browser-e2e.md)、[ADR-003 租户授权](adr/ADR-003-tenant-authorization-context.md)、[ADR-004 凭证与敏感数据](adr/ADR-004-sensitive-data-boundary.md)、[ADR-005 账户与审计](adr/ADR-005-account-lifecycle-and-audit.md)、[ADR-006 测试隔离](adr/ADR-006-test-database-isolation.md)、[ADR-007 日志与异常安全](adr/ADR-007-safe-logging-and-errors.md)、[ADR-008 开发启动](adr/ADR-008-development-startup.md)、[ADR-009 事件分页](adr/ADR-009-event-pagination.md)、[ADR-010 设备模板绑定](adr/ADR-010-device-parser-bindings.md)。
 
 ---
 
@@ -197,6 +200,7 @@ PRODUCT_PLAN.md（产品范围）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | V1.23 | DEC-027 登记 ADR-010，关闭 OPEN-006，余 2 项 |
 | 2026-12-15 | V1.22 | DEC-026 登记 ADR-009 与学习笔记 009，关闭 OPEN-010，余 3 项 |
 | 2026-12-15 | V1.21 | 登记 DEC-025 和批量写入验收，OPEN-002 已定，余 4 项 |
 | 2026-12-14 | V1.20 | DEC-024 登记入站端点与归属验收，OPEN-001 已定，余 5 项 |
