@@ -1,8 +1,8 @@
 # 贡献指南
 
-> 文档版本：V1.0
+> 文档版本：V1.1
 > 文档状态：部分实现
-> 最后更新：2026-12-13
+> 最后更新：2026-12-16
 > 上级索引：[文档地图](docs/INDEX.md)
 
 > 这是一个**求职作品集项目**（见 [docs/PROJECT_CHARTER.md](docs/PROJECT_CHARTER.md)），不是商业化产品。
@@ -12,12 +12,9 @@
 
 ## 1. 先读什么
 
-按顺序读这四份，再动手：
+请依次阅读 [AGENTS.md](AGENTS.md)、[文档地图](docs/INDEX.md)、[项目章程](docs/PROJECT_CHARTER.md) 和[开发计划](docs/DEVELOPMENT_PLAN.md)，再查[命名与提交规范](docs/CONVENTIONS.md)及本次任务的专项文档。
 
-1. [AGENTS.md](AGENTS.md) — 工作规则、红线、完成定义（**对人类贡献者同样适用**）
-2. [docs/PROJECT_CHARTER.md](docs/PROJECT_CHARTER.md) — 项目定位与优先级
-3. [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) — 当前阶段，别提交"未来阶段"的功能
-4. [docs/CONVENTIONS.md](docs/CONVENTIONS.md) — 命名与提交规范
+每个提交聚焦一项已确认的任务。使用 AI 协作时，主代理统一组织方案、分工、复核和交付。子代理仅在同一任务内承担明确范围。人类项目负责人保留范围判断、代码审查和最终验收权。所有贡献者遵守同一安全与验证要求，学习练习自愿参与。
 
 ---
 
@@ -69,7 +66,7 @@ cp .pii-denylist.example .pii-denylist
 # 然后填入你的真实姓名、私人邮箱、学号等不希望公开的字符串
 ```
 
-命中时 `check.sh` 会指出「工作区文件」或「历史提交」——**历史命中意味着改文件已经没用了，必须重写那条提交**。
+命中后先停止提交或推送。历史命中无法通过修改当前文件消除。按 [SECURITY.md](SECURITY.md) 私下处理，不擅自重写历史。
 
 误报可以在该行加 `pii-ignore` 注释跳过。
 
@@ -77,21 +74,14 @@ cp .pii-denylist.example .pii-denylist
 
 ## 4. 提交规范
 
-采用 [Conventional Commits](https://www.conventionalcommits.org/)，描述可用中文：
-
-```
-<type>(<scope>): <描述>
-
-type:  feat | fix | docs | test | refactor | chore | perf | build | ci
-scope: 阶段号（p0/p1…）或模块名（collector/processor/api/docs）
-```
+遵循[分支与提交规范](docs/CONVENTIONS.md#4-分支与提交)，描述可用中文。
 
 示例：
 
 ```
 feat(p3): Syslog TCP framing 支持 octet-counting
 fix(p0): alembic.ini 中文注释导致 Windows GBK 解码失败
-docs: 补充 P0 交付说明与未验证清单
+docs(p0): 补充 P0 交付说明与未验证清单
 ```
 
 要求：
@@ -100,6 +90,7 @@ docs: 补充 P0 交付说明与未验证清单
 - 提交信息里**不要写"修复了一些问题"**这种无法检索的描述
 - 不提交 `.env`、密钥、数据库 dump、`node_modules`
 - 提交前确认 `git status` 里没有意外文件
+- 按[每轮备份](docs/CONVENTIONS.md#43-每轮备份)检查后独立提交，推送有权限的工作分支并核验远端提交号。PR 合入仍需审查和 CI 通过。
 
 ---
 
@@ -135,3 +126,7 @@ PR 模板会要求你勾选这几项，逐条都真实：
 ## 7. 行为准则
 
 参与本项目即表示同意遵守 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
+
+## 变更记录
+
+- 2026-12-16 · V1.1 · 同步协作分工和工作分支备份要求，统一引用提交规范。

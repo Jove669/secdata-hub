@@ -1,6 +1,6 @@
 # 文档地图与索引
 
-> 文档版本：V1.23
+> 文档版本：V1.24
 > 文档状态：部分实现
 > 最后更新：2026-12-16
 > 上级索引：[README.md](../README.md)　｜　AI 规则：[AGENTS.md](../AGENTS.md)
@@ -14,7 +14,7 @@
 | 文档 | 唯一职责 | 不写什么 |
 |---|---|---|
 | [README.md](../README.md) | 这是什么产品、怎么跑起来、目录长什么样 | 不写详细设计 |
-| [AGENTS.md](../AGENTS.md) | AI 工作规则、红线、完成定义、文档同步纪律 | 不写产品与技术细节 |
+| [AGENTS.md](../AGENTS.md) | 角色分工、风险与确认、红线、完成定义、同步纪律 | 教学节奏和备份步骤见对应专项文档 |
 | [PROJECT_CHARTER.md](PROJECT_CHARTER.md) | **项目定位**：是什么/不是什么、目标、工程能力矩阵、阶段优先级、简历素材规则 | 不写功能细节与技术方案 |
 | [CONVENTIONS.md](CONVENTIONS.md) | **命名与结构约定**：目录职责、文件/代码/DB/API/环境变量命名、分支与提交 | 不写产品需求 |
 | [OPEN_SOURCE_BASELINE.md](OPEN_SOURCE_BASELINE.md) | 开源门面方案与落地状态：优先级分档、门禁、GitHub 手动清单、未验证项 | 不写业务流程 |
@@ -44,6 +44,8 @@
 
 ## 2. 阅读顺序
 
+跟随项目学习时，先看[每轮怎么学](learning-notes/README.md#每轮怎么学)。每轮只读主代理指定的一段，下面的全局路线供首次了解项目时分次查阅。
+
 ### 2.1 人类新接手（约 40 分钟）
 
 ```
@@ -63,12 +65,13 @@ AGENTS.md（规则）
 → 专项文档 → 对应目录 README 与代码
 ```
 
-不允许跳过 `DEVELOPMENT_PLAN.md`。不知道当前阶段就开始写代码，是本项目最高频的失控原因。
+每个新会话先核对当前阶段、阻塞和已确认范围。专项内容按 §2.3 选读，协作规则见 [AGENTS.md](../AGENTS.md)。
 
 ### 2.3 单任务场景
 
 | 任务类型 | 必读 |
 |---|---|
+| 协作与教学 | [分工](../AGENTS.md#0-分工与职责) → [学习指导](learning-notes/README.md#每轮怎么学) → [备份](CONVENTIONS.md#43-每轮备份) → [门禁](OPEN_SOURCE_BASELINE.md#4-门禁说明) |
 | 加/改接口 | `API_SPEC.md` → `DATA_MODEL.md`（若有表变动）→ `ARCHITECTURE.md` §3 |
 | 改表结构 | `DATA_MODEL.md` → `ARCHITECTURE.md` §5（若涉及状态）→ 迁移规范 §13 |
 | 动 Collector | [两台设备的例子](learning-notes/001-asyncio-tcp-framing.md#两台设备共用一个出口) → [DEC-024](ARCHITECTURE.md#414-入站端点归属) → [登记契约](API_SPEC.md#41-接入端点管理) → [端点归属验收](TEST_PLAN.md#端点归属验收)。分帧见 ARCHITECTURE §4.1 和 TC-COL-003~007 |
@@ -91,18 +94,20 @@ AGENTS.md（规则）
 | 文档 | 版本 | 状态 | 覆盖阶段 | 最后更新 |
 |---|---|---|---|---|
 | README.md | V1.12 | 部分实现（P0.6 整改中） | 全局 | 2026-12-16 |
-| AGENTS.md | V1.7 | 部分实现（规则生效，DEC-027 已同步） | 全局 | 2026-12-16 |
+| AGENTS.md | V2.0 | 部分实现（协作规则生效） | 全局 | 2026-12-16 |
+| CONTRIBUTING.md | V1.1 | 部分实现 | 全局 | 2026-12-16 |
+| CHANGELOG.md | V1.1 | 部分实现 | 全局 | 2026-12-16 |
 | SECURITY.md | V1.5 | 部分实现（报告流程与安全基线） | 全局 | 2026-12-14 |
-| docs/INDEX.md | V1.23 | 部分实现 | 全局 | 2026-12-16 |
+| docs/INDEX.md | V1.24 | 部分实现 | 全局 | 2026-12-16 |
 | PROJECT_CHARTER.md | V1.10 | 部分实现（项目定位生效） | 全局 | 2026-12-16 |
-| CONVENTIONS.md | V1.0 | **生效（命名唯一来源）** | 全局 | 2026-12-10 |
-| OPEN_SOURCE_BASELINE.md | V1.2 | 部分实现（基础 CI 已通过，后台仍有余项） | 全局 | 2026-12-13 |
+| CONVENTIONS.md | V1.1 | 部分实现（命名唯一来源） | 全局 | 2026-12-16 |
+| OPEN_SOURCE_BASELINE.md | V1.3 | 部分实现（基础 CI 已通过，后台仍有余项） | 全局 | 2026-12-16 |
 | PRODUCT_PLAN.md | V1.16 | 部分实现（需求基线，§15 已停用） | 全局 | 2026-12-16 |
 | ARCHITECTURE.md | V1.19 | 部分实现（P0 骨架，DEC-027 已登记） | P0–P8 | 2026-12-16 |
 | DATA_MODEL.md | V1.13 | 设计草案（未实现） | P1–P8 | 2026-12-16 |
 | API_SPEC.md | V1.15 | 设计草案（未实现） | P1–P7 | 2026-12-16 |
-| DEVELOPMENT_PLAN.md | V1.23 | 部分实现（P0.6 进行中，P1 未开始） | P0–P8 | 2026-12-16 |
-| TEST_PLAN.md | V1.21 | 部分实现（已有 P0 单测与基础 CI 记录，07 真实验收未执行） | P0–P8 | 2026-12-16 |
+| DEVELOPMENT_PLAN.md | V1.24 | 部分实现（P0.6 进行中，P1 未开始） | P0–P8 | 2026-12-16 |
+| TEST_PLAN.md | V1.22 | 部分实现（已有 P0 单测与基础 CI 记录，07 真实验收未执行） | P0–P8 | 2026-12-16 |
 | DEPENDENCIES.md | V1.11 | 部分实现（P0 依赖已引入，P1+ 计划中） | P0–P8 | 2026-12-16 |
 | P0_BASELINE.md | V1.5 | 部分实现（P0-04、05、09 未结） | P0 | 2026-12-14 |
 | adr/ADR-001 | V1.3 | 设计草案（未实现） | P1、P8 | 2026-12-14 |
@@ -123,7 +128,7 @@ AGENTS.md（规则）
 | deploy/README.md | V1.5 | 部分实现 | P0–P8 | 2026-12-14 |
 | scripts/README.md | V1.3 | 部分实现（启动契约待实现） | P0–P8 | 2026-12-14 |
 | sample-data/README.md | V1.1 | 设计草案（未实现） | P3–P8 | 2026-12-14 |
-| learning-notes/README.md | V1.4 | 部分实现（9 篇索引，5 篇已成文） | 全局 | 2026-12-16 |
+| learning-notes/README.md | V1.5 | 部分实现（9 篇索引，5 篇已成文） | 全局 | 2026-12-16 |
 | learning-notes/001-asyncio-tcp-framing.md | V1.2 | 设计草案（未实现） | P2、P3、P6 | 2026-12-15 |
 | learning-notes/002-redis-streams-reliability.md | V1.6 | 设计草案（未实现） | P3–P8 | 2026-12-16 |
 | learning-notes/003-parser-template-versioning.md | V1.2 | 设计草案（未实现） | P4、P5 | 2026-12-16 |
@@ -200,6 +205,7 @@ PRODUCT_PLAN.md（产品范围）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | V1.24 | AGENTS V2.0 登记学习指导、协作分工和备份入口，同步贡献指南与变更记录 |
 | 2026-12-16 | V1.23 | DEC-027 登记 ADR-010，关闭 OPEN-006，余 2 项 |
 | 2026-12-15 | V1.22 | DEC-026 登记 ADR-009 与学习笔记 009，关闭 OPEN-010，余 3 项 |
 | 2026-12-15 | V1.21 | 登记 DEC-025 和批量写入验收，OPEN-002 已定，余 4 项 |

@@ -1,8 +1,8 @@
 # 变更记录
 
-> 文档版本：V1.0
+> 文档版本：V1.1
 > 文档状态：部分实现
-> 最后更新：2026-12-13
+> 最后更新：2026-12-16
 > 上级索引：[文档地图](docs/INDEX.md)
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
@@ -14,6 +14,7 @@
 
 ### 文档
 
+- 2026-12-16 · V1.1 · 更新 [AI 协作规则](AGENTS.md)、[每轮备份](docs/CONVENTIONS.md#43-每轮备份)和[分阶段学习指导](docs/learning-notes/README.md#每轮怎么学)。本次仅更新文档。
 - 2026-12-13（P0.6-01）校正 P0 工程骨架及未验收项，补记 [两次 GitHub Actions 成功记录](docs/TEST_PLAN.md#83-ci)，同步模块 README、门禁范围、依赖路径和决策索引。未变更软件版本。
 
 ---

@@ -1,6 +1,6 @@
 # SecData Hub 开发计划与进度
 
-> 文档版本：V1.23
+> 文档版本：V1.24
 > 文档状态：部分实现
 > 最后更新：2026-12-16
 > 上级索引：[INDEX.md](INDEX.md)　｜　路线图来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 16 章
@@ -58,7 +58,7 @@
 
 ## 3. 阶段详情
 
-每个任务的完成定义见 `AGENTS.md` §4.4。**一次只做一个任务**，不允许并行铺开。
+每轮只推进一个已确认任务，完成定义见 `AGENTS.md` §4.4。可在同一任务内按职责分工，禁止并行启动其他任务。主代理统一复核、验证和备份，项目负责人负责最终验收。
 
 ### P0 工程初始化
 
@@ -309,8 +309,8 @@ P1 前需完成 P0-05 的数据库隔离与覆盖率报告验收、P0.6-07 的�
 
 ## 4. 全局任务（贯穿各阶段）
 
-- [ ] `G-01` 每个模块完成时写 `docs/learning-notes/` 对应笔记（模板见 `learning-notes/README.md`）
-- [ ] `G-02` 每个阶段结束执行 `AGENTS.md` §6 收尾清单
+- [ ] `G-01` 按[每轮怎么学](learning-notes/README.md#每轮怎么学)提供短导读、思考题和答案。每个模块完成时补齐对应笔记的八个问题和实测证据
+- [ ] `G-02` 每轮有变更时按[每轮备份](CONVENTIONS.md#43-每轮备份)提交并核对远端，阶段结束再执行 `AGENTS.md` §6 收尾清单
 - [ ] `G-03` 每次 Schema 变更同步 `DATA_MODEL.md` + 迁移版本号
 - [ ] `G-04` 每次接口行为变更同步 `API_SPEC.md`
 - [ ] `G-05` 决策记录（`DEC-00X`）在 `ARCHITECTURE.md` §11.2 持续累积
@@ -323,6 +323,7 @@ P1 前需完成 P0-05 的数据库隔离与覆盖率报告验收、P0.6-07 的�
 
 | 日期 | 内容 | 影响文档 |
 |---|---|---|
+| 2026-12-16 | 第十九轮确认 AGENTS V2.0，用同一任务的分工兼顾交付与学习，明确逐轮备份。仅更新协作规则，P0.6 保持 5/7，仍待 OPEN-007、008 | AGENTS、INDEX、DEVELOPMENT_PLAN、CONVENTIONS、OPEN_SOURCE_BASELINE、CONTRIBUTING、CHANGELOG、学习笔记索引、TEST_PLAN |
 | 2026-12-16 | 第十八轮定稿 DEC-027，关闭 OPEN-006。P4、P5 增加绑定和恢复验收，余 2 项待决。P0.6 仍为 5/7 | DEVELOPMENT_PLAN、INDEX、PRODUCT_PLAN、ARCHITECTURE、DATA_MODEL、API_SPEC、TEST_PLAN、DEPENDENCIES、PROJECT_CHARTER、ADR-003、ADR-010、AGENTS、根及前后端和 Processor README、学习笔记索引与 002、003 |
 | 2026-12-15 | 第十七轮定稿 DEC-026，关闭 OPEN-010。新增 P4-11、P5-11 与 12 条待验用例，余 3 项待决，P0.6 仍为 5/7 | DEVELOPMENT_PLAN、INDEX、PRODUCT_PLAN、ARCHITECTURE、DATA_MODEL、API_SPEC、TEST_PLAN、DEPENDENCIES、ADR-003/004/009、AGENTS、PROJECT_CHARTER、根目录及前后端 README、学习笔记索引与 009 |
 | 2026-12-15 | 第十六轮定稿 DEC-025，关闭 OPEN-002，补充写入、容量、故障和停机条件。新增 12 条待验用例，剩余 4 项待决，P0.6 仍为 5/7 | DEVELOPMENT_PLAN、INDEX、PRODUCT_PLAN、ARCHITECTURE、DATA_MODEL、API_SPEC、TEST_PLAN、DEPENDENCIES、collector / backend / frontend README、学习笔记 001/002 |

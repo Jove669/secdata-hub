@@ -1,6 +1,6 @@
 # SecData Hub 测试规范与验收
 
-> 文档版本：V1.21
+> 文档版本：V1.22
 > 文档状态：部分实现
 > 最后更新：2026-12-16
 > 上级索引：[INDEX.md](INDEX.md)　｜　要求来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 14 章　｜　关键行为：[ARCHITECTURE.md](ARCHITECTURE.md) §5–6
@@ -960,6 +960,12 @@ npx playwright show-report                   # HTML 报告（A5/A6 的证据）
 - 离线用合成记录推演首绑、过期预期、同号回滚、审计失败、提交前后崩溃、无绑定重领和区间衔接。内存模型输出为 `{"checks":13,"rows":5,"errors":[]}`。这些断言只检查示例推理，不能证明真实并发、锁或审计事务正确。
 - `./scripts/check.sh` 工作区及历史隐私扫描、Ruff、前端类型与格式检查通过。既有单元测试输出 `14 passed, 3 deselected`。本轮仅改文档，TC-BIND-001~013 未运行，未执行迁移、真实 PostgreSQL 与 Redis 集成、Vitest、Playwright 或压测。
 
+**第十九轮 AGENTS V2.0 文档核对（2026-12-16）**
+
+- 以 `6c91fbe` 为基线，复核协作分工、授权、学习、备份和进度。原技术栈、数据、安全、红线及同步矩阵逐段比对一致。规则静态核对输出为 `{"red":9,"matrix":21,"checks":7,"errors":[]}`。一名只读评审子代理独立检查职责与流程，主代理复核并整合。
+- 仓库内文档静态检查输出为 `{"files":43,"changed":9,"links":807,"anchors":397,"json":20,"endpoints":69,"tc":319,"added":0,"dr":10,"tasks":123,"p06Done":5,"dec":27,"adr":10,"open":2,"errors":[]}`。未修改业务用例、任务勾选、阶段进度或验收口径。
+- `git diff --cached --check` 退出码 0。`./scripts/check.sh` 通过工作区与历史隐私扫描、Ruff、前端类型与格式检查。既有单元测试输出 `14 passed, 3 deselected`。仅改协作与教学文档，未运行真实依赖集成、前端构建、Vitest 或 Playwright。未模拟远端故障，未验证学员掌握程度。
+
 **后续计划（P1-21 起）**
 
 - 三个 job 分开：`backend-test`（Pytest）、`frontend-unit`（Vitest）、`frontend-e2e`（Playwright + Chromium）。
@@ -1014,6 +1020,7 @@ npx playwright show-report                   # HTML 报告（A5/A6 的证据）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | V1.22 | 第十九轮补充协作规则与文档核对记录，业务用例和验收口径未变 |
 | 2026-12-16 | V1.21 | DEC-027 新增 TC-BIND-001~013，均未运行 |
 | 2026-12-15 | V1.20 | DEC-026 新增 TC-PAGE-001~012，均未运行 |
 | 2026-12-15 | V1.19 | DEC-025 新增 TC-COL-025~036，均未执行 |

@@ -1,8 +1,8 @@
 # 开源门面与初期规范化：实施方案与落地状态
 
-> 文档版本：V1.2
+> 文档版本：V1.3
 > 文档状态：部分实现
-> 最后更新：2026-12-13
+> 最后更新：2026-12-16
 > 上级索引：[INDEX.md](INDEX.md)　｜　定位：[PROJECT_CHARTER.md](PROJECT_CHARTER.md)　｜　版本记录：[CHANGELOG.md](../CHANGELOG.md) 0.2.0
 
 本文解决一个问题：**项目要在明年 3 月收工时能直接作为公开仓库展示，现在缺哪些"门面"和"规矩"，哪些必须现在补、哪些可以等模块开发时再补。**
@@ -69,7 +69,7 @@ GitHub 现有两套并行机制：经典 **Branch protection rules**（Settings 
 | Rules | 4 条：Require a pull request / Require status checks / Restrict deletions / Block force pushes |
 | Required checks | `backend (py3.11)`、`backend (py3.12)`、`backend (py3.13)`、`frontend` |
 
-**验证方式（不能只截图确认）**：向 `main` 直推一次，必须被服务端拒绝。
+**历史验证记录**　2026-12-10 的直推被服务端拒绝。以下为当时输出，日常备份只推送工作分支。
 
 ```text
 $ git push origin main
@@ -138,11 +138,13 @@ remote: - 4 of 4 required status checks are expected.
 |---|---|---|
 | 本地（快） | `./scripts/check.sh` | **PII/凭证扫描（工作区 + 全部历史）**、ruff lint + format、pytest `-m unit`、前端 typecheck + prettier |
 | 本地（全） | `./scripts/check.sh --full` | 上述 + 前端构建 |
-| 本地（跳过隐私扫描） | `./scripts/check.sh --no-pii` | 仅当确认误报时使用 |
+| 本地排查 | `./scripts/check.sh --no-pii` | 只用于排查误报，不作为提交前检查通过的依据 |
 | CI | `.github/workflows/ci.yml` | lint + test + build，Python 3.11/3.12/3.13 三版本（**不含 PII 扫描**：名单是本机文件，CI 无法也不能携带） |
 | 未纳入 CI | `SECDATA_INTEGRATION=1 python -m pytest -m integration` | 需要真实 PG/Redis，执行后将结果写入 `TEST_PLAN.md` |
 
 **本地扫描范围**　自定义名单仅保存在本机。当前 CI 不执行 `check.sh` 的隐私或凭证扫描。缺少前端依赖时本地脚本会跳过前端检查，核对结果时须查看各项实际输出。
+
+**协作与备份**　按 [AGENTS.md](../AGENTS.md) 由主代理汇总同一任务的检查结果，按[每轮备份](CONVENTIONS.md#43-每轮备份)核验暂存内容和远端工作分支。推送成功、CI 通过、人工验收分开记录。子代理不得以独立检查代替整合验证。
 
 **为什么集成测试不进 CI**：GitHub Actions 起 service container 能做，但会增加 CI 复杂度与时长，且当前阶段收益低于成本。等 P5（消息可靠性）有真实集成需求时再评估——这条本身就是个待决项，记在这里而不是假装已经解决。
 
@@ -174,6 +176,7 @@ python -c "import tomllib;d=tomllib.load(open('pyproject.toml','rb'));print(d['p
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | V1.3 | 明确工作分支备份与门禁、CI 和人工验收的边界，保留主干保护历史证据 |
 | 2026-12-13 | V1.2 | P0.6-06-A 按已确认的覆盖率计划修订 B1，移除预设的 60% 起点，现行 CI 不变 |
 | 2026-12-13 | V1.1 | P0.6-01 补 CI 证据，核对本地门禁与后台设置余项。 |
 | 2026-12-10 | V1.0 | 首次建立：优先级 A/B/C 分档、落地清单、门禁说明、验收方式、未验证项 |
