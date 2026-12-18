@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from tests.conftest import integration_enabled, requires_integration
+from tests.conftest import requires_integration
 from tests.pg_identity import IdentityError, guard_pool, verify_identity
 from tests.pg_sandbox import Sandbox, confirm_ownership, isolated_postgres
 
@@ -15,15 +15,8 @@ pytestmark = [pytest.mark.integration, requires_integration]
 
 
 @pytest.fixture(scope="module")
-def pg(pytestconfig: pytest.Config) -> Iterator[Sandbox]:
-    if not integration_enabled():
-        pytest.skip("未开启集成测试")
-    paths = pytestconfig.getoption("--pg-bin") or []
-    if len(paths) != 1 or not any(
-        arg.split("=", 1)[0] == "--pg-bin" for arg in pytestconfig.invocation_params.args
-    ):
-        pytest.fail("TC-DB-002 需要显式指定一次 --pg-bin", pytrace=False)
-    with isolated_postgres(Path(paths[0]).resolve(strict=True)) as sandbox:
+def pg(pg_bin: Path) -> Iterator[Sandbox]:
+    with isolated_postgres(pg_bin, case="TC-DB-002") as sandbox:
         yield sandbox
 
 
@@ -109,6 +102,7 @@ async def test_registration_mismatch(pg: Sandbox, changes, role, reason):
 
 @pytest.mark.parametrize("scenario", ["alias", "old_pool", "owner_changed"])
 async def test_control_database_stays_unchanged(pg: Sandbox, scenario: str):
+    assert pg.control is not None
     # 实际路由到对照库。owner_changed 的登记保留变更前所有者，库名和 OID 正确。
     url = pg.url("qa_other")
     if scenario == "alias":

@@ -109,9 +109,15 @@ async def verify_identity(
             raise IdentityError(check)
 
 
-def guard_pool(engine: AsyncEngine, target: DatabaseIdentity, role: str) -> None:
+def guard_pool(
+    engine: AsyncEngine,
+    target: DatabaseIdentity,
+    role: str,
+    *,
+    purpose: Literal["probe", "application"] = "probe",
+) -> None:
     """每次取连接都验证，包括旧池、首次连接和 dispose 后的新连接。"""
 
     @event.listens_for(engine.sync_engine, "checkout")
     def check(dbapi_connection, connection_record, connection_proxy):
-        dbapi_connection.run_async(lambda conn: verify_identity(conn, target, role, "probe"))
+        dbapi_connection.run_async(lambda conn: verify_identity(conn, target, role, purpose))

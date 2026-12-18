@@ -45,6 +45,18 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--probe-run", action="append", help="本次探活运行清单")
 
 
+@pytest.fixture(scope="session")
+def pg_bin(pytestconfig: pytest.Config) -> Path:
+    if not integration_enabled():
+        pytest.skip("未开启集成测试")
+    paths = pytestconfig.getoption("--pg-bin") or []
+    if len(paths) != 1 or not any(
+        arg.split("=", 1)[0] == "--pg-bin" for arg in pytestconfig.invocation_params.args
+    ):
+        pytest.fail("临时 PostgreSQL 实例需要显式指定一次 --pg-bin", pytrace=False)
+    return Path(paths[0]).resolve(strict=True)
+
+
 @pytest.fixture
 def probe_settings(pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch) -> Settings:
     """在任一探活初始化前同时核对 PG 和 Redis。"""

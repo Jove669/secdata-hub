@@ -1,4 +1,4 @@
-"""TC-DB-002 专用的一次性实例。只接收本机二进制目录，不接受已有实例或数据目录。"""
+"""数据库集成测试的一次性实例。只接收本机二进制目录，不接受已有实例或数据目录。"""
 
 import asyncio
 import json
@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 import asyncpg
 from sqlalchemy import URL
@@ -34,14 +35,21 @@ _CLIENTS = (
 @dataclass(frozen=True)
 class Sandbox:
     target: DatabaseIdentity
-    control: DatabaseIdentity
+    control: DatabaseIdentity | None
     port: int
     passwords: dict[str, str] = field(repr=False)
 
     def url(self, role: str) -> URL:
-        database = self.control.database if role == "qa_other" else self.target.database
+        target = self.control if role == "qa_other" else self.target
+        if target is None:
+            raise IdentityError("missing_control")
         return URL.create(
-            "postgresql+asyncpg", role, self.passwords[role], "127.0.0.1", self.port, database
+            "postgresql+asyncpg",
+            role,
+            self.passwords[role],
+            "127.0.0.1",
+            self.port,
+            target.database,
         )
 
 
@@ -93,7 +101,8 @@ async def _identity(conn, cluster: str, name: str, owner: str) -> DatabaseIdenti
     )
 
 
-async def _prepare(port: int, cluster: str, passwords: dict[str, str]):
+async def _prepare(port: int, cluster: str, passwords: dict[str, str], *, check_roles: bool):
+    control = None
     async with _session(port, "postgres", "qa_init", passwords, cluster) as admin:
         # 角色名来自固定列表，口令由本地随机十六进制生成。禁止从外部传入 SQL。
         for role, secret in passwords.items():
@@ -101,25 +110,33 @@ async def _prepare(port: int, cluster: str, passwords: dict[str, str]):
                 await admin.execute(f"CREATE ROLE {role} LOGIN PASSWORD '{secret}'")
         await admin.execute("""
             REVOKE ALL ON DATABASE postgres, template1 FROM PUBLIC;
-            GRANT CONNECT ON DATABASE postgres TO qa_manager, qa_cross;
+            GRANT CONNECT ON DATABASE postgres TO qa_manager;
             ALTER ROLE qa_manager CREATEDB;
-            ALTER ROLE qa_direct CREATEDB;
-            GRANT qa_migrate TO qa_inherit WITH INHERIT TRUE, SET FALSE;
-            GRANT qa_migrate TO qa_switch WITH INHERIT FALSE, SET TRUE;
         """)
+        if check_roles:
+            await admin.execute("""
+                GRANT CONNECT ON DATABASE postgres TO qa_cross;
+                ALTER ROLE qa_direct CREATEDB;
+                GRANT qa_migrate TO qa_inherit WITH INHERIT TRUE, SET FALSE;
+                GRANT qa_migrate TO qa_switch WITH INHERIT FALSE, SET TRUE;
+            """)
         maintenance = await _identity(admin, cluster, "postgres", "qa_init")
-        await admin.execute("CREATE DATABASE qa_control OWNER qa_manager ALLOW_CONNECTIONS false")
-        control = await _identity(admin, cluster, "qa_control", "qa_manager")
-        await admin.execute("REVOKE ALL ON DATABASE qa_control FROM PUBLIC")
-        await admin.execute("ALTER DATABASE qa_control OWNER TO qa_init")
-        await admin.execute("ALTER DATABASE qa_control ALLOW_CONNECTIONS true")
-    async with _session(port, "qa_control", "qa_init", passwords, cluster) as admin:
-        await admin.execute("""
-            CREATE TABLE sentinel (marker integer, revision text);
-            INSERT INTO sentinel VALUES (7, 'baseline');
-            GRANT SELECT ON sentinel TO qa_other;
-            GRANT CONNECT ON DATABASE qa_control TO qa_other;
-        """)
+        if check_roles:
+            await admin.execute(
+                "CREATE DATABASE qa_control OWNER qa_manager ALLOW_CONNECTIONS false"
+            )
+            control = await _identity(admin, cluster, "qa_control", "qa_manager")
+            await admin.execute("REVOKE ALL ON DATABASE qa_control FROM PUBLIC")
+            await admin.execute("ALTER DATABASE qa_control OWNER TO qa_init")
+            await admin.execute("ALTER DATABASE qa_control ALLOW_CONNECTIONS true")
+    if control is not None:
+        async with _session(port, "qa_control", "qa_init", passwords, cluster) as admin:
+            await admin.execute("""
+                CREATE TABLE sentinel (marker integer, revision text);
+                INSERT INTO sentinel VALUES (7, 'baseline');
+                GRANT SELECT ON sentinel TO qa_other;
+                GRANT CONNECT ON DATABASE qa_control TO qa_other;
+            """)
     async with _session(port, "postgres", "qa_manager", passwords, cluster) as manager:
         await verify_identity(manager, maintenance, "qa_manager", "manager")
         await manager.execute("CREATE DATABASE qa_run ALLOW_CONNECTIONS false")
@@ -128,19 +145,24 @@ async def _prepare(port: int, cluster: str, passwords: dict[str, str]):
         await manager.execute("ALTER DATABASE qa_run ALLOW_CONNECTIONS true")
     async with _session(port, "qa_run", "qa_manager", passwords, cluster) as owner:
         await verify_identity(owner, target, "qa_manager", "manager")
-        await owner.execute("GRANT CREATE ON SCHEMA public TO qa_migrate, qa_schema")
-        await owner.execute("GRANT TEMP ON DATABASE qa_run TO qa_temp")
-        await owner.execute("GRANT CONNECT ON DATABASE qa_run TO qa_migrate," + ",".join(_CLIENTS))
+        await owner.execute("GRANT CREATE ON SCHEMA public TO qa_migrate")
+        if check_roles:
+            await owner.execute("GRANT CREATE ON SCHEMA public TO qa_schema")
+            await owner.execute("GRANT TEMP ON DATABASE qa_run TO qa_temp")
+        clients = _CLIENTS if check_roles else ("qa_app",)
+        await owner.execute("GRANT CONNECT ON DATABASE qa_run TO qa_migrate," + ",".join(clients))
     async with _session(port, "qa_run", "qa_migrate", passwords, cluster) as migration:
         await verify_identity(migration, target, "qa_migrate", "migration")
         await migration.execute("""
             CREATE TABLE sample (marker integer PRIMARY KEY);
             GRANT SELECT, INSERT ON sample TO qa_app;
-            ALTER DEFAULT PRIVILEGES GRANT INSERT ON TABLES TO qa_default;
         """)
-    return maintenance, Sandbox(
-        target, control, port, {role: passwords[role] for role in (*_CLIENTS, "qa_other")}
-    )
+        if check_roles:
+            await migration.execute("ALTER DEFAULT PRIVILEGES GRANT INSERT ON TABLES TO qa_default")
+        else:
+            await migration.execute("INSERT INTO sample VALUES (0)")
+    roles = (*clients, "qa_other") if check_roles else clients
+    return maintenance, Sandbox(target, control, port, {role: passwords[role] for role in roles})
 
 
 async def confirm_ownership(conn: asyncpg.Connection, target: DatabaseIdentity) -> None:
@@ -165,7 +187,9 @@ async def _release(maintenance: DatabaseIdentity, sandbox: Sandbox, password: st
 
 
 @contextmanager
-def isolated_postgres(bin_dir: Path) -> Iterator[Sandbox]:
+def isolated_postgres(
+    bin_dir: Path, *, case: Literal["TC-DB-002", "TC-DB-003"]
+) -> Iterator[Sandbox]:
     """同步模块夹具在事件循环外启停服务。异常时保留未确认回收的独立目录。"""
     exe = ".exe" if os.name == "nt" else ""
     initdb = bin_dir / f"initdb{exe}"
@@ -195,13 +219,14 @@ def isolated_postgres(bin_dir: Path) -> Iterator[Sandbox]:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    cluster = "tc002_" + secrets.token_hex(12)
+    check_roles = case == "TC-DB-002"
+    cluster = ("tc002_" if check_roles else "tc003_") + secrets.token_hex(12)
     root = Path(tempfile.mkdtemp(prefix=cluster + "_"))
     data = root / "data"
     record = root / "allocation.json"
+    clients = (*_CLIENTS, "qa_other") if check_roles else ("qa_app",)
     passwords = {
-        role: secrets.token_hex(24)
-        for role in ("qa_init", "qa_manager", "qa_migrate", "qa_other", *_CLIENTS)
+        role: secrets.token_hex(24) for role in ("qa_init", "qa_manager", "qa_migrate", *clients)
     }
     pwfile = root / "bootstrap"
     try:
@@ -228,7 +253,7 @@ def isolated_postgres(bin_dir: Path) -> Iterator[Sandbox]:
     def register(state: str, target: DatabaseIdentity | None = None):
         entry = {
             "cluster": cluster,
-            "case": "TC-DB-002",
+            "case": case,
             "port": port,
             "state": state,
             "target": target.model_dump() if target else None,
@@ -239,7 +264,9 @@ def isolated_postgres(bin_dir: Path) -> Iterator[Sandbox]:
     register("starting")
     try:
         run(ctl, "-D", data, "-l", root / "server.log", "-w", "-t", "25", "start")
-        maintenance, sandbox = asyncio.run(_prepare(port, cluster, passwords))
+        maintenance, sandbox = asyncio.run(
+            _prepare(port, cluster, passwords, check_roles=check_roles)
+        )
         created = register("created", sandbox.target)
         try:
             yield sandbox
