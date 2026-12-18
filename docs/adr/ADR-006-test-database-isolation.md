@@ -1,11 +1,11 @@
 # ADR-006 PostgreSQL 测试隔离与事务边界
 
-> 文档版本：V1.4
+> 文档版本：V1.5
 > 文档状态：部分实现
 > 最后更新：2026-12-18
 > 上级索引：[INDEX.md](../INDEX.md)
 
-**决策已接受**　2026-12-13 · [DEC-017](../ARCHITECTURE.md) · P0.6-06-A 已实现[探活建连前检查](../../backend/tests/probe_target.py)，已在 PostgreSQL 16 临时实例验证[连接身份及分权](../../backend/tests/pg_identity.py)，[模式 A 基础回滚](../../backend/tests/pg_transaction.py)已验正常和异常退出。主动提交、保存点失败、越界和中断恢复待验。验收条件见 [TEST_PLAN §3.9](../TEST_PLAN.md#数据库隔离验收)。
+**决策已接受**　2026-12-13 · [DEC-017](../ARCHITECTURE.md) · P0.6-06-A 已实现[探活建连前检查](../../backend/tests/probe_target.py)，已在 PostgreSQL 16 临时实例验证[连接身份及分权](../../backend/tests/pg_identity.py)，[模式 A 基础回滚](../../backend/tests/pg_transaction.py)已验正常和异常退出，已验证同一会话连续提交两次仍受外层事务保护。保存点失败、越界和中断恢复待验。验收条件见 [TEST_PLAN §3.9](../TEST_PLAN.md#数据库隔离验收)。
 
 ## 要解决的问题
 
@@ -85,6 +85,7 @@ Pytest 夹具负责准备与释放测试资源。模式 A 的库按当前阶段�
 
 ## 变更记录
 
+- 2026-12-18 · V1.5 · 登记 TC-DB-004 提交与可见性实测。
 - 2026-12-18 · V1.4 · 登记 TC-DB-003 实现与验证范围。
 - 2026-12-18 · V1.3 · 区分真实 PostgreSQL 身份验证和后续部署验收。
 - 2026-12-18 · V1.2 · 标出 TC-DB-001 已实现的探活入口，分权设计不变。

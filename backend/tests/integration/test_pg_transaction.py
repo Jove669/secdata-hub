@@ -1,4 +1,4 @@
-"""TC-DB-003：真实 FastAPI 依赖注入、外层回滚和新连接复查。"""
+"""模式 A：真实 FastAPI 依赖注入、会话提交、外层回滚和新连接复查。"""
 
 from collections.abc import AsyncIterator, Iterator
 from contextlib import nullcontext
@@ -24,7 +24,7 @@ pytestmark = [pytest.mark.integration, requires_integration]
 
 @pytest.fixture(scope="module")
 def transaction_db(pg_bin: Path) -> Iterator[Sandbox]:
-    with isolated_postgres(pg_bin, case="TC-DB-003") as sandbox:
+    with isolated_postgres(pg_bin, case="mode_a") as sandbox:
         yield sandbox
 
 
@@ -45,6 +45,7 @@ class RequestFailed(Exception):
 
 @pytest.mark.parametrize("fail", [False, True], ids=["normal", "exception"])
 async def test_rollback_on_exit(app_engine: AsyncEngine, fail: bool):
+    """TC-DB-003：正常返回和请求异常都要回滚。"""
     app = FastAPI()
     markers = text("SELECT marker FROM sample ORDER BY marker")
     pid = text("SELECT pg_backend_pid()")
@@ -86,3 +87,50 @@ async def test_rollback_on_exit(app_engine: AsyncEngine, fail: bool):
         assert await observer.scalar(pid) != writer_pid
         assert (await observer.scalars(markers)).all() == [0]
     assert observer.closed and reader.is_closed()
+
+
+async def test_session_commits_preserve_outer_transaction(app_engine: AsyncEngine):
+    """TC-DB-004：同一请求连续提交两次，只有外层事务能看到写入。"""
+    app = FastAPI()
+    markers = text("SELECT marker FROM sample ORDER BY marker")
+    pid = text("SELECT pg_backend_pid()")
+    xid = text("SELECT pg_current_xact_id()::text")
+
+    async def check_independent_reader():
+        # 每次提交之后才建立新连接，避免沿用提交前的快照。
+        async with app_engine.connect() as observer:
+            assert await observer.scalar(pid) != writer_pid
+            assert (await observer.scalars(markers)).all() == [0]
+
+    @app.post("/sample")
+    async def write(session: Annotated[AsyncSession, Depends(get_session)]):
+        for marker, expected in [(1, [0, 1]), (2, [0, 1, 2])]:
+            await session.execute(text("INSERT INTO sample VALUES (:marker)"), {"marker": marker})
+            assert await session.scalar(pid) == writer_pid
+            assert writer.in_nested_transaction()
+            await session.commit()
+
+            # 直接从外层连接读，避免通过 Session 查询时自动开始下一次事务。
+            assert not session.in_transaction()
+            assert not writer.in_nested_transaction()
+            assert writer.get_transaction() is outer and outer.is_active
+            assert await writer.scalar(xid) == outer_xid
+            assert (await writer.scalars(markers)).all() == expected
+            await check_independent_reader()
+        return {"written": 2}
+
+    async with rollback_case(app, app_engine) as writer:
+        outer = writer.get_transaction()
+        assert outer is not None
+        writer_pid = await writer.scalar(pid)
+        outer_xid = await writer.scalar(xid)
+        assert (await writer.scalars(markers)).all() == [0]
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+            response = await http.post("/sample")
+            assert response.status_code == 200
+            assert response.json() == {"written": 2}
+        assert (await writer.scalars(markers)).all() == [0, 1, 2]
+
+    assert writer.closed and not outer.is_active
+    assert get_session not in app.dependency_overrides
+    await check_independent_reader()
