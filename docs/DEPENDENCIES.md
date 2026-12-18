@@ -1,8 +1,8 @@
 # 依赖清单
 
-> 文档版本：V1.14
+> 文档版本：V1.15
 > 文档状态：部分实现
-> 最后更新：2026-12-16
+> 最后更新：2026-12-18
 > 上级索引：[INDEX.md](INDEX.md)　｜　规则来源：[AGENTS.md](../AGENTS.md) §2.1
 
 本文件是**第三方依赖的唯一登记处**。任何 `package.json` / `pyproject.toml` / `requirements.txt` 里的依赖，必须在此有对应行。**未登记即视为未获批**，代码审查可直接打回。
@@ -87,7 +87,7 @@
 
 [租户隔离验收矩阵](TEST_PLAN.md#分阶段验收矩阵)按真实资源安排执行。单元测试覆盖权限与条件构造，集成测试使用真实 API、隔离的 PostgreSQL 和对应阶段迁移，读回实际记录核对归属、审计及拒写。涉及接入与队列的分支还需 Collector 和真实 Redis，投递链路使用 Dispatcher 与模拟下游。只读投递列表等独立接口可用真实测试库中的受控数据。
 
-按 [ADR-006](adr/ADR-006-test-database-isolation.md) 和 [TC-DB 验收表](TEST_PLAN.md#数据库隔离验收) 分工。Pytest 与 pytest-asyncio 管理用例、异步资源与清理。SQLAlchemy 2 与 asyncpg 支持 A 的保存点和 B 的独立事务。Alembic 负责阶段迁移及 C 的版本往返。pytest-cov 单独报告覆盖率。应用账号不承担临时库创建与回收，缺少受控测试环境时记录阻塞。以上复用已登记依赖，夹具仍待实现。
+按 [ADR-006](adr/ADR-006-test-database-isolation.md) 和 [TC-DB 验收表](TEST_PLAN.md#数据库隔离验收) 分工。Pytest 与 pytest-asyncio 管理用例、异步资源与清理。SQLAlchemy 2 与 asyncpg 支持 A 的保存点和 B 的独立事务。Alembic 负责阶段迁移及 C 的版本往返。pytest-cov 单独报告覆盖率。应用账号不承担临时库创建与回收，缺少受控测试环境时记录阻塞。探活目标校验使用 Python 3.11 标准库 `tomllib` 与已有依赖，事务和临时库夹具仍待实现。
 
 P0.6-06-A 按[测试库分权](adr/ADR-006-test-database-isolation.md#测试库分权)使用 PostgreSQL 自带的角色、授权和系统目录复核权限。06-C 分离进程配置，07 在真实环境复验。测试分层与依赖不变。
 
@@ -117,6 +117,7 @@ P0.6-06-A 按[测试库分权](adr/ADR-006-test-database-isolation.md#测试库�
 
 | 日期 | 变更 | 决策 |
 |---|---|---|
+| 2026-12-18 | TC-DB-001 已接入探活，未增减依赖 | [ADR-006](adr/ADR-006-test-database-isolation.md) |
 | 2026-12-16 | 细化测试角色分工，复用 PostgreSQL 16，无增减 | [ADR-006](adr/ADR-006-test-database-isolation.md#测试库分权) |
 | 2026-12-16 | DEC-029 复用既有验证与维护机制，无新增 | [隔离区验收](TEST_PLAN.md#隔离区验收) |
 | 2026-12-16 | DEC-028 复用 PostgreSQL 16 和 Alembic，无新增 | [发布验收](TEST_PLAN.md#模板发布验收) |

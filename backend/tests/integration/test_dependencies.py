@@ -1,9 +1,6 @@
 """集成测试（需要真实 PostgreSQL + Redis）。
 
-运行方式：
-
-    docker compose -f deploy/docker-compose.yml up -d postgres redis
-    SECDATA_INTEGRATION=1 pytest -m integration
+隔离目标登记、运行清单与命令见 docs/TEST_PLAN.md §8.1。
 
 未设置 SECDATA_INTEGRATION 时整体跳过，避免开发机上"看起来通过"。
 """
@@ -13,7 +10,7 @@ from __future__ import annotations
 import pytest
 from httpx import AsyncClient
 
-from app.core.config import get_settings
+from app.core.config import Settings
 from app.core.db import check_database, dispose_engine, init_engine
 from app.core.redis_client import check_redis, dispose_redis, init_redis
 from tests.conftest import requires_integration
@@ -21,9 +18,8 @@ from tests.conftest import requires_integration
 pytestmark = [pytest.mark.integration, requires_integration]
 
 
-async def test_database_reachable() -> None:
-    settings = get_settings()
-    init_engine(settings)
+async def test_database_reachable(probe_settings: Settings) -> None:
+    init_engine(probe_settings)
     try:
         ok, detail = await check_database()
     finally:
@@ -32,9 +28,8 @@ async def test_database_reachable() -> None:
     assert ok is True, detail
 
 
-async def test_redis_reachable() -> None:
-    settings = get_settings()
-    init_redis(settings)
+async def test_redis_reachable(probe_settings: Settings) -> None:
+    init_redis(probe_settings)
     try:
         ok, detail = await check_redis()
     finally:
@@ -43,11 +38,12 @@ async def test_redis_reachable() -> None:
     assert ok is True, detail
 
 
-async def test_readyz_is_200_when_dependencies_ready(client: AsyncClient) -> None:
-    settings = get_settings()
-    init_engine(settings)
-    init_redis(settings)
+async def test_readyz_is_200_when_dependencies_ready(
+    probe_settings: Settings, client: AsyncClient
+) -> None:
+    init_engine(probe_settings)
     try:
+        init_redis(probe_settings)
         resp = await client.get("/readyz")
     finally:
         await dispose_redis()

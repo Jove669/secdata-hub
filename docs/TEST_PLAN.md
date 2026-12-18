@@ -1,8 +1,8 @@
 # SecData Hub 测试规范与验收
 
-> 文档版本：V1.25
+> 文档版本：V1.26
 > 文档状态：部分实现
-> 最后更新：2026-12-16
+> 最后更新：2026-12-18
 > 上级索引：[INDEX.md](INDEX.md)　｜　要求来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 14 章　｜　关键行为：[ARCHITECTURE.md](ARCHITECTURE.md) §5–6
 
 **这张表存在的意义**：本项目的可靠性和性能结论只能来自这里记录的真实执行结果。**没有执行记录的数字一律不得写入 README、简历、方案文档。** 未执行的用例保持 ⬜ 状态，不允许凭印象勾选。
@@ -457,11 +457,11 @@ Pytest 单元测试独立计算字节和校验输出。P6-01 迁移按 ADR-006 �
 
 #### 数据库隔离验收
 
-全部为设计用例，状态 ⬜。由 Pytest 执行，PG 代表隔离的真实 PostgreSQL。环境保护的负例只使用合成配置和隔离环境中的对照库，禁止连接真实开发或生产目标做破坏性验证。
+TC-DB-001 的探活入口已通过单元验证，其他用例待验。由 Pytest 执行，PG 代表隔离的真实 PostgreSQL。环境保护的负例只使用合成配置和隔离环境中的对照库，禁止连接真实开发或生产目标做破坏性验证。
 
 | ID | 阶段与场景 | 通过条件 | 状态 |
 |---|---|---|---|
-| TC-DB-001 | 06-A · 单元 · 未开启、缺少目标及配置回退 | 默认单元测试不连接外部服务。显式开启但缺少本次用途的目标或身份、配置冲突时，在建连前失败。已有开发配置、默认值和其他角色凭证均不能作为后备 | ⬜ |
+| TC-DB-001 | 06-A · 单元 · 未开启、缺少目标及配置回退 | 默认单元测试不连接外部服务。显式开启但缺少本次用途的目标或身份、配置冲突时，在建连前失败。已有开发配置、默认值和其他角色凭证均不能作为后备 | ✅ 探活入口，见 §8.1 |
 | TC-DB-002 | 06-A · PG · 目标或身份不符 | 分别模拟别名指向对照库、连接池复用旧目标、角色不符和权限过大。按下文验证分权。阻止写入、迁移与清理，对照数据和版本未变 | ⬜ |
 | TC-DB-003 | 06-A · PG · A 正常结束与异常退出 | 两种路径均先在事务内读到本例标记，退出后用独立连接确认无残留，依赖覆盖和连接均已释放 | ⬜ |
 | TC-DB-004 | 06-A · PG · A 会话主动提交 | 会话多次提交后本连接可读，其他连接不可见。外层事务仍在，结束后新连接读不到标记 | ⬜ |
@@ -583,10 +583,11 @@ TC-DB-012 的两种故障仅在已核准的独立空库内按预先登记的受�
 | TC-ENV-005 | 代理负对照与恢复 | 保持 Vite 可用，仅使本次 backend 暂时不可达。用新 ID 确认直连失败，代理转发失败且无对应后端处理记录。恢复后重做 003、004，核对新 ID。不得把代理自身错误当作后端响应 | ⬜ |
 | TC-ENV-006 | 正常、失败与中断后的回收 | 用创建清单复核本次进程、库、键、容器、网络、卷和凭证。授权回收后验证无测试残留、原有资源和对照数据不变。遇归属变化或占用不明时停止相关清理，隔离登记并阻塞验收，复核处置后再核销 | ⬜ |
 
-**三条探活**　检查 [test_dependencies.py](../backend/tests/integration/test_dependencies.py)。仅在显式传入并验证隔离连接后执行下列命令。
+**三条探活**　检查 [test_dependencies.py](../backend/tests/integration/test_dependencies.py)。按 [§8.1](#81-后端pytest) 准备两个文件，核实实际目标后执行，示例路径须替换。
 
 ```bash
-SECDATA_INTEGRATION=1 python -m pytest -v -m integration backend/tests/integration/test_dependencies.py
+SECDATA_INTEGRATION=1 python -m pytest -v -m integration backend/tests/integration/test_dependencies.py \
+  --probe-registry=/secure/registry.toml --probe-run=/secure/run.toml
 ```
 
 逐项核对 `test_database_reachable`、`test_redis_reachable`、`test_readyz_is_200_when_dependencies_ready`。第三条主动初始化依赖，经 [ASGITransport](../backend/tests/conftest.py) 在进程内请求，不启动端口或触发应用 lifespan。即便三条全部通过，仍需 003 和 004 的独立证据。
@@ -833,12 +834,34 @@ P5 用受控夹具准备已处置和到期样例，不代替 P6 真实维护验�
 ```bash
 python -m pip install -e ".[dev]"        # 首次
 python -m pytest -q -m unit              # 显式只跑单元测试
-python -m pytest -q -m integration       # 当前探活需先核验隔离目标，准备 PG、Redis 并显式设置 SECDATA_INTEGRATION=1
+# 集成探活按下文准备隔离环境，执行 §3.12 的三条探活命令
 python -m pytest -q -m e2e               # 接口级端到端（需全栈，不经浏览器）
 python -m pytest -q -m unit --cov=app --cov=processor --cov=collector --cov=dispatcher --cov-report=term-missing
 ```
 
 当前 `pyproject.toml` 仅从 `backend/tests` 收集用例，`addopts` 为 `-ra`。不指定 `-m` 时也会收集集成测试，未启用 `SECDATA_INTEGRATION` 时这 3 条会跳过。`-m unit` 会将其排除。接口 E2E 是后续阶段的执行命令。
+
+**探活配置**　由隔离环境负责人签发两份独立的 UTF-8 TOML 文件，均放在仓库外。登记只读，运行清单仅本次使用者可读，用后撤销凭证并清理。以下为登记格式示意，示例值不代表已分配资源。
+
+```toml
+purpose = "application-probe"
+pg_host = "127.0.0.1"
+pg_port = 15432
+database = "probe_db"
+app_role = "probe_reader"
+redis_host = "127.0.0.1"
+redis_port = 16379
+redis_db = 0
+```
+
+运行清单顶层须提供非空字符串 `app_password`，Redis 需要默认用户口令时另给 `redis_password`。其下的 `[target]` 表按本次实际分配填写上面八项，由[夹具](../backend/tests/conftest.py)逐项比对。禁止从同一连接串生成两份证明、传入管理或迁移凭证，或在命令行填写口令。
+
+当前限显式 IPv4 和小写常规库名、角色名。使用未注入 `DATABASE_URL`、`REDIS_URL` 的进程，开启 `SECDATA_INTEGRATION=1`，按[三条探活](#环境与代理用例)各传一次文件路径。三条用例共享同一前提，即使只跑一条也要完整登记两项服务。拒绝未知字段、目标不符、默认本机端口和默认角色。登记比对无法验证实际路由、连接池、服务端角色与权限。TC-DB-002 通过前不据此授权写入、迁移或清理。
+
+**TC-DB-001 本地记录（2026-12-18）**　[30 条新单测](../backend/tests/unit/test_probe_target.py)使用合成输入，覆盖必填项、角色混用、配置冲突、缓存与环境文件、特殊字符及错误输出。原三条探活的节点和断言保留。
+
+- `python -m pytest -q --collect-only` 收集 47 条，均来自 `backend/tests`。默认运行 `44 passed, 3 skipped`，选择 `-m unit` 得到 `44 passed, 3 deselected`，显式开启集成后单独选择单元结果相同。
+- 只开启集成并选择 `-m integration`，不提供登记，三条均在 setup 报错。独立负例用计数函数替换两个初始化入口，得到 `guard exit=1; initializations=0`。未连接 PostgreSQL 或 Redis，未运行迁移或采集覆盖率。真实探活和权限待验。
 
 **覆盖率设计（待实现与验证）**　P0-05 使用 pytest-cov 统计后端运行时代码 `backend/app`、`collector`、`processor`、`dispatcher` 的行覆盖率。排除测试、迁移脚本、虚拟环境及生成文件，保留错误处理、入口与未导入的业务模块。缺少包或模块须列明原因，不把未采集当作全部覆盖。
 
@@ -1085,6 +1108,7 @@ npx playwright show-report                   # HTML 报告（A5/A6 的证据）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-18 | V1.26 | TC-DB-001 探活入口通过单元验证，记录受控输入与失败对照 |
 | 2026-12-16 | V1.25 | 明确 TC-DB-001、002、012、TC-DEV-003、TC-ENV-001 的角色对照与取证，未运行 |
 | 2026-12-16 | V1.24 | DEC-029 补充 TC-QUA-001~010，细化 TC-RET-003、004，均未运行 |
 | 2026-12-16 | V1.23 | DEC-028 细化 TC-PAR-012，新增 TC-PUB-001~012，均未运行 |

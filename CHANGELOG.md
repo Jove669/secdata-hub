@@ -1,8 +1,8 @@
 # 变更记录
 
-> 文档版本：V1.1
+> 文档版本：V1.2
 > 文档状态：部分实现
-> 最后更新：2026-12-16
+> 最后更新：2026-12-18
 > 上级索引：[文档地图](docs/INDEX.md)
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
@@ -11,6 +11,10 @@
 > 记录规则：只记**已完成且可验证**的变更。计划中的内容写进 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md)，不写在这里。
 
 ## [Unreleased]
+
+### 测试
+
+- 2026-12-18 · V1.2 · 三条后端探活增加[建连前目标检查](docs/TEST_PLAN.md#81-后端pytest)。开启后须显式提供登记与运行清单，新增 30 条单元测试。
 
 ### 文档
 

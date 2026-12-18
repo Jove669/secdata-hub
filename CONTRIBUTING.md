@@ -1,8 +1,8 @@
 # 贡献指南
 
-> 文档版本：V1.1
+> 文档版本：V1.2
 > 文档状态：部分实现
-> 最后更新：2026-12-16
+> 最后更新：2026-12-18
 > 上级索引：[文档地图](docs/INDEX.md)
 
 > 这是一个**求职作品集项目**（见 [docs/PROJECT_CHARTER.md](docs/PROJECT_CHARTER.md)），不是商业化产品。
@@ -30,13 +30,15 @@ python -m pytest -q -m unit              # 明确选择单元测试
 cd frontend && npm ci                    # 前端依赖（用 ci 而非 install，保证与 lock 一致）
 ```
 
-数据库与 Redis（需要 Docker）：
+开发环境的 PostgreSQL 与 Redis（需要 Docker）
 
 ```bash
 docker compose -f deploy/docker-compose.yml up -d postgres redis
 ./scripts/migrate.sh upgrade head
-SECDATA_INTEGRATION=1 python -m pytest -m integration
+# 集成测试另用独立环境，禁止直接复用上述开发实例
 ```
+
+按[探活配置](docs/TEST_PLAN.md#81-后端pytest)核实目标后，使用独立登记和本次运行清单运行[三条探活](docs/TEST_PLAN.md#环境与代理用例)。
 
 ## 3. 提交前必须通过
 
@@ -128,5 +130,7 @@ PR 模板会要求你勾选这几项，逐条都真实：
 参与本项目即表示同意遵守 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
 
 ## 变更记录
+
+- 2026-12-18 · V1.2 · 分开开发启动与隔离探活的命令入口。
 
 - 2026-12-16 · V1.1 · 同步协作分工和工作分支备份要求，统一引用提交规范。

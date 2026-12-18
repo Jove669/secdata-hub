@@ -1,8 +1,8 @@
 # 开源门面与初期规范化：实施方案与落地状态
 
-> 文档版本：V1.3
+> 文档版本：V1.4
 > 文档状态：部分实现
-> 最后更新：2026-12-16
+> 最后更新：2026-12-18
 > 上级索引：[INDEX.md](INDEX.md)　｜　定位：[PROJECT_CHARTER.md](PROJECT_CHARTER.md)　｜　版本记录：[CHANGELOG.md](../CHANGELOG.md) 0.2.0
 
 本文解决一个问题：**项目要在明年 3 月收工时能直接作为公开仓库展示，现在缺哪些"门面"和"规矩"，哪些必须现在补、哪些可以等模块开发时再补。**
@@ -140,7 +140,7 @@ remote: - 4 of 4 required status checks are expected.
 | 本地（全） | `./scripts/check.sh --full` | 上述 + 前端构建 |
 | 本地排查 | `./scripts/check.sh --no-pii` | 只用于排查误报，不作为提交前检查通过的依据 |
 | CI | `.github/workflows/ci.yml` | lint + test + build，Python 3.11/3.12/3.13 三版本（**不含 PII 扫描**：名单是本机文件，CI 无法也不能携带） |
-| 未纳入 CI | `SECDATA_INTEGRATION=1 python -m pytest -m integration` | 需要真实 PG/Redis，执行后将结果写入 `TEST_PLAN.md` |
+| 未纳入 CI | [隔离探活命令](TEST_PLAN.md#环境与代理用例)，显式提供两份测试文件 | 需要真实 PG/Redis，执行后将结果写入 `TEST_PLAN.md` |
 
 **本地扫描范围**　自定义名单仅保存在本机。当前 CI 不执行 `check.sh` 的隐私或凭证扫描。缺少前端依赖时本地脚本会跳过前端检查，核对结果时须查看各项实际输出。
 
@@ -176,6 +176,7 @@ python -c "import tomllib;d=tomllib.load(open('pyproject.toml','rb'));print(d['p
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-18 | V1.4 | 更新手动探活入口，CI 范围不变 |
 | 2026-12-16 | V1.3 | 明确工作分支备份与门禁、CI 和人工验收的边界，保留主干保护历史证据 |
 | 2026-12-13 | V1.2 | P0.6-06-A 按已确认的覆盖率计划修订 B1，移除预设的 60% 起点，现行 CI 不变 |
 | 2026-12-13 | V1.1 | P0.6-01 补 CI 证据，核对本地门禁与后台设置余项。 |

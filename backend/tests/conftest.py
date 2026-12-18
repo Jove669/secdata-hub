@@ -9,17 +9,20 @@
 from __future__ import annotations
 
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-from app.core.config import get_settings
+from app.core import config
+from app.core.config import Settings, get_settings
+from tests.probe_target import load_probe_settings
 
 
 @pytest.fixture(autouse=True)
-def _reset_settings_cache() -> AsyncIterator[None]:
+def _reset_settings_cache() -> Iterator[None]:
     """每个用例前后清空 Settings 单例，防止 .env 或 monkeypatch 泄漏。"""
     get_settings.cache_clear()
     yield
@@ -34,6 +37,35 @@ requires_integration = pytest.mark.skipif(
     not integration_enabled(),
     reason="需要真实 PostgreSQL/Redis：设置 SECDATA_INTEGRATION=1 后运行",
 )
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--probe-registry", action="append", help="隔离探活目标登记文件")
+    parser.addoption("--probe-run", action="append", help="本次探活运行清单")
+
+
+@pytest.fixture
+def probe_settings(pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch) -> Settings:
+    """在任一探活初始化前同时核对 PG 和 Redis。"""
+    if not integration_enabled():
+        pytest.skip("未开启集成测试")
+    paths = []
+    for option in ("--probe-registry", "--probe-run"):
+        values = pytestconfig.getoption(option) or []
+        args = pytestconfig.invocation_params.args
+        if len(values) != 1 or not any(arg.split("=", 1)[0] == option for arg in args):
+            pytest.fail(f"请在命令行显式提供一次 {option} 文件路径", pytrace=False)
+        paths.append(Path(values[0]))
+    try:
+        settings = load_probe_settings(*paths)
+    except ValueError as exc:
+        error = str(exc)
+    else:
+        # create_app() 也会通过已导入的 get_settings() 取配置，不能再读普通 .env。
+        get_settings.cache_clear()
+        monkeypatch.setattr(config, "Settings", lambda: settings)
+        return settings
+    pytest.fail(error, pytrace=False)
 
 
 @pytest_asyncio.fixture

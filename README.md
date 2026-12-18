@@ -1,8 +1,8 @@
 # SecData Hub
 
-> 文档版本：V1.15
+> 文档版本：V1.16
 > 文档状态：部分实现
-> 最后更新：2026-12-16
+> 最后更新：2026-12-18
 > 上级索引：[文档地图](docs/INDEX.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -160,7 +160,7 @@ docker compose --env-file .env -f deploy/docker-compose.yml ps --all postgres re
 ./scripts/migrate.sh upgrade head     # P0 只有空基线
 ```
 
-集成测试须另行指定并核实隔离环境，不能直接沿用未经核实的开发库。准备妥当后按[后端测试说明](docs/TEST_PLAN.md#81-后端pytest)运行 `SECDATA_INTEGRATION=1 python -m pytest -m integration`。
+三条集成探活须单独核实隔离环境，按[后端测试说明](docs/TEST_PLAN.md#81-后端pytest)提供登记文件和本次运行清单。只设置 `SECDATA_INTEGRATION=1` 会在建连前报错。
 
 ### 4. 宿主机启动（与第 5 节二选一）
 
@@ -287,6 +287,8 @@ cd frontend && npm install && npm run dev
 | 本地跑门禁 | `./scripts/check.sh`，与 CI 的覆盖差异见 [开源基线 §4](docs/OPEN_SOURCE_BASELINE.md#4-门禁说明) |
 
 ## 变更记录
+
+- 2026-12-18 · V1.16 · 更新集成探活的隔离目标要求。
 
 - 2026-12-16 · V1.15 · 区分初始化、迁移和应用身份，校正占位值说明。
 - 2026-12-16 · V1.14 · DEC-029 区分标准事件转发与数据隔离路径。
