@@ -16,6 +16,10 @@ TARGET = """purpose = "application-probe"
 pg_host = "127.0.0.1"
 pg_port = 15432
 database = "probe_db"
+cluster_name = "isolated_run"
+database_oid = 16390
+database_owner = "probe_manager"
+schema_name = "public"
 app_role = "probe_reader"
 redis_host = "127.0.0.1"
 redis_port = 16379
@@ -115,6 +119,10 @@ def test_conflicting_process_config_fails(files, monkeypatch, key):
         ("127.0.0.1", "127.0.0.2"),
         ("15432", "15433"),
         ("probe_db", "different_db"),
+        ("isolated_run", "old_run"),
+        ("16390", "16777"),
+        ("probe_manager", "another_owner"),
+        ("public", "other_schema"),
         ("probe_reader", "migration_role"),
         ("16379", "16380"),
         ("redis_db = 0", "redis_db = 1"),

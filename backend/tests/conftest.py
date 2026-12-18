@@ -35,11 +35,12 @@ def integration_enabled() -> bool:
 
 requires_integration = pytest.mark.skipif(
     not integration_enabled(),
-    reason="需要真实 PostgreSQL/Redis：设置 SECDATA_INTEGRATION=1 后运行",
+    reason="未开启真实依赖测试，隔离目标与命令见 TEST_PLAN §8.1",
 )
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--pg-bin", action="append", help="一次性实例专用 PostgreSQL 16 bin 目录")
     parser.addoption("--probe-registry", action="append", help="隔离探活目标登记文件")
     parser.addoption("--probe-run", action="append", help="本次探活运行清单")
 

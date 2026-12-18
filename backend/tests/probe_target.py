@@ -11,16 +11,15 @@ from pydantic import BaseModel, Field, SecretStr, field_validator
 from sqlalchemy import URL
 
 from app.core.config import Settings
+from tests.pg_identity import DatabaseIdentity, Identifier
 
 Port = Annotated[int, Field(strict=True, ge=1, le=65535)]
-Identifier = Annotated[str, Field(pattern=r"^[a-z_][a-z0-9_]{0,62}$")]
 
 
-class ProbeTarget(BaseModel, extra="forbid"):
+class ProbeTarget(DatabaseIdentity):
     purpose: Literal["application-probe"]
     pg_host: IPv4Address
     pg_port: Port
-    database: Identifier
     app_role: Identifier
     redis_host: IPv4Address
     redis_port: Port
@@ -41,6 +40,7 @@ class ProbeRun(BaseModel, extra="forbid"):
 
 
 class ProbeSettings(Settings):
+    target: ProbeTarget = Field(repr=False)
     database_url: str = Field(repr=False)
     redis_url: str = Field(repr=False)
 
@@ -64,7 +64,7 @@ def load_probe_settings(registry: Path, run: Path) -> ProbeSettings:
     if allowed != allocation.target:
         raise ValueError("本次探活目标或应用身份与登记不符")
     if (
-        allowed.app_role in {"postgres", "secdata"}
+        allowed.app_role in {"postgres", "secdata", allowed.database_owner}
         or (allowed.pg_host.is_loopback and allowed.pg_port == 5432)
         or (allowed.redis_host.is_loopback and allowed.redis_port == 6379)
         or allowed.pg_host.is_unspecified
@@ -95,6 +95,7 @@ def load_probe_settings(registry: Path, run: Path) -> ProbeSettings:
     )
     return ProbeSettings(
         _env_file=None,
+        target=allowed,
         app_env="test",
         db_echo=False,
         database_url=url.render_as_string(hide_password=False),

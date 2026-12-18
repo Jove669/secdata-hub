@@ -1,6 +1,6 @@
 # backend —— 管理 API
 
-> 文档版本：V1.17
+> 文档版本：V1.18
 > 文档状态：部分实现
 > 最后更新：2026-12-18
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
@@ -72,11 +72,13 @@ tests/                 # unit / integration / e2e
 - [就绪探针](app/api/health.py) 当前会传出驱动返回的详情。目标契约只允许 `ok` 与 `unavailable` 两种详情，保留逐项状态和 200 / 503。`/healthz` 不查依赖。
 - 检查 structlog、标准日志、Uvicorn 访问与错误日志、驱动和启动失败路径。禁止原始异常、SQL 及参数或调试页。运行日志失败不改变业务结果，必需审计失败遵守 ADR-005。验收见 [TC-LOG](../docs/TEST_PLAN.md#日志与异常安全验收)。
 
-## 数据库测试（建连前检查已实现）
+## 数据库测试（已验证独立实例分权）
 
 三条[只读探活](tests/integration/test_dependencies.py)先经过 [probe_settings](tests/conftest.py)，由 [load_probe_settings](tests/probe_target.py) 比对本次清单和独立登记。未启用时跳过，开启后缺少任一目标、身份不符或配置冲突时在初始化前失败。格式与命令见 [TEST_PLAN §8.1](../docs/TEST_PLAN.md#81-后端pytest)。
 
 按[测试库分权](../docs/adr/ADR-006-test-database-isolation.md#测试库分权)先核对显式目标，禁止用 `get_settings()` 的开发默认值或普通 `.env` 补缺。连接池重建和配置切换后复核实际身份，应用进程不得取得管理或迁移凭证。
+
+[连接池检查](tests/pg_identity.py)在每次取出实际连接时复核实例、库名与 OID、所有者、登录与当前角色、schema 和有效权限。探活登记新增 `cluster_name`、`database_oid`、`database_owner`、`schema_name`，旧文件需按独立登记补齐。另用 [TC-DB-002](tests/integration/test_pg_identity.py) 验证临时实例，显式指定受信任的 PostgreSQL 16 `--pg-bin`，无需 Redis。
 
 以下事务夹具待实现。按 [ADR-006](../docs/adr/ADR-006-test-database-isolation.md) 选择事务模式。常规写入由夹具管理外层事务，应用会话绑定同一连接并使用保存点。需要验证审计提交、锁竞争或跨连接可见性时使用每例独立库。迁移验证另用独立空库。退出时恢复依赖覆盖并释放连接，清理前复核归属。验收与报告见 [TEST_PLAN §3.9](../docs/TEST_PLAN.md#数据库隔离验收) 和 §8.1。
 
@@ -92,6 +94,7 @@ tests/                 # unit / integration / e2e
 
 ## 变更记录
 
+- 2026-12-18 · V1.18 · 接入取连接时的只读复核，新增本机分权集成测试。
 - 2026-12-18 · V1.17 · 三条探活接入建连前检查。
 
 - 2026-12-16 · V1.16 · 明确测试目标来源和角色核验。

@@ -1,6 +1,6 @@
 # SecData Hub 测试规范与验收
 
-> 文档版本：V1.26
+> 文档版本：V1.27
 > 文档状态：部分实现
 > 最后更新：2026-12-18
 > 上级索引：[INDEX.md](INDEX.md)　｜　要求来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 14 章　｜　关键行为：[ARCHITECTURE.md](ARCHITECTURE.md) §5–6
@@ -48,7 +48,7 @@
 
 ### 2.1 数据库测试模式
 
-[DEC-017 / ADR-006](adr/ADR-006-test-database-isolation.md) 规定资源归属、会话绑定和回收方法。用例按需要观察的结果选择模式。现有 3 条探活测试只验证连通性与就绪状态。
+[DEC-017 / ADR-006](adr/ADR-006-test-database-isolation.md) 规定资源归属、会话绑定和回收方法。用例按需要观察的结果选择模式。三条探活用于连通性与就绪检查，涉及 PostgreSQL 时还会复查连接身份。独立分权用例另见 §8.1。
 
 | 模式 | 适用断言 | 通过所需证据 |
 |---|---|---|
@@ -457,12 +457,12 @@ Pytest 单元测试独立计算字节和校验输出。P6-01 迁移按 ADR-006 �
 
 #### 数据库隔离验收
 
-TC-DB-001 的探活入口已通过单元验证，其他用例待验。由 Pytest 执行，PG 代表隔离的真实 PostgreSQL。环境保护的负例只使用合成配置和隔离环境中的对照库，禁止连接真实开发或生产目标做破坏性验证。
+TC-DB-001 的探活入口已通过单元验证，002 已通过隔离实例实测，003–012 待验。由 Pytest 执行，PG 代表隔离的真实 PostgreSQL。环境保护的负例只使用合成配置和隔离环境中的对照库，禁止连接真实开发或生产目标做破坏性验证。
 
 | ID | 阶段与场景 | 通过条件 | 状态 |
 |---|---|---|---|
 | TC-DB-001 | 06-A · 单元 · 未开启、缺少目标及配置回退 | 默认单元测试不连接外部服务。显式开启但缺少本次用途的目标或身份、配置冲突时，在建连前失败。已有开发配置、默认值和其他角色凭证均不能作为后备 | ✅ 探活入口，见 §8.1 |
-| TC-DB-002 | 06-A · PG · 目标或身份不符 | 分别模拟别名指向对照库、连接池复用旧目标、角色不符和权限过大。按下文验证分权。阻止写入、迁移与清理，对照数据和版本未变 | ⬜ |
+| TC-DB-002 | 06-A · PG · 目标或身份不符 | 分别模拟别名指向对照库、连接池复用旧目标、角色不符和权限过大。按下文验证分权。阻止写入、迁移与清理，对照数据和版本未变 | ✅ Windows 独立实例，见 §8.1 |
 | TC-DB-003 | 06-A · PG · A 正常结束与异常退出 | 两种路径均先在事务内读到本例标记，退出后用独立连接确认无残留，依赖覆盖和连接均已释放 | ⬜ |
 | TC-DB-004 | 06-A · PG · A 会话主动提交 | 会话多次提交后本连接可读，其他连接不可见。外层事务仍在，结束后新连接读不到标记 | ⬜ |
 | TC-DB-005 | 06-A · PG · A 保存点回滚 | 保存点内写入失败后回滚该段，保留此前外层写入，并能继续读写。最终全部测试写入消失 | ⬜ |
@@ -839,7 +839,7 @@ python -m pytest -q -m e2e               # 接口级端到端（需全栈，不�
 python -m pytest -q -m unit --cov=app --cov=processor --cov=collector --cov=dispatcher --cov-report=term-missing
 ```
 
-当前 `pyproject.toml` 仅从 `backend/tests` 收集用例，`addopts` 为 `-ra`。不指定 `-m` 时也会收集集成测试，未启用 `SECDATA_INTEGRATION` 时这 3 条会跳过。`-m unit` 会将其排除。接口 E2E 是后续阶段的执行命令。
+当前 `pyproject.toml` 仅从 `backend/tests` 收集用例，`addopts` 为 `-ra`。不指定 `-m` 时也会收集集成测试，未启用 `SECDATA_INTEGRATION` 时会跳过 3 条探活和 17 条 PostgreSQL 分权用例。`-m unit` 会将其排除。接口 E2E 是后续阶段的执行命令。
 
 **探活配置**　由隔离环境负责人签发两份独立的 UTF-8 TOML 文件，均放在仓库外。登记只读，运行清单仅本次使用者可读，用后撤销凭证并清理。以下为登记格式示意，示例值不代表已分配资源。
 
@@ -848,20 +848,35 @@ purpose = "application-probe"
 pg_host = "127.0.0.1"
 pg_port = 15432
 database = "probe_db"
+cluster_name = "isolated_run"
+database_oid = 16390
+database_owner = "probe_manager"
+schema_name = "public"
 app_role = "probe_reader"
 redis_host = "127.0.0.1"
 redis_port = 16379
 redis_db = 0
 ```
 
-运行清单顶层须提供非空字符串 `app_password`，Redis 需要默认用户口令时另给 `redis_password`。其下的 `[target]` 表按本次实际分配填写上面八项，由[夹具](../backend/tests/conftest.py)逐项比对。禁止从同一连接串生成两份证明、传入管理或迁移凭证，或在命令行填写口令。
+运行清单顶层须提供非空字符串 `app_password`，Redis 需要默认用户口令时另给 `redis_password`。其下的 `[target]` 表按本次实际分配填写上面十二项，由[夹具](../backend/tests/conftest.py)逐项比对。禁止从同一连接串生成两份证明、传入管理或迁移凭证，或在命令行填写口令。
 
-当前限显式 IPv4 和小写常规库名、角色名。使用未注入 `DATABASE_URL`、`REDIS_URL` 的进程，开启 `SECDATA_INTEGRATION=1`，按[三条探活](#环境与代理用例)各传一次文件路径。三条用例共享同一前提，即使只跑一条也要完整登记两项服务。拒绝未知字段、目标不符、默认本机端口和默认角色。登记比对无法验证实际路由、连接池、服务端角色与权限。TC-DB-002 通过前不据此授权写入、迁移或清理。
+当前限显式 IPv4 和小写常规库名、角色名。使用未注入 `DATABASE_URL`、`REDIS_URL` 的进程，开启 `SECDATA_INTEGRATION=1`，按[三条探活](#环境与代理用例)各传一次文件路径。三条用例共享同一前提，即使只跑一条也要完整登记两项服务。拒绝未知字段、目标不符、默认本机端口和默认角色。须从独立环境登记取得唯一的 `cluster_name` 和实际库 OID、所有者与目标 schema。每次从 PostgreSQL 连接池取连接均先做只读复核，禁止据此授权迁移或清理。旧格式缺任一项都会拒绝。
 
 **TC-DB-001 本地记录（2026-12-18）**　[30 条新单测](../backend/tests/unit/test_probe_target.py)使用合成输入，覆盖必填项、角色混用、配置冲突、缓存与环境文件、特殊字符及错误输出。原三条探活的节点和断言保留。
 
 - `python -m pytest -q --collect-only` 收集 47 条，均来自 `backend/tests`。默认运行 `44 passed, 3 skipped`，选择 `-m unit` 得到 `44 passed, 3 deselected`，显式开启集成后单独选择单元结果相同。
 - 只开启集成并选择 `-m integration`，不提供登记，三条均在 setup 报错。独立负例用计数函数替换两个初始化入口，得到 `guard exit=1; initializations=0`。未连接 PostgreSQL 或 Redis，未运行迁移或采集覆盖率。真实探活和权限待验。
+
+**TC-DB-002 独立分权实测（2026-12-18）**　[17 条用例](../backend/tests/integration/test_pg_identity.py)只需要已核验的本机 PostgreSQL 16 二进制目录，不使用 Compose、Redis、开发配置或既有数据目录。以普通用户在仓库根目录执行，路径换成本机可信目录。PowerShell 示例将开关限定在子进程内。
+
+```powershell
+python -c "import os,sys,pytest; os.environ['SECDATA_INTEGRATION']='1'; sys.exit(pytest.main(sys.argv[1:]))" -p no:cacheprovider -q -m integration backend/tests/integration/test_pg_identity.py --pg-bin=.venv/pg16-tc002/pgsql/bin
+```
+
+- [环境准备](../backend/tests/pg_sandbox.py)只在本机回环随机端口新建 SCRAM 实例。初始化、资源管理、迁移和应用分别连接。管理身份建库、核对归属和回收，迁移身份建合成表，应用身份读写合成标记。对照账号仅在此一次性实例故意超权。故障后不接管旧目录，按 ADR-006 复核临时目录中的运行登记与进程。
+- [只读检查](../backend/tests/pg_identity.py)挡住错误路由、旧池、重建后改指对照库、库 OID 或所有者变化、身份及 schema 错配、建库、建表、临时表、跨库连接、继承、仅可切换的角色、过宽默认授权和探活写权限。对照表的合成数据及版本标记未变。所有者变化时另验回收前检查拒绝，未尝试删除对照库。
+- Windows、Python 3.13.9、Pytest 9.2.0、PostgreSQL 16.16，`17 passed in 2.77s`，按上方命令独立复跑 `17 passed in 2.79s`，剩余临时目录和 PostgreSQL 进程均为 0。缺 `--pg-bin` 时 setup 失败，退出码 1。默认收集 68 条，`48 passed, 20 skipped`。单元与集成单独执行。
+- 本轮从环境核对到文档命令复跑约 19 分钟（含下载、排障和编码，未计学员学习时间）。首次排障涉及初始化口令文件、Windows 子进程管道阻塞和沙箱权限，早期临时目录已核对并回收。关闭 Pytest 缓存后复跑无写入警告。未运行三条原探活、Redis、Compose、Alembic 或覆盖率。合成版本标记不能证明正式迁移可逆，06-C、07 仍需独立验收。
 
 **覆盖率设计（待实现与验证）**　P0-05 使用 pytest-cov 统计后端运行时代码 `backend/app`、`collector`、`processor`、`dispatcher` 的行覆盖率。排除测试、迁移脚本、虚拟环境及生成文件，保留错误处理、入口与未导入的业务模块。缺少包或模块须列明原因，不把未采集当作全部覆盖。
 
@@ -1108,6 +1123,7 @@ npx playwright show-report                   # HTML 报告（A5/A6 的证据）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-18 | V1.27 | TC-DB-002 实例实测，补充探活登记字段和复验命令 |
 | 2026-12-18 | V1.26 | TC-DB-001 探活入口通过单元验证，记录受控输入与失败对照 |
 | 2026-12-16 | V1.25 | 明确 TC-DB-001、002、012、TC-DEV-003、TC-ENV-001 的角色对照与取证，未运行 |
 | 2026-12-16 | V1.24 | DEC-029 补充 TC-QUA-001~010，细化 TC-RET-003、004，均未运行 |
