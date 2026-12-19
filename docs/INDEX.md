@@ -1,6 +1,6 @@
 # 文档地图与索引
 
-> 文档版本：V1.38
+> 文档版本：V1.39
 > 文档状态：部分实现
 > 最后更新：2026-12-19
 > 上级索引：[README.md](../README.md)　｜　AI 规则：[AGENTS.md](../AGENTS.md)
@@ -82,6 +82,7 @@ AGENTS.md（规则）
 | 动设备绑定或处理选版 | [一条日志用哪一版](learning-notes/003-parser-template-versioning.md#一条日志用哪一版) → [DEC-027](ARCHITECTURE.md#设备模板绑定) → [接口](API_SPEC.md#绑定与回滚契约) → [约束](DATA_MODEL.md#设备绑定历史) → [验收](TEST_PLAN.md#设备绑定验收) |
 | 动模板发布或不可变规则 | [回滚要重新发布吗](learning-notes/003-parser-template-versioning.md#回滚要重新发布吗) → [DEC-028](ARCHITECTURE.md#模板发布事务) → [约束](DATA_MODEL.md#模板版本保护) → [接口](API_SPEC.md#模板发布契约) → [用例](TEST_PLAN.md#模板发布验收) |
 | 动隔离区或处置规则 | [隔离之后还能重试吗](learning-notes/002-redis-streams-reliability.md#隔离之后还能重试吗) → [DEC-029](ARCHITECTURE.md#隔离终态与处置) → [处置约束](DATA_MODEL.md#隔离处置约束) → [查询](API_SPEC.md#隔离区查询) → [验收](TEST_PLAN.md#隔离区验收) |
+| V1 后学习 Kafka | [替换实验与验收条件](DEVELOPMENT_PLAN.md#v1-后的-kafka-替换实验) |
 | 动队列/可靠性 | [三分钟入门](learning-notes/002-redis-streams-reliability.md#三分钟入门) → [DEC-020](ARCHITECTURE.md#调度与业务领取) → [处理状态约束](DATA_MODEL.md#处理状态约束) → [故障矩阵](TEST_PLAN.md#原始日志故障矩阵) |
 | 动数据保留 | [第 31 天的例子](learning-notes/002-redis-streams-reliability.md#第-31-天还查得到什么) → [保留期限](DATA_MODEL.md#保留期限) → [安全条件](ARCHITECTURE.md#数据到期与清理) → [验收矩阵](TEST_PLAN.md#数据保留验收) |
 | 动解析 | `ARCHITECTURE.md` §7 → `learning-notes/003` → `DATA_MODEL.md` §6 |
@@ -102,7 +103,7 @@ AGENTS.md（规则）
 | CONTRIBUTING.md | V1.3 | 部分实现 | 全局 | 2026-12-19 |
 | CHANGELOG.md | V1.10 | 部分实现 | 全局 | 2026-12-19 |
 | SECURITY.md | V1.5 | 部分实现（报告流程与安全基线） | 全局 | 2026-12-14 |
-| docs/INDEX.md | V1.38 | 部分实现 | 全局 | 2026-12-19 |
+| docs/INDEX.md | V1.39 | 部分实现 | 全局 | 2026-12-19 |
 | PROJECT_CHARTER.md | V1.12 | 部分实现（项目定位生效） | 全局 | 2026-12-16 |
 | CONVENTIONS.md | V1.1 | 部分实现（命名唯一来源） | 全局 | 2026-12-16 |
 | OPEN_SOURCE_BASELINE.md | V1.5 | 部分实现（基础 CI 已通过，后台仍有余项） | 全局 | 2026-12-19 |
@@ -110,7 +111,7 @@ AGENTS.md（规则）
 | ARCHITECTURE.md | V1.22 | 部分实现（P0 骨架，DEC-029 已登记） | P0–P8 | 2026-12-16 |
 | DATA_MODEL.md | V1.15 | 设计草案（未实现） | P1–P8 | 2026-12-16 |
 | API_SPEC.md | V1.17 | 设计草案（未实现） | P1–P7 | 2026-12-16 |
-| DEVELOPMENT_PLAN.md | V1.38 | 部分实现（P0.6 进行中，P1 未开始） | P0–P8 | 2026-12-19 |
+| DEVELOPMENT_PLAN.md | V1.39 | 部分实现（P0.6 进行中，P1 未开始） | P0–P8 | 2026-12-19 |
 | TEST_PLAN.md | V1.34 | 部分实现（已有 P0 单测、独立 PostgreSQL 和基础 CI 记录，07 真实验收未执行） | P0–P8 | 2026-12-19 |
 | DEPENDENCIES.md | V1.23 | 部分实现（P0 依赖已引入，P1+ 计划中） | P0–P8 | 2026-12-19 |
 | P0_BASELINE.md | V1.15 | 部分实现（P0-04、05、09 未结） | P0 | 2026-12-19 |
@@ -211,6 +212,7 @@ PRODUCT_PLAN.md（产品范围）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-19 | V1.39 | 增加 V1 后的 Kafka 替换实验入口，当前阶段和依赖不变 |
 | 2026-12-19 | V1.38 | 登记 TC-DB-009 并行隔离、反序重跑与第九课 |
 | 2026-12-19 | V1.37 | 登记 TC-DB-008 锁等待实测和第八课，下一项为并行隔离 |
 | 2026-12-19 | V1.36 | 登记 TC-DB-007 两种操作顺序、第七课与独立测试运行条件 |
