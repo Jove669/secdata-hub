@@ -1,6 +1,6 @@
 # 变更记录
 
-> 文档版本：V1.8
+> 文档版本：V1.9
 > 文档状态：部分实现
 > 最后更新：2026-12-19
 > 上级索引：[文档地图](docs/INDEX.md)
@@ -14,6 +14,7 @@
 
 ### 测试
 
+- 2026-12-19 · V1.9 · [模式 B 测试](backend/tests/integration/test_pg_commit.py)验证主键竞争中等待方在锁释放后可继续写入，等待超时后整笔回滚，无遗留锁。
 - 2026-12-19 · V1.8 · [模式 B 测试](backend/tests/integration/test_pg_commit.py)验证两条连接分别提交和回滚后，第三条连接只读到已提交的数据。补充独立 PostgreSQL 测试的本机运行条件。
 - 2026-12-19 · V1.7 · [模式 A 夹具](backend/tests/pg_transaction.py)发现外层事务提前结束、合成表仍有写锁或已提交数据残留时，报错并拒绝后续用例复用该库。
 - 2026-12-19 · V1.6 · [模式 A 测试](backend/tests/integration/test_pg_transaction.py)验证主键冲突后回滚到保存点，保留外层写入并恢复同一会话的读写。

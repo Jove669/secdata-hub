@@ -1,6 +1,6 @@
 # 依赖清单
 
-> 文档版本：V1.21
+> 文档版本：V1.22
 > 文档状态：部分实现
 > 最后更新：2026-12-19
 > 上级索引：[INDEX.md](INDEX.md)　｜　规则来源：[AGENTS.md](../AGENTS.md) §2.1
@@ -67,7 +67,7 @@
 | httpx | ASGI 内联客户端与真实 HTTP 请求 | P0 | ✅ 已引入 | 现有 `ASGITransport` 不起端口。07 另用普通网络客户端验证实际服务，待实测 |
 | ruff | Python lint + format | P0 | ✅ 已引入 | 替代 black+flake8+isort；需 `known-first-party` 声明四包 |
 | Playwright Chromium 二进制 | E2E 浏览器 | P1 | ✅ 已确认 | 约 150 MB；CI 需缓存 |
-| PostgreSQL 16 | 主数据库 | P0 | 16.16 本机分权已验，Compose 待验 | TC-DB-002～007 使用同版本系列自带的 initdb、pg_ctl 与 postgres。部署镜像 `postgres:16-alpine`，仅绑 127.0.0.1 |
+| PostgreSQL 16 | 主数据库 | P0 | 16.16 本机分权已验，Compose 待验 | TC-DB-002～008 使用同版本系列自带的 initdb、pg_ctl 与 postgres。部署镜像 `postgres:16-alpine`，仅绑 127.0.0.1 |
 | Redis 7 | Streams / 缓存 | P0 | 计划中（compose 已定义） | 镜像 `redis:7-alpine`，`appendonly yes` |
 | Docker Engine 与 Docker Compose 插件 | 开发环境启动、状态查询和构建 | P0 | 已有编排，待实测 | 需可用的 Docker CLI、目标守护进程、Compose 配置静默校验及逐服务结构化状态查询。验收时记录版本与能力 |
 | Bash | 执行现有开发脚本 | P0 | 脚本已提供，兼容性待验 | Linux 为标准路径，Windows 推荐 WSL2。原生 PowerShell 走手动命令，Git Bash 另验 |
@@ -87,7 +87,7 @@
 
 [租户隔离验收矩阵](TEST_PLAN.md#分阶段验收矩阵)按真实资源安排执行。单元测试覆盖权限与条件构造，集成测试使用真实 API、隔离的 PostgreSQL 和对应阶段迁移，读回实际记录核对归属、审计及拒写。涉及接入与队列的分支还需 Collector 和真实 Redis，投递链路使用 Dispatcher 与模拟下游。只读投递列表等独立接口可用真实测试库中的受控数据。
 
-按 [ADR-006](adr/ADR-006-test-database-isolation.md) 和 [TC-DB 验收表](TEST_PLAN.md#数据库隔离验收) 分工。Pytest 与 pytest-asyncio 管理用例、异步资源与清理。SQLAlchemy 2 与 asyncpg 支持 A 的保存点和 B 的独立事务。Alembic 负责阶段迁移及 C 的版本往返。pytest-cov 单独报告覆盖率。应用账号不承担临时库创建与回收，缺少受控测试环境时记录阻塞。探活目标校验使用 Python 3.11 标准库 `tomllib` 与已有依赖，模式 A 已用 SQLAlchemy 2 的 `AsyncSession`、`NullPool` 和现有 FastAPI、httpx 验证回滚、主动提交、保存点恢复与越界保护，模式 B 复用现有 SQLAlchemy 会话与 asyncpg，已验证独立事务提交与回滚，锁竞争待验。
+按 [ADR-006](adr/ADR-006-test-database-isolation.md) 和 [TC-DB 验收表](TEST_PLAN.md#数据库隔离验收) 分工。Pytest 与 pytest-asyncio 管理用例、异步资源与清理。SQLAlchemy 2 与 asyncpg 支持 A 的保存点和 B 的独立事务。Alembic 负责阶段迁移及 C 的版本往返。pytest-cov 单独报告覆盖率。应用账号不承担临时库创建与回收，缺少受控测试环境时记录阻塞。探活目标校验使用 Python 3.11 标准库 `tomllib` 与已有依赖，模式 A 已用 SQLAlchemy 2 的 `AsyncSession`、`NullPool` 和现有 FastAPI、httpx 验证回滚、主动提交、保存点恢复与越界保护，模式 B 复用现有 SQLAlchemy 会话与 asyncpg，已验证独立事务提交与回滚、主键竞争与锁等待超时。
 
 P0.6-06-A 按[测试库分权](adr/ADR-006-test-database-isolation.md#测试库分权)使用 PostgreSQL 自带的角色、授权和系统目录复核权限。06-C 分离进程配置，07 在真实环境复验。测试分层与依赖不变。
 
@@ -117,6 +117,7 @@ P0.6-06-A 按[测试库分权](adr/ADR-006-test-database-isolation.md#测试库�
 
 | 日期 | 变更 | 决策 |
 |---|---|---|
+| 2026-12-19 | TC-DB-008 使用标准库 asyncio.TaskGroup 和 PostgreSQL 内置的 pg_blocking_pids、pg_locks 与 lock_timeout，无依赖增减 | [实测](TEST_PLAN.md#81-后端pytest) |
 | 2026-12-19 | TC-DB-007 复用 PostgreSQL 16、SQLAlchemy 和 asyncpg，无依赖增减 | [实测](TEST_PLAN.md#81-后端pytest) |
 | 2026-12-19 | TC-DB-006 复用 SQLAlchemy 连接事件和 PostgreSQL 内置视图 `pg_locks`，无依赖增减 | [实测](TEST_PLAN.md#81-后端pytest) |
 | 2026-12-19 | TC-DB-005 使用已有 SQLAlchemy 异常类型与 PostgreSQL 错误码，无依赖增减 | [实测](TEST_PLAN.md#81-后端pytest) |
