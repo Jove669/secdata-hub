@@ -1,6 +1,6 @@
 # 变更记录
 
-> 文档版本：V1.6
+> 文档版本：V1.7
 > 文档状态：部分实现
 > 最后更新：2026-12-19
 > 上级索引：[文档地图](docs/INDEX.md)
@@ -14,6 +14,7 @@
 
 ### 测试
 
+- 2026-12-19 · V1.7 · [模式 A 夹具](backend/tests/pg_transaction.py)发现外层事务提前结束、合成表仍有写锁或已提交数据残留时，报错并拒绝后续用例复用该库。
 - 2026-12-19 · V1.6 · [模式 A 测试](backend/tests/integration/test_pg_transaction.py)验证主键冲突后回滚到保存点，保留外层写入并恢复同一会话的读写。
 - 2026-12-18 · V1.5 · [模式 A 测试](backend/tests/integration/test_pg_transaction.py)验证同一请求两次提交后外层事务仍有效，独立连接看不到本例写入。
 - 2026-12-18 · V1.4 · [模式 A 测试](backend/tests/integration/test_pg_transaction.py)覆盖 FastAPI 请求正常返回和抛错后的回滚、依赖恢复与新连接复查。
