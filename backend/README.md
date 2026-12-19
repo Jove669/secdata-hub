@@ -1,8 +1,8 @@
 # backend —— 管理 API
 
-> 文档版本：V1.20
+> 文档版本：V1.21
 > 文档状态：部分实现
-> 最后更新：2026-12-18
+> 最后更新：2026-12-19
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
 
 已实现 FastAPI 探针、异步数据库和 Redis 基础配置及 Alembic 空基线。`/api/v1` 暂无业务路由，P1 起逐步实现。
@@ -80,7 +80,7 @@ tests/                 # unit / integration / e2e
 
 [连接池检查](tests/pg_identity.py)在每次取出实际连接时复核实例、库名与 OID、所有者、登录与当前角色、schema 和有效权限。探活登记新增 `cluster_name`、`database_oid`、`database_owner`、`schema_name`，旧文件需按独立登记补齐。另用 [TC-DB-002](tests/integration/test_pg_identity.py) 验证临时实例，显式指定受信任的 PostgreSQL 16 `--pg-bin`，无需 Redis。
 
-[模式 A 夹具](tests/pg_transaction.py)已验证正常与异常退出时的外层回滚，以及同一请求两次提交后的可见性，见[事务集成测试](tests/integration/test_pg_transaction.py)。保存点失败恢复待验。按 [ADR-006](../docs/adr/ADR-006-test-database-isolation.md) 选择事务模式。常规写入由夹具管理外层事务，应用会话绑定同一连接并使用保存点。需要验证审计提交、锁竞争或跨连接可见性时使用每例独立库。迁移验证另用独立空库。退出时恢复依赖覆盖并释放连接，清理前复核归属。验收与报告见 [TEST_PLAN §3.9](../docs/TEST_PLAN.md#数据库隔离验收) 和 §8.1。
+[模式 A 夹具](tests/pg_transaction.py)已验证正常与异常退出时的外层回滚、同一请求两次提交后的可见性，以及主键冲突后的保存点回滚与会话恢复，见[事务集成测试](tests/integration/test_pg_transaction.py)。事务越界保护待验。按 [ADR-006](../docs/adr/ADR-006-test-database-isolation.md) 选择事务模式。常规写入由夹具管理外层事务，应用会话绑定同一连接并使用保存点。需要验证审计提交、锁竞争或跨连接可见性时使用每例独立库。迁移验证另用独立空库。退出时恢复依赖覆盖并释放连接，清理前复核归属。验收与报告见 [TEST_PLAN §3.9](../docs/TEST_PLAN.md#数据库隔离验收) 和 §8.1。
 
 ### P0 真实服务验收（待运行）
 
@@ -94,6 +94,7 @@ tests/                 # unit / integration / e2e
 
 ## 变更记录
 
+- 2026-12-19 · V1.21 · 更新模式 A 主键冲突后的恢复验证。
 - 2026-12-18 · V1.20 · 增加模式 A 会话主动提交与外层回滚的验证。
 - 2026-12-18 · V1.19 · 接入模式 A 基础回滚测试。
 - 2026-12-18 · V1.18 · 接入取连接时的只读复核，新增本机分权集成测试。

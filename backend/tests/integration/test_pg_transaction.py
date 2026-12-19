@@ -10,6 +10,7 @@ import pytest_asyncio
 from fastapi import Depends, FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -134,3 +135,60 @@ async def test_session_commits_preserve_outer_transaction(app_engine: AsyncEngin
     assert writer.closed and not outer.is_active
     assert get_session not in app.dependency_overrides
     await check_independent_reader()
+
+
+async def test_savepoint_rollback_recovers_after_duplicate_key(app_engine: AsyncEngine):
+    """TC-DB-005：主键冲突后只撤销保存点内的写入，同一会话能继续读写。"""
+    app = FastAPI()
+    markers = text("SELECT marker FROM sample ORDER BY marker")
+    pid = text("SELECT pg_backend_pid()")
+    xid = text("SELECT pg_current_xact_id()::text")
+
+    @app.post("/sample")
+    async def write(session: Annotated[AsyncSession, Depends(get_session)]):
+        assert await session.scalar(pid) == writer_pid
+        assert writer.in_nested_transaction()
+        await session.execute(text("INSERT INTO sample VALUES (2)"))
+        assert (await session.scalars(markers)).all() == [0, 1, 2]
+
+        with pytest.raises(IntegrityError) as duplicate:
+            await session.execute(text("INSERT INTO sample VALUES (1)"))
+        assert duplicate.value.orig.sqlstate == "23505"
+        # 捕获 Python 异常后，PostgreSQL 仍会拒绝当前事务段内的查询。
+        with pytest.raises(DBAPIError) as aborted:
+            await session.scalars(markers)
+        assert aborted.value.orig.sqlstate == "25P02"
+
+        await session.rollback()
+        assert not session.in_transaction()
+        assert not writer.in_nested_transaction()
+        assert writer.get_transaction() is outer and outer.is_active
+        assert await writer.scalar(xid) == outer_xid
+        assert (await writer.scalars(markers)).all() == [0, 1]
+
+        assert await session.scalar(pid) == writer_pid
+        assert writer.in_nested_transaction()
+        await session.execute(text("INSERT INTO sample VALUES (3)"))
+        assert (await session.scalars(markers)).all() == [0, 1, 3]
+        await session.commit()
+        return {"recovered": True}
+
+    async with rollback_case(app, app_engine) as writer:
+        outer = writer.get_transaction()
+        assert outer is not None
+        writer_pid = await writer.scalar(pid)
+        outer_xid = await writer.scalar(xid)
+        assert (await writer.scalars(markers)).all() == [0]
+        await writer.execute(text("INSERT INTO sample VALUES (1)"))
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+            response = await http.post("/sample")
+            assert response.status_code == 200
+            assert response.json() == {"recovered": True}
+        assert await writer.scalar(xid) == outer_xid
+        assert (await writer.scalars(markers)).all() == [0, 1, 3]
+
+    assert writer.closed and not outer.is_active
+    assert get_session not in app.dependency_overrides
+    async with app_engine.connect() as observer:
+        assert await observer.scalar(pid) != writer_pid
+        assert (await observer.scalars(markers)).all() == [0]

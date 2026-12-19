@@ -1,8 +1,8 @@
 # 依赖清单
 
-> 文档版本：V1.18
+> 文档版本：V1.19
 > 文档状态：部分实现
-> 最后更新：2026-12-18
+> 最后更新：2026-12-19
 > 上级索引：[INDEX.md](INDEX.md)　｜　规则来源：[AGENTS.md](../AGENTS.md) §2.1
 
 本文件是**第三方依赖的唯一登记处**。任何 `package.json` / `pyproject.toml` / `requirements.txt` 里的依赖，必须在此有对应行。**未登记即视为未获批**，代码审查可直接打回。
@@ -67,7 +67,7 @@
 | httpx | ASGI 内联客户端与真实 HTTP 请求 | P0 | ✅ 已引入 | 现有 `ASGITransport` 不起端口。07 另用普通网络客户端验证实际服务，待实测 |
 | ruff | Python lint + format | P0 | ✅ 已引入 | 替代 black+flake8+isort；需 `known-first-party` 声明四包 |
 | Playwright Chromium 二进制 | E2E 浏览器 | P1 | ✅ 已确认 | 约 150 MB；CI 需缓存 |
-| PostgreSQL 16 | 主数据库 | P0 | 16.16 本机分权已验，Compose 待验 | TC-DB-002～004 使用同版本系列自带的 initdb、pg_ctl 与 postgres。部署镜像 `postgres:16-alpine`，仅绑 127.0.0.1 |
+| PostgreSQL 16 | 主数据库 | P0 | 16.16 本机分权已验，Compose 待验 | TC-DB-002～005 使用同版本系列自带的 initdb、pg_ctl 与 postgres。部署镜像 `postgres:16-alpine`，仅绑 127.0.0.1 |
 | Redis 7 | Streams / 缓存 | P0 | 计划中（compose 已定义） | 镜像 `redis:7-alpine`，`appendonly yes` |
 | Docker Engine 与 Docker Compose 插件 | 开发环境启动、状态查询和构建 | P0 | 已有编排，待实测 | 需可用的 Docker CLI、目标守护进程、Compose 配置静默校验及逐服务结构化状态查询。验收时记录版本与能力 |
 | Bash | 执行现有开发脚本 | P0 | 脚本已提供，兼容性待验 | Linux 为标准路径，Windows 推荐 WSL2。原生 PowerShell 走手动命令，Git Bash 另验 |
@@ -117,6 +117,7 @@ P0.6-06-A 按[测试库分权](adr/ADR-006-test-database-isolation.md#测试库�
 
 | 日期 | 变更 | 决策 |
 |---|---|---|
+| 2026-12-19 | TC-DB-005 使用已有 SQLAlchemy 异常类型与 PostgreSQL 错误码，无依赖增减 | [实测](TEST_PLAN.md#81-后端pytest) |
 | 2026-12-18 | TC-DB-004 使用 PostgreSQL 16 内置事务编号与已有依赖，无增减 | [实测](TEST_PLAN.md#81-后端pytest) |
 | 2026-12-18 | TC-DB-003 复用已有依赖与 PostgreSQL 16 | [实测](TEST_PLAN.md#81-后端pytest) |
 | 2026-12-18 | TC-DB-002 使用 PostgreSQL 16 自带工具及既有驱动，无新增依赖 | [实测](TEST_PLAN.md#81-后端pytest) |
