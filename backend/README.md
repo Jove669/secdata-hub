@@ -1,6 +1,6 @@
 # backend —— 管理 API
 
-> 文档版本：V1.24
+> 文档版本：V1.25
 > 文档状态：部分实现
 > 最后更新：2026-12-19
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
@@ -84,6 +84,8 @@ tests/                 # unit / integration / e2e
 
 [模式 B 事务测试](tests/integration/test_pg_commit.py)每例新建临时库。两条连接分别写入、提交或回滚，第三条连接每次用新事务读取。已验证两种执行顺序，以及插入同一主键时锁释放后继续、超时后整笔回滚。单独运行命令见 [TEST_PLAN §8.1](../docs/TEST_PLAN.md#81-后端pytest)。
 
+[并行隔离测试](tests/integration/test_pg_parallel.py)由 Pytest 启动两个独立进程，各自创建一个临时 PostgreSQL 实例。两组相同主键可以同时写入，交换写入和回收顺序后仍各自独立。测试需要同时运行两个本机实例，复跑方式见 [TEST_PLAN §8.1](../docs/TEST_PLAN.md#81-后端pytest)。
+
 按 [ADR-006](../docs/adr/ADR-006-test-database-isolation.md) 选择事务模式。常规写入由夹具管理外层事务，应用会话绑定同一连接并使用保存点。需要验证审计提交、锁竞争或跨连接可见性时使用每例独立库。迁移验证另用独立空库。退出时恢复依赖覆盖并释放连接，清理前复核归属。验收与报告见 [TEST_PLAN §3.9](../docs/TEST_PLAN.md#数据库隔离验收) 和 §8.1。
 
 ### P0 真实服务验收（待运行）
@@ -98,6 +100,7 @@ tests/                 # unit / integration / e2e
 
 ## 变更记录
 
+- 2026-12-19 · V1.25 · 增加并行隔离测试入口及运行条件。
 - 2026-12-19 · V1.24 · 更新模式 B 主键竞争与等待超时的实测范围。
 - 2026-12-19 · V1.23 · 增加模式 B 提交对照的运行入口。
 - 2026-12-19 · V1.22 · 增加模式 A 事务越界后的停用说明。

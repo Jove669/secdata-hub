@@ -1,6 +1,6 @@
 # 变更记录
 
-> 文档版本：V1.9
+> 文档版本：V1.10
 > 文档状态：部分实现
 > 最后更新：2026-12-19
 > 上级索引：[文档地图](docs/INDEX.md)
@@ -14,6 +14,7 @@
 
 ### 测试
 
+- 2026-12-19 · V1.10 · [并行隔离测试](backend/tests/integration/test_pg_parallel.py)验证两个进程可在独立临时实例中写入相同主键，任一实例回收后另一实例仍可读写。
 - 2026-12-19 · V1.9 · [模式 B 测试](backend/tests/integration/test_pg_commit.py)验证主键竞争中等待方在锁释放后可继续写入，等待超时后整笔回滚，无遗留锁。
 - 2026-12-19 · V1.8 · [模式 B 测试](backend/tests/integration/test_pg_commit.py)验证两条连接分别提交和回滚后，第三条连接只读到已提交的数据。补充独立 PostgreSQL 测试的本机运行条件。
 - 2026-12-19 · V1.7 · [模式 A 夹具](backend/tests/pg_transaction.py)发现外层事务提前结束、合成表仍有写锁或已提交数据残留时，报错并拒绝后续用例复用该库。
