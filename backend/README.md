@@ -1,6 +1,6 @@
 # backend —— 管理 API
 
-> 文档版本：V1.22
+> 文档版本：V1.23
 > 文档状态：部分实现
 > 最后更新：2026-12-19
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
@@ -82,6 +82,8 @@ tests/                 # unit / integration / e2e
 
 [模式 A 夹具](tests/pg_transaction.py)已验证正常与异常退出时的外层回滚、同一请求两次提交后的可见性，以及主键冲突后的保存点回滚与会话恢复，见[事务集成测试](tests/integration/test_pg_transaction.py)。外层事务提前结束、其他连接的写入已提交或退出时仍持有写锁，都会导致夹具报错并停用本次分配。
 
+[模式 B 提交对照](tests/integration/test_pg_commit.py)每例新建临时库。两条连接分别写入、提交或回滚，第三条连接每次用新事务读取。两种顺序均已通过，锁竞争及超时待验。单独运行命令见 [TEST_PLAN §8.1](../docs/TEST_PLAN.md#81-后端pytest)。
+
 按 [ADR-006](../docs/adr/ADR-006-test-database-isolation.md) 选择事务模式。常规写入由夹具管理外层事务，应用会话绑定同一连接并使用保存点。需要验证审计提交、锁竞争或跨连接可见性时使用每例独立库。迁移验证另用独立空库。退出时恢复依赖覆盖并释放连接，清理前复核归属。验收与报告见 [TEST_PLAN §3.9](../docs/TEST_PLAN.md#数据库隔离验收) 和 §8.1。
 
 ### P0 真实服务验收（待运行）
@@ -96,6 +98,7 @@ tests/                 # unit / integration / e2e
 
 ## 变更记录
 
+- 2026-12-19 · V1.23 · 增加模式 B 提交对照的运行入口。
 - 2026-12-19 · V1.22 · 增加模式 A 事务越界后的停用说明。
 - 2026-12-19 · V1.21 · 更新模式 A 主键冲突后的恢复验证。
 - 2026-12-18 · V1.20 · 增加模式 A 会话主动提交与外层回滚的验证。

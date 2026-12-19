@@ -187,8 +187,10 @@ async def _release(maintenance: DatabaseIdentity, sandbox: Sandbox, password: st
 
 
 @contextmanager
-def isolated_postgres(bin_dir: Path, *, case: Literal["TC-DB-002", "mode_a"]) -> Iterator[Sandbox]:
-    """同步模块夹具在事件循环外启停服务。异常时保留未确认回收的独立目录。"""
+def isolated_postgres(
+    bin_dir: Path, *, case: Literal["TC-DB-002", "mode_a", "mode_b"]
+) -> Iterator[Sandbox]:
+    """同步夹具在事件循环外启停服务。异常时保留未确认回收的独立目录。"""
     exe = ".exe" if os.name == "nt" else ""
     initdb = bin_dir / f"initdb{exe}"
     ctl = bin_dir / f"pg_ctl{exe}"
@@ -218,7 +220,8 @@ def isolated_postgres(bin_dir: Path, *, case: Literal["TC-DB-002", "mode_a"]) ->
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     check_roles = case == "TC-DB-002"
-    cluster = ("tc002_" if check_roles else "mode_a_") + secrets.token_hex(12)
+    prefix = {"TC-DB-002": "tc002_", "mode_a": "mode_a_", "mode_b": "mode_b_"}[case]
+    cluster = prefix + secrets.token_hex(12)
     root = Path(tempfile.mkdtemp(prefix=cluster + "_"))
     data = root / "data"
     record = root / "allocation.json"

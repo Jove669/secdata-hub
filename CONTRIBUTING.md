@@ -1,8 +1,8 @@
 # 贡献指南
 
-> 文档版本：V1.2
+> 文档版本：V1.3
 > 文档状态：部分实现
-> 最后更新：2026-12-18
+> 最后更新：2026-12-19
 > 上级索引：[文档地图](docs/INDEX.md)
 
 > 这是一个**求职作品集项目**（见 [docs/PROJECT_CHARTER.md](docs/PROJECT_CHARTER.md)），不是商业化产品。
@@ -21,7 +21,7 @@
 ## 2. 开发环境
 
 ```bash
-# 前置：Python >= 3.11、Node >= 20、Docker（可选，跑集成测试需要）
+# 前置：Python >= 3.11、Node >= 20、Docker（可选，用于 Compose 环境）
 
 cp .env.example .env
 python -m pip install -e ".[dev]"        # 四进程共用的分发包
@@ -37,6 +37,8 @@ docker compose -f deploy/docker-compose.yml up -d postgres redis
 ./scripts/migrate.sh upgrade head
 # 集成测试另用独立环境，禁止直接复用上述开发实例
 ```
+
+[独立 PostgreSQL 测试](docs/TEST_PLAN.md#81-后端pytest)可直接使用可信的本机 PostgreSQL 16 二进制目录。显式开启集成测试并传入 `--pg-bin`，由夹具创建和回收临时实例，无需 Docker 或常驻数据库服务。
 
 按[探活配置](docs/TEST_PLAN.md#81-后端pytest)核实目标后，使用独立登记和本次运行清单运行[三条探活](docs/TEST_PLAN.md#环境与代理用例)。
 
@@ -131,6 +133,7 @@ PR 模板会要求你勾选这几项，逐条都真实：
 
 ## 变更记录
 
+- 2026-12-19 · V1.3 · 区分本机 PostgreSQL 临时实例和 Compose 的运行条件。
 - 2026-12-18 · V1.2 · 分开开发启动与隔离探活的命令入口。
 
 - 2026-12-16 · V1.1 · 同步协作分工和工作分支备份要求，统一引用提交规范。
