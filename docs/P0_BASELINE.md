@@ -1,6 +1,6 @@
 # P0 工程初始化交付说明
 
-> 文档版本：V1.18
+> 文档版本：V1.19
 > 文档状态：部分实现
 > 最后更新：2026-12-20
 > 上级索引：[INDEX.md](INDEX.md)
@@ -211,7 +211,7 @@ flowchart TD
 
 ### 2.5 数据流（P0 视角）
 
-**请求内**　当前 [请求 ID 中间件](../backend/app/main.py) 直接使用非空 `X-Request-Id` 或生成 UUID，绑定上下文，调用下游并在正常返回时设置响应头。格式校验、异常响应头和 `trace_id` 尚未按 DEC-018 验收。
+**请求内**　初版 [请求 ID 中间件](../backend/app/main.py) 直接使用非空 `X-Request-Id` 或生成 UUID，绑定上下文，调用下游并在正常返回时设置响应头。2026-12-20 已按 DEC-018 补验[请求 ID 校验](TEST_PLAN.md#请求编号验证)，未处理异常的响应头和 `trace_id` 待验。
 
 **进程启动**：`lifespan` 是唯一初始化点——`configure_logging → init_engine → init_redis → 记录 backend_started`；退出时逆序 `dispose_redis → dispose_engine`。这样保证"引擎未初始化时 `/healthz` 仍 200、`/readyz` 明确 503"，而不是启动即崩。
 
@@ -384,7 +384,7 @@ P0-12 的 PR 和主分支 CI 均已通过，范围见 [TEST_PLAN §8.3](TEST_PLA
 | P0-04 真实 PG 迁移 | 仅有离线 SQL 记录 | P0.6-07 按 [TC-DB-011~012](TEST_PLAN.md#数据库隔离验收) 核对实际目标，在 C 模式独立空库依次执行 `./scripts/migrate.sh upgrade head`、`./scripts/migrate.sh downgrade base`、再次升级，记录各步版本、失败处理和回收结果 |
 | 集成测试 3 条 | 历史运行跳过或排除 | 按 [TC-ENV-001~003](TEST_PLAN.md#环境与代理用例) 核实实际目标、三条测试节点和运行结果，再从独立 HTTP 客户端访问 8000。进程内测试无法证明真实端口可用 |
 | 前端开发服务器与代理 | 已验证构建，代理未实测 | 按 [TC-ENV-004~005](TEST_PLAN.md#环境与代理用例) 在 5173 严格绑定端口，对照直连和代理的 P0 404、请求 ID 与后端日志，验证后端不可达及恢复 |
-| P0-09 日志处理 | [现有处理器](../backend/app/core/logging.py) 可格式化异常，未见统一过滤与追踪 ID。请求 ID 尚未校验 | 按 [ADR-007](adr/ADR-007-safe-logging-and-errors.md) 实施，06-B 验证 TC-SEC-001 和 TC-LOG-001~010 |
+| P0-09 日志处理 | [现有处理器](../backend/app/core/logging.py) 可格式化异常，未见统一过滤与追踪 ID。请求 ID 已校验，独立追踪待实现 | 按 [ADR-007](adr/ADR-007-safe-logging-and-errors.md) 实施，06-B 验证 TC-SEC-001 和 TC-LOG-001~010 |
 | 探针真实故障 | [TC-LOG-006](TEST_PLAN.md#就绪探针单元验证) 已验证未初始化和合成驱动异常下的固定详情、逐项状态与 503 | 07 用真实依赖补验 TC-LOG-011 的故障、超时、输出与恢复 |
 | 开发脚本 | [dev.sh](../scripts/dev.sh) 通过子串排除状态，查询失败可能被吞掉，等待耗尽仍打印就绪，输出包含固定连接串 | 06-C 验证 TC-DEV-001~010，修复假成功和输出问题，07 复验真实服务 |
 | 配置与已有卷 | [示例](../.env.example)的两处密码占位值相同，删卷提示有误。backend 仍接收整份环境文件并复用初始化身份 | 06-A 按[角色分工](adr/ADR-006-test-database-isolation.md#测试库分权)核验，06-C 分离注入并校正旧卷说明，07 验实际身份与数据保留 |
@@ -398,6 +398,7 @@ P0-12 的 PR 和主分支 CI 均已通过，范围见 [TEST_PLAN §8.3](TEST_PLA
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-20 | V1.19 | 请求 ID 校验通过，P0-09 保留追踪和日志保护等未结项 |
 | 2026-12-20 | V1.18 | 探针响应完成单元验证，真实依赖故障仍待验证 |
 | 2026-12-20 | V1.17 | P0-05 已验收，保留 P0-04、09 和真实服务等未结项 |
 | 2026-12-20 | V1.16 | 更新清理与中断实测，保留分层覆盖率验收 |

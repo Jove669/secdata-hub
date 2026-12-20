@@ -6,6 +6,7 @@ P0 只挂载运维探针与空的 /api/v1 聚合器；不含任何业务端点�
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -23,6 +24,25 @@ from app.core.logging import configure_logging, get_logger, request_id_ctx
 from app.core.redis_client import dispose_redis, init_redis
 
 log = get_logger(__name__)
+
+_REQUEST_ID = re.compile(
+    r"req-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*"
+    r"|[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"
+)
+
+
+def _resolve_request_id(request: Request) -> str:
+    """只接受单一合法值。重复、超长和格式错误一律整体替换。"""
+    values = request.headers.getlist("X-Request-Id")
+    if len(values) == 1 and len(values[0]) <= 64 and _REQUEST_ID.fullmatch(values[0]):
+        return values[0]
+
+    rid = str(uuid.uuid4())
+    # 原地更新，让当前请求缓存的 Headers 与下游路由都只看到新编号。
+    headers = request.headers.mutablecopy()
+    headers["X-Request-Id"] = rid
+    request.scope["headers"][:] = headers.raw
+    return rid
 
 
 @asynccontextmanager
@@ -59,18 +79,6 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    @app.middleware("http")
-    async def request_id_middleware(request: Request, call_next: Any) -> Response:
-        """为每个请求生成/透传 X-Request-Id，并绑定到日志上下文。"""
-        rid = request.headers.get("X-Request-Id") or str(uuid.uuid4())
-        token = request_id_ctx.set(rid)
-        try:
-            response: Response = await call_next(request)
-        finally:
-            request_id_ctx.reset(token)
-        response.headers["X-Request-Id"] = rid
-        return response
-
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -79,6 +87,18 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
         expose_headers=["X-Request-Id"],
     )
+
+    # 后注册的中间件先执行，确保 CORS 预检直接返回时也有请求编号。
+    @app.middleware("http")
+    async def request_id_middleware(request: Request, call_next: Any) -> Response:
+        rid = _resolve_request_id(request)
+        token = request_id_ctx.set(rid)
+        try:
+            response: Response = await call_next(request)
+        finally:
+            request_id_ctx.reset(token)
+        response.headers["X-Request-Id"] = rid
+        return response
 
     app.include_router(ops_router)  # /healthz /readyz
     app.include_router(api_v1_router)  # /api/v1（P0 为空）
