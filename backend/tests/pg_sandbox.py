@@ -30,6 +30,7 @@ _CLIENTS = (
     "qa_schema",
     "qa_cross",
 )
+_Case = Literal["TC-DB-002", "TC-DB-010", "mode_a", "mode_b"]
 
 
 @dataclass(frozen=True)
@@ -101,6 +102,18 @@ async def _identity(conn, cluster: str, name: str, owner: str) -> DatabaseIdenti
     )
 
 
+async def _create_target(manager: asyncpg.Connection, cluster: str) -> DatabaseIdentity:
+    # CREATE 本身裁决同名竞争。只有创建成功的调用方才能登记 OID。
+    try:
+        await manager.execute("CREATE DATABASE qa_run ALLOW_CONNECTIONS false")
+    except asyncpg.DuplicateDatabaseError:
+        raise IdentityError("database_exists") from None
+    target = await _identity(manager, cluster, "qa_run", "qa_manager")
+    await manager.execute("REVOKE ALL ON DATABASE qa_run FROM PUBLIC")
+    await manager.execute("ALTER DATABASE qa_run ALLOW_CONNECTIONS true")
+    return target
+
+
 async def _prepare(port: int, cluster: str, passwords: dict[str, str], *, check_roles: bool):
     control = None
     async with _session(port, "postgres", "qa_init", passwords, cluster) as admin:
@@ -139,10 +152,7 @@ async def _prepare(port: int, cluster: str, passwords: dict[str, str], *, check_
             """)
     async with _session(port, "postgres", "qa_manager", passwords, cluster) as manager:
         await verify_identity(manager, maintenance, "qa_manager", "manager")
-        await manager.execute("CREATE DATABASE qa_run ALLOW_CONNECTIONS false")
-        target = await _identity(manager, cluster, "qa_run", "qa_manager")
-        await manager.execute("REVOKE ALL ON DATABASE qa_run FROM PUBLIC")
-        await manager.execute("ALTER DATABASE qa_run ALLOW_CONNECTIONS true")
+        target = await _create_target(manager, cluster)
     async with _session(port, "qa_run", "qa_manager", passwords, cluster) as owner:
         await verify_identity(owner, target, "qa_manager", "manager")
         await owner.execute("GRANT CREATE ON SCHEMA public TO qa_migrate")
@@ -172,24 +182,110 @@ async def confirm_ownership(conn: asyncpg.Connection, target: DatabaseIdentity) 
         raise IdentityError("cleanup_ownership")
 
 
-async def _release(maintenance: DatabaseIdentity, sandbox: Sandbox, password: str) -> None:
-    cluster = maintenance.cluster_name
-    async with _session(
-        sandbox.port, "postgres", "qa_manager", {"qa_manager": password}, cluster
-    ) as manager:
-        await verify_identity(manager, maintenance, "qa_manager", "manager")
-        if sandbox.target.database != "qa_run" or sandbox.target.cluster_name != cluster:
+async def _target_present(manager: asyncpg.Connection, target: DatabaseIdentity) -> bool:
+    # 改名和同名替换都必须继续核对归属，只有名字、OID 同时消失才确认已回收。
+    return await manager.fetchval(
+        "SELECT EXISTS (SELECT FROM pg_catalog.pg_database WHERE datname=$1 OR oid=$2)",
+        target.database,
+        target.database_oid,
+    )
+
+
+async def _drop_target(manager: asyncpg.Connection, target: DatabaseIdentity) -> None:
+    if target.database != "qa_run":
+        raise IdentityError("cleanup_ownership")
+    await confirm_ownership(manager, target)
+    if await manager.fetchval(
+        "SELECT EXISTS (SELECT FROM pg_catalog.pg_stat_activity WHERE datid = $1)",
+        target.database_oid,
+    ):
+        raise IdentityError("cleanup_busy")
+    # 不使用 FORCE。复核后若有新连接，仍由 PostgreSQL 拒绝删除。
+    await manager.execute("DROP DATABASE qa_run")
+
+
+@dataclass
+class _Allocation:
+    """仅由资源管理进程持有。文件是复核依据，不能单独授权回收。"""
+
+    sandbox: Sandbox
+    maintenance: DatabaseIdentity
+    password: str = field(repr=False)
+    record: Path
+    created: dict
+    state: str = field(default="created", init=False)
+
+    @asynccontextmanager
+    async def manager(self) -> AsyncIterator[asyncpg.Connection]:
+        async with _session(
+            self.sandbox.port,
+            "postgres",
+            "qa_manager",
+            {"qa_manager": self.password},
+            self.maintenance.cluster_name,
+        ) as manager:
+            await verify_identity(manager, self.maintenance, "qa_manager", "manager")
+            yield manager
+
+    def _check_record(self, expected: str) -> None:
+        if self.state != expected or self.created["pid"] != os.getpid():
+            raise IdentityError("cleanup_state")
+        current = {**self.created, "state": expected}
+        try:
+            matches = json.loads(self.record.read_bytes()) == current
+        except (OSError, ValueError):
+            matches = False
+        if not matches:
+            raise IdentityError("cleanup_record")
+
+    def _transition(self, expected: str, state: str) -> None:
+        self._check_record(expected)
+        # 状态切换不会把凭证写入磁盘，也不会在中断时留下半份登记。
+        _write_record(self.record, {**self.created, "state": state})
+        self.state = state
+
+    async def mark_pending(self) -> None:
+        await asyncio.to_thread(self._transition, "created", "pending_review")
+
+    async def release(self, *, recover: bool = False) -> None:
+        # 先留待核验记录。即使 DROP 的结果因断连无法确认，也不得当成已回收。
+        if recover:
+            await asyncio.to_thread(self._check_record, "pending_review")
+        else:
+            await self.mark_pending()
+        target = self.sandbox.target
+        if (
+            target.database != "qa_run"
+            or target.cluster_name != self.maintenance.cluster_name
+            or self.created["target"] != target.model_dump()
+        ):
             raise IdentityError("cleanup_ownership")
-        await confirm_ownership(manager, sandbox.target)
-        await manager.execute("DROP DATABASE qa_run")
-        if await manager.fetchval("SELECT EXISTS (SELECT FROM pg_database WHERE datname='qa_run')"):
-            raise IdentityError("cleanup_incomplete")
+        async with self.manager() as manager:
+            if not recover or await _target_present(manager, target):
+                await _drop_target(manager, target)
+                if await _target_present(manager, target):
+                    raise IdentityError("cleanup_incomplete")
+        await asyncio.to_thread(self._transition, "pending_review", "released")
+
+
+def _write_record(record: Path, entry: dict) -> None:
+    temporary = record.with_suffix(".tmp")
+    with temporary.open("x", encoding="utf-8") as output:
+        json.dump(entry, output)
+    temporary.replace(record)
 
 
 @contextmanager
 def isolated_postgres(
     bin_dir: Path, *, case: Literal["TC-DB-002", "mode_a", "mode_b"]
 ) -> Iterator[Sandbox]:
+    """应用测试只取得分配的应用身份。"""
+    with _managed_postgres(bin_dir, case=case) as allocation:
+        yield allocation.sandbox
+
+
+@contextmanager
+def _managed_postgres(bin_dir: Path, *, case: _Case) -> Iterator[_Allocation]:
     """同步夹具在事件循环外启停服务。异常时保留未确认回收的独立目录。"""
     exe = ".exe" if os.name == "nt" else ""
     initdb = bin_dir / f"initdb{exe}"
@@ -219,8 +315,13 @@ def isolated_postgres(
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    check_roles = case == "TC-DB-002"
-    prefix = {"TC-DB-002": "tc002_", "mode_a": "mode_a_", "mode_b": "mode_b_"}[case]
+    check_roles = case in {"TC-DB-002", "TC-DB-010"}
+    prefix = {
+        "TC-DB-002": "tc002_",
+        "TC-DB-010": "tc010_",
+        "mode_a": "mode_a_",
+        "mode_b": "mode_b_",
+    }[case]
     cluster = prefix + secrets.token_hex(12)
     root = Path(tempfile.mkdtemp(prefix=cluster + "_"))
     data = root / "data"
@@ -260,26 +361,33 @@ def isolated_postgres(
             "state": state,
             "target": target.model_dump() if target else None,
         }
-        record.write_text(json.dumps(entry), encoding="utf-8")
+        _write_record(record, entry)
         return entry
 
     register("starting")
+    allocation = None
     try:
         run(ctl, "-D", data, "-l", root / "server.log", "-w", "-t", "25", "start")
         maintenance, sandbox = asyncio.run(
             _prepare(port, cluster, passwords, check_roles=check_roles)
         )
         created = register("created", sandbox.target)
+        allocation = _Allocation(sandbox, maintenance, passwords["qa_manager"], record, created)
         try:
-            yield sandbox
+            yield allocation
         finally:
-            if json.loads(record.read_bytes()) != created:
-                raise IdentityError("cleanup_record")
-            asyncio.run(_release(maintenance, sandbox, passwords["qa_manager"]))
-            register("released", sandbox.target)
+            if allocation.state == "created":
+                asyncio.run(allocation.release())
+        if allocation.state != "released":
+            raise IdentityError("cleanup_pending")
     finally:
+        if root.resolve() != root or root.parent != Path(tempfile.gettempdir()).resolve():
+            raise IdentityError("cleanup_directory")
         if (data / "postmaster.pid").exists():
             run(ctl, "-D", data, "-m", "smart", "-w", "-t", "25", "stop")
-    if root.resolve() != root or root.parent != Path(tempfile.gettempdir()).resolve():
-        raise IdentityError("cleanup_directory")
-    shutil.rmtree(root)
+        elif allocation is not None:
+            raise IdentityError("cleanup_stop_unconfirmed")
+        # 测试体抛错也要完成收尾。未确认回收或停服失败时保留现场。
+        if allocation is not None and allocation.state == "released":
+            allocation._check_record("released")
+            shutil.rmtree(root)

@@ -1,8 +1,8 @@
 # 变更记录
 
-> 文档版本：V1.10
+> 文档版本：V1.11
 > 文档状态：部分实现
-> 最后更新：2026-12-19
+> 最后更新：2026-12-20
 > 上级索引：[文档地图](docs/INDEX.md)
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
@@ -14,6 +14,7 @@
 
 ### 测试
 
+- 2026-12-20 · V1.11 · [测试库回收](backend/tests/pg_sandbox.py)增加待核验登记和重连复查，验证应用子进程中断与删除前后断连。
 - 2026-12-19 · V1.10 · [并行隔离测试](backend/tests/integration/test_pg_parallel.py)验证两个进程可在独立临时实例中写入相同主键，任一实例回收后另一实例仍可读写。
 - 2026-12-19 · V1.9 · [模式 B 测试](backend/tests/integration/test_pg_commit.py)验证主键竞争中等待方在锁释放后可继续写入，等待超时后整笔回滚，无遗留锁。
 - 2026-12-19 · V1.8 · [模式 B 测试](backend/tests/integration/test_pg_commit.py)验证两条连接分别提交和回滚后，第三条连接只读到已提交的数据。补充独立 PostgreSQL 测试的本机运行条件。

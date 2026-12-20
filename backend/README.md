@@ -1,8 +1,8 @@
 # backend —— 管理 API
 
-> 文档版本：V1.25
+> 文档版本：V1.26
 > 文档状态：部分实现
-> 最后更新：2026-12-19
+> 最后更新：2026-12-20
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
 
 已实现 FastAPI 探针、异步数据库和 Redis 基础配置及 Alembic 空基线。`/api/v1` 暂无业务路由，P1 起逐步实现。
@@ -86,6 +86,8 @@ tests/                 # unit / integration / e2e
 
 [并行隔离测试](tests/integration/test_pg_parallel.py)由 Pytest 启动两个独立进程，各自创建一个临时 PostgreSQL 实例。两组相同主键可以同时写入，交换写入和回收顺序后仍各自独立。测试需要同时运行两个本机实例，复跑方式见 [TEST_PLAN §8.1](../docs/TEST_PLAN.md#81-后端pytest)。
 
+[回收故障测试](tests/integration/test_pg_cleanup.py)在一次性实例核对登记、库身份、占用连接和对照库。资源管理进程仍在时可复核应用子进程中断或管理连接断开后的结果。管理进程退出后不要按目录前缀清理，按 [ADR-006](../docs/adr/ADR-006-test-database-isolation.md#运行前与清理前的保护) 保留登记并核实归属。
+
 按 [ADR-006](../docs/adr/ADR-006-test-database-isolation.md) 选择事务模式。常规写入由夹具管理外层事务，应用会话绑定同一连接并使用保存点。需要验证审计提交、锁竞争或跨连接可见性时使用每例独立库。迁移验证另用独立空库。退出时恢复依赖覆盖并释放连接，清理前复核归属。验收与报告见 [TEST_PLAN §3.9](../docs/TEST_PLAN.md#数据库隔离验收) 和 §8.1。
 
 ### P0 真实服务验收（待运行）
@@ -100,6 +102,7 @@ tests/                 # unit / integration / e2e
 
 ## 变更记录
 
+- 2026-12-20 · V1.26 · 增加回收故障测试与管理进程中断时的限制。
 - 2026-12-19 · V1.25 · 增加并行隔离测试入口及运行条件。
 - 2026-12-19 · V1.24 · 更新模式 B 主键竞争与等待超时的实测范围。
 - 2026-12-19 · V1.23 · 增加模式 B 提交对照的运行入口。
