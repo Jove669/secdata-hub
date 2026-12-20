@@ -32,8 +32,9 @@ async def healthz() -> dict[str, Any]:
 
 @router.get("/readyz", summary="就绪探针（检查 PG + Redis）")
 async def readyz(response: Response) -> dict[str, Any]:
-    db_ok, db_detail = await check_database()
-    redis_ok, redis_detail = await check_redis()
+    # 公开响应只根据检查结果生成，不能透传驱动或内部诊断文本。
+    db_ok, _ = await check_database()
+    redis_ok, _ = await check_redis()
 
     ready = db_ok and redis_ok
     if not ready:
@@ -42,7 +43,7 @@ async def readyz(response: Response) -> dict[str, Any]:
     return {
         "status": "ready" if ready else "not_ready",
         "dependencies": {
-            "postgres": {"ok": db_ok, "detail": db_detail},
-            "redis": {"ok": redis_ok, "detail": redis_detail},
+            "postgres": {"ok": db_ok, "detail": "ok" if db_ok else "unavailable"},
+            "redis": {"ok": redis_ok, "detail": "ok" if redis_ok else "unavailable"},
         },
     }

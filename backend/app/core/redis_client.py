@@ -37,10 +37,11 @@ async def dispose_redis() -> None:
 
 
 async def check_redis() -> tuple[bool, str]:
-    """就绪探针：PING。返回 (是否可用, 说明)。不抛异常。"""
+    """执行 PING。失败只返回固定状态，避免暴露驱动和连接信息。"""
     try:
         client = get_redis()
-        await client.ping()
+        if not await client.ping():
+            return False, "unavailable"
         return True, "ok"
-    except Exception as exc:
-        return False, f"{type(exc).__name__}: {exc}"
+    except Exception:
+        return False, "unavailable"

@@ -1,8 +1,8 @@
 # SecData Hub API 接口规范
 
-> 文档版本：V1.17
-> 文档状态：设计草案（未实现）
-> 最后更新：2026-12-16
+> 文档版本：V1.18
+> 文档状态：部分实现
+> 最后更新：2026-12-20
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　数据结构：[DATA_MODEL.md](DATA_MODEL.md)
 
 本文件是**对外契约**。接口行为一旦实现，本文件必须与代码一致；行为变更先改本文件并记录，再改代码。FastAPI 自动生成的 OpenAPI 是本文档的机械视图，**业务语义、错误码、权限要求以本文件为准**。
@@ -802,7 +802,7 @@ Syslog 的 `delivered` 仅表示本地发送完成。`lastHttpStatus`、`httpSta
 | GET | `/metrics` | 无（仅内网） | 内网 | 不适用 | Prometheus 文本格式 |
 | POST | `/ingest/{pathToken}` | 路径 token | 登记端点 | 不适用 | Collector 的 HTTP Webhook 接入（**在 collector 进程，不在 backend**） |
 
-**探针契约（P0-09 待收紧）**　`/healthz` 继续只检查进程存活，不查询外部服务。`/readyz` 须保留 `postgres` 与 `redis` 两个条目。各项只能返回布尔值 `ok` 和固定 `detail`，成功为 `ok`，失败、未初始化或超时均为 `unavailable`。两项都成功返回 200 和 `ready`，任一失败返回 503 和 `not_ready`。不得透传异常类型、连接信息、驱动文本或内部路径。以下为目标格式，当前实现仍可能包含原始异常。
+**探针契约（P0-09）**　`/healthz` 继续只检查进程存活，不查询外部服务。`/readyz` 须保留 `postgres` 与 `redis` 两个条目。各项只能返回布尔值 `ok` 和固定 `detail`，成功为 `ok`，失败、未初始化或超时均为 `unavailable`。两项都成功返回 200 和 `ready`，任一失败返回 503 和 `not_ready`。不得透传异常类型、连接信息、驱动文本或内部路径。以下示例展示 PostgreSQL 故障、Redis 正常时的 503 响应。
 
 ```json
 {
@@ -866,6 +866,7 @@ Syslog 的 `delivered` 仅表示本地发送完成。`lastHttpStatus`、`httpSta
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-20 | V1.18 | §9 按 DEC-018 从依赖状态生成固定详情，保留 200、503 和原有字段 |
 | 2026-12-16 | V1.17 | DEC-029 明确只读隔离查询、处置字段及指标 |
 | 2026-12-16 | V1.16 | DEC-028 明确发布预期、发布人、返回结果和异常重查 |
 | 2026-12-16 | V1.15 | DEC-027 明确绑定历史查询、预期 ID 和回滚目标 |

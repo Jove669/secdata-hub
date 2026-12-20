@@ -1,6 +1,6 @@
 # backend —— 管理 API
 
-> 文档版本：V1.27
+> 文档版本：V1.28
 > 文档状态：部分实现
 > 最后更新：2026-12-20
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
@@ -66,10 +66,10 @@ tests/                 # unit / integration / e2e
 
 [Syslog 目标配置](../docs/API_SPEC.md#syslog-目标配置)只允许 JSON。服务端校验租户、允许的地址与端口、配置版本、长度和超时，拒绝凭证及额外配置。API 不拼装或转发生产报文。P6-07 的合成测试须区别于真实投递，响应不得宣称 UDP 对端已收到。
 
-## 运行日志与异常（[ADR-007](../docs/adr/ADR-007-safe-logging-and-errors.md)，待实现）
+## 运行日志与异常（[ADR-007](../docs/adr/ADR-007-safe-logging-and-errors.md)，部分实现）
 
 - 按 API_SPEC §1 校验请求 ID，异常分支也须返回有效响应头。服务端独立生成追踪 ID，上下文在取消和异常时同样恢复。成功 JSON 返回两种 ID，错误只返回请求 ID。
-- [就绪探针](app/api/health.py) 当前会传出驱动返回的详情。目标契约只允许 `ok` 与 `unavailable` 两种详情，保留逐项状态和 200 / 503。`/healthz` 不查依赖。
+- `GET /healthz` 只确认 FastAPI 能响应。[`GET /readyz`](app/api/health.py) 还要检查 PostgreSQL 和 Redis，两者都正常才返回 200，任一不可用返回 503。每项 `detail` 仅为 `ok` 或 `unavailable`。已通过[合成故障单测](../docs/TEST_PLAN.md#就绪探针单元验证)，真实故障留到 07。
 - 检查 structlog、标准日志、Uvicorn 访问与错误日志、驱动和启动失败路径。禁止原始异常、SQL 及参数或调试页。运行日志失败不改变业务结果，必需审计失败遵守 ADR-005。验收见 [TC-LOG](../docs/TEST_PLAN.md#日志与异常安全验收)。
 
 ## 数据库测试（已验证独立实例分权）
@@ -104,6 +104,7 @@ tests/                 # unit / integration / e2e
 
 ## 变更记录
 
+- 2026-12-20 · V1.28 · 区分存活和就绪，说明探针详情限制及验证范围。
 - 2026-12-20 · V1.27 · 补充后端分层报告入口和范围。
 - 2026-12-20 · V1.26 · 增加回收故障测试与管理进程中断时的限制。
 - 2026-12-19 · V1.25 · 增加并行隔离测试入口及运行条件。
