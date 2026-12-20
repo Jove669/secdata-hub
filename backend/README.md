@@ -1,6 +1,6 @@
 # backend —— 管理 API
 
-> 文档版本：V1.26
+> 文档版本：V1.27
 > 文档状态：部分实现
 > 最后更新：2026-12-20
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
@@ -90,6 +90,8 @@ tests/                 # unit / integration / e2e
 
 按 [ADR-006](../docs/adr/ADR-006-test-database-isolation.md) 选择事务模式。常规写入由夹具管理外层事务，应用会话绑定同一连接并使用保存点。需要验证审计提交、锁竞争或跨连接可见性时使用每例独立库。迁移验证另用独立空库。退出时恢复依赖覆盖并释放连接，清理前复核归属。验收与报告见 [TEST_PLAN §3.9](../docs/TEST_PLAN.md#数据库隔离验收) 和 §8.1。
 
+按[后端分层覆盖率](../docs/TEST_PLAN.md#后端分层覆盖率)分别运行单元和独立 PostgreSQL 测试。`tmp/coverage/unit/` 与 `tmp/coverage/integration/` 各自保存原始数据、`term-missing.txt` 和 `coverage.xml`，仅供本机复核。报告保留三个数据面进程入口，三条联合探活留到 07。
+
 ### P0 真实服务验收（待运行）
 
 [现有 HTTP 客户端](tests/conftest.py) 使用 `ASGITransport`，不监听端口，也不触发 lifespan。第三条探活自行初始化数据库与 Redis。按 [TC-ENV-002~003](../docs/TEST_PLAN.md#环境与代理用例) 先查三条测试的执行节点，再用独立网络客户端访问 8000 上的 `/healthz` 与 `/readyz`。另按 TC-LOG-011 验证依赖失效、超时、恢复及安全输出。
@@ -102,6 +104,7 @@ tests/                 # unit / integration / e2e
 
 ## 变更记录
 
+- 2026-12-20 · V1.27 · 补充后端分层报告入口和范围。
 - 2026-12-20 · V1.26 · 增加回收故障测试与管理进程中断时的限制。
 - 2026-12-19 · V1.25 · 增加并行隔离测试入口及运行条件。
 - 2026-12-19 · V1.24 · 更新模式 B 主键竞争与等待超时的实测范围。

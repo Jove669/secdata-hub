@@ -1,6 +1,6 @@
 # 依赖清单
 
-> 文档版本：V1.24
+> 文档版本：V1.25
 > 文档状态：部分实现
 > 最后更新：2026-12-20
 > 上级索引：[INDEX.md](INDEX.md)　｜　规则来源：[AGENTS.md](../AGENTS.md) §2.1
@@ -63,7 +63,7 @@
 |---|---|---|---|---|
 | pytest | 后端单元 + 集成测试 | P0 | ✅ 已引入 | **后端测试的唯一运行器**；P0 实测 14 passed / 3 skipped |
 | pytest-asyncio | 异步用例（`asyncio_mode=auto`） | P0 | ✅ 已引入 | 需显式 `asyncio_default_fixture_loop_scope` |
-| pytest-cov | 覆盖率 | P0 | ✅ 已引入 | 配置待补，分层出具缺行和 XML 报告。P5 后收集基线，门槛待 P8 定 |
+| pytest-cov | 覆盖率 | P0 | ✅ 已引入 | [分层缺行与 XML](TEST_PLAN.md#后端分层覆盖率) 已实测。`source_dirs` 需要其依赖 coverage.py ≥7.8。P5 后收集基线，门槛待 P8 定 |
 | httpx | ASGI 内联客户端与真实 HTTP 请求 | P0 | ✅ 已引入 | 现有 `ASGITransport` 不起端口。07 另用普通网络客户端验证实际服务，待实测 |
 | ruff | Python lint + format | P0 | ✅ 已引入 | 替代 black+flake8+isort；需 `known-first-party` 声明四包 |
 | Playwright Chromium 二进制 | E2E 浏览器 | P1 | ✅ 已确认 | 约 150 MB；CI 需缓存 |
@@ -117,6 +117,7 @@ P0.6-06-A 按[测试库分权](adr/ADR-006-test-database-isolation.md#测试库�
 
 | 日期 | 变更 | 决策 |
 |---|---|---|
+| 2026-12-20 | P0-05 用现有 pytest-cov 7.1.0 和 coverage.py 7.18.0 验证四个模块，无依赖增减 | [实测](TEST_PLAN.md#后端分层覆盖率) |
 | 2026-12-20 | TC-DB-010 使用既有 asyncpg、PostgreSQL 系统视图与 Python 标准库，无依赖增减 | [实测](TEST_PLAN.md#81-后端pytest) |
 | 2026-12-19 | TC-DB-009 复用 Python 标准库 `multiprocessing`、`concurrent.futures` 与既有 PostgreSQL 测试环境，无依赖增减 | [实测](TEST_PLAN.md#81-后端pytest) |
 | 2026-12-19 | TC-DB-008 使用标准库 asyncio.TaskGroup 和 PostgreSQL 内置的 pg_blocking_pids、pg_locks 与 lock_timeout，无依赖增减 | [实测](TEST_PLAN.md#81-后端pytest) |

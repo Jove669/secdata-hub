@@ -82,6 +82,16 @@ markers = [
   "e2e: 需要完整栈（compose 全起）",
 ]
 
+[tool.coverage.run]
+# 按目录发现未导入的模块，并保留 XML 中三个同名入口的完整相对路径。
+source_dirs = ["backend/app", "collector", "processor", "dispatcher"]
+relative_files = true
+omit = ["*/tests/*", "*/migrations/*", "*/.venv/*", "*/generated/*"]
+
+[tool.coverage.report]
+precision = 2
+show_missing = true
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"

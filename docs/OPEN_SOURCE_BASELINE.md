@@ -1,6 +1,6 @@
 # 开源门面与初期规范化：实施方案与落地状态
 
-> 文档版本：V1.6
+> 文档版本：V1.7
 > 文档状态：部分实现
 > 最后更新：2026-12-20
 > 上级索引：[INDEX.md](INDEX.md)　｜　定位：[PROJECT_CHARTER.md](PROJECT_CHARTER.md)　｜　版本记录：[CHANGELOG.md](../CHANGELOG.md) 0.2.0
@@ -171,12 +171,13 @@ python -c "import tomllib;d=tomllib.load(open('pyproject.toml','rb'));print(d['p
 | 仓库 topics | C1 尚未补齐 | 按 §1 清单核对 |
 | `docker compose config` 对必填变量的报错行为 | 本机无 Docker | 装 Docker 后跑一次 `docker compose -f deploy/docker-compose.yml config`（不设 `POSTGRES_PASSWORD` 时应报错） |
 | Push protection | C4 尚未单独核验，分支保护已有 §1.1 的验证记录 | 在仓库后台单独确认 |
-| 覆盖率 | 未设阈值，报告配置待补 | P5 后收集基线，P8-01 定门槛 |
+| 覆盖率 | [本地分层报告](TEST_PLAN.md#后端分层覆盖率)已验，CI 未设阈值 | P5 后收集基线，P8-01 定门槛 |
 
 ## 变更记录
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-20 | V1.7 | 更新本地覆盖率报告状态，CI 范围和阈值计划不变 |
 | 2026-12-20 | V1.6 | 同步按风险分工、独立评审与整合验证要求 |
 | 2026-12-19 | V1.5 | 单列本机独立 PostgreSQL 测试，CI 范围不变 |
 | 2026-12-18 | V1.4 | 更新手动探活入口，CI 范围不变 |

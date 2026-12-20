@@ -1,6 +1,6 @@
 # SecData Hub 测试规范与验收
 
-> 文档版本：V1.35
+> 文档版本：V1.36
 > 文档状态：部分实现
 > 最后更新：2026-12-20
 > 上级索引：[INDEX.md](INDEX.md)　｜　要求来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 14 章　｜　关键行为：[ARCHITECTURE.md](ARCHITECTURE.md) §5–6
@@ -836,10 +836,10 @@ python -m pip install -e ".[dev]"        # 首次
 python -m pytest -q -m unit              # 显式只跑单元测试
 # 集成探活按下文准备隔离环境，执行 §3.12 的三条探活命令
 python -m pytest -q -m e2e               # 接口级端到端（需全栈，不经浏览器）
-python -m pytest -q -m unit --cov=app --cov=processor --cov=collector --cov=dispatcher --cov-report=term-missing
+# 两层独立报告见下文「后端分层覆盖率」
 ```
 
-当前 `pyproject.toml` 仅从 `backend/tests` 收集用例，`addopts` 为 `-ra`。不指定 `-m` 时也会收集集成测试，未启用 `SECDATA_INTEGRATION` 时会跳过 3 条探活、17 条 PostgreSQL 分权用例和 3 条模式 A 事务用例。`-m unit` 会将其排除。接口 E2E 是后续阶段的执行命令。
+当前 `pyproject.toml` 仅从 `backend/tests` 收集用例，`addopts` 为 `-ra`。不指定 `-m` 时也会收集集成测试，未启用 `SECDATA_INTEGRATION` 时会跳过 3 条探活和 40 条独立 PostgreSQL 用例。`-m unit` 会将其排除。接口 E2E 是后续阶段的执行命令。
 
 **探活配置**　由隔离环境负责人签发两份独立的 UTF-8 TOML 文件，均放在仓库外。登记只读，运行清单仅本次使用者可读，用后撤销凭证并清理。以下为登记格式示意，示例值不代表已分配资源。
 
@@ -957,9 +957,43 @@ python -c "import os,sys,pytest; os.environ['SECDATA_INTEGRATION']='1'; sys.exit
 - 两个断连用例只在指定时点终止本次管理连接，实际建库、查询、删除和复核均访问真实 PostgreSQL。九例均核对目标回收状态和目录移除。测试体抛错用例在抛错前检查对照库，其余八例在回收前后核对对照库身份及标记 `(7, baseline)`。未验证管理进程整体崩溃后的自动恢复、协程取消或终止子进程失败，禁止仅凭残留文件删除资源。
 - Windows、Python 3.13.9、Pytest 9.2.0、PostgreSQL 16.16。漏传 `--pg-bin` 时九例准备失败，退出码 1。单跑 `R33-PG-20261220-141639` 得到 `9 passed in 17.90s`。联合复验 `R33-PG-20261220-141816` 收集 40 条，`40 passed in 42.55s`。本轮临时目录与 PostgreSQL 进程剩余均为 0。默认收集 91 条，`48 passed, 43 skipped`。其中 40 条已另跑，三条联合探活未运行。分层覆盖率报告待验。
 
-**覆盖率设计（待实现与验证）**　P0-05 使用 pytest-cov 统计后端运行时代码 `backend/app`、`collector`、`processor`、`dispatcher` 的行覆盖率。排除测试、迁移脚本、虚拟环境及生成文件，保留错误处理、入口与未导入的业务模块。缺少包或模块须列明原因，不把未采集当作全部覆盖。
+#### 后端分层覆盖率
 
-单元与集成分开出具终端缺行报告和 XML 报告，分别保存，记录各模块可执行行、未覆盖行、百分比、测试选择条件和跳过数。上例仅演示单元部分的终端报告。集成报告须先满足 §2 的真实环境条件。未运行的层单独标注，禁止用单元结果替代。验收时核对报告范围、遗漏行和收集情况。P5 完成后收集核心链路基线，P8-01 再依据数据确定数值门槛。
+P0-05 用 [pytest-cov 配置](../pyproject.toml)统计四个模块的可执行行，保留入口、错误处理和未导入的模块，排除测试、迁移、虚拟环境和生成代码。用不带包名的 `--cov` 读取目录清单，保留 XML 中三个 `__main__.py` 各自的路径。默认门禁不采集覆盖率。P5 完成后收集核心链路基线，P8-01 再定门槛。
+
+从仓库根目录在开发虚拟环境运行下列 PowerShell 命令。先检查 pytest-cov 所用的 coverage.py 支持 `source_dirs`。集成部分须满足 §2 与 TC-DB-002 的条件，替换为本机已核验的 PostgreSQL 16 二进制目录。两层在已忽略的 `tmp/coverage/` 下分别保存原始数据、缺行文本和 XML。同层复跑会覆盖上次结果，命令失败、未知配置、文件缺失或用例跳过时停止验收，禁止沿用旧报告。
+
+```powershell
+python -c "import coverage; print(coverage.__version__); raise SystemExit(coverage.version_info[:2] < (7,8))"
+if ($LASTEXITCODE -ne 0) { throw '需要 coverage.py 7.8 或更高版本' }
+
+New-Item -ItemType Directory -Force tmp/coverage/unit | Out-Null
+python -c "import os,sys,pytest; os.environ['COVERAGE_FILE']='tmp/coverage/unit/.coverage'; sys.exit(pytest.main(sys.argv[1:]))" -p no:cacheprovider -q -m unit --cov --cov-report=term-missing --cov-report=xml:tmp/coverage/unit/coverage.xml | Tee-Object -FilePath tmp/coverage/unit/term-missing.txt
+if ($LASTEXITCODE -ne 0) { throw '单元测试失败' }
+
+New-Item -ItemType Directory -Force tmp/coverage/integration | Out-Null
+python -c "import os,sys,pytest; os.environ.update(SECDATA_INTEGRATION='1',COVERAGE_FILE='tmp/coverage/integration/.coverage'); sys.exit(pytest.main(sys.argv[1:]))" -p no:cacheprovider -q -m integration backend/tests/integration/test_pg_identity.py backend/tests/integration/test_pg_transaction.py backend/tests/integration/test_pg_commit.py backend/tests/integration/test_pg_parallel.py backend/tests/integration/test_pg_cleanup.py --pg-bin=.venv/pg16-tc002/pgsql/bin --cov --cov-report=term-missing --cov-report=xml:tmp/coverage/integration/coverage.xml | Tee-Object -FilePath tmp/coverage/integration/term-missing.txt
+if ($LASTEXITCODE -ne 0) { throw '集成测试失败' }
+```
+
+验收时逐层记录选择条件、收集与跳过数，按下表列出各模块的行数、缺行数和百分比。将 XML 文件路径与源码清单逐项比对，再核对缺行。缺失模块或未运行的层单独说明原因，禁止用另一层的结果代替。
+
+**实测（2026-12-20）**　Windows、Python 3.13.9、Pytest 9.2.0、pytest-cov 7.1.0、coverage.py 7.18.0、PostgreSQL 16.16。默认收集 91 条，48 条通过、43 条跳过。分层运行结果如下。
+
+- `unit` 选择 `-m unit`，48 通过、43 排除、0 跳过，耗时 0.70 秒。
+- `integration` 选择上述五个文件和 `-m integration`，运行编号 `R34-PG-20261220-143844`，40 通过、0 跳过，耗时 43.52 秒。临时目录和 PostgreSQL 进程均无残留。三条联合探活未选入，留给 07。
+
+| 运行时目录 | 可执行行 | 单元缺行 | 单元行覆盖率 | 集成缺行 | 集成行覆盖率 |
+|---|---:|---:|---:|---:|---:|
+| `backend/app` | 205 | 51 | 75.12% | 161 | 21.46% |
+| `collector` | 23 | 23 | 0.00% | 23 | 0.00% |
+| `processor` | 23 | 23 | 0.00% | 23 | 0.00% |
+| `dispatcher` | 23 | 23 | 0.00% | 23 | 0.00% |
+| 合计 | 274 | 120 | 56.20% | 230 | 16.06% |
+
+两份 XML 各有 21 个唯一文件，与四个目录下的 Python 文件逐一对应。按文件核对原始数据、终端缺行区间与 XML 命中行，两层的可执行行集合一致。单元测试未执行 `backend/app/main.py` 第 30–46 行的启动与关闭逻辑。集成测试主要验证隔离夹具，运行时代码仅命中 `app` 初始化、配置和数据库模块。三个数据面入口均未执行。行覆盖率不能证明分支结果或真实服务可用性。
+
+#### 早期执行记录
 
 **P0 实际执行记录（2026-12-08）**
 
@@ -1202,6 +1236,7 @@ npx playwright show-report                   # HTML 报告（A5/A6 的证据）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-20 | V1.36 | P0-05 分层报告实测，核对四个模块、缺行、XML 及未执行范围 |
 | 2026-12-20 | V1.35 | TC-DB-010 九项故障实测，记录待核验状态、回收结果与限制 |
 | 2026-12-19 | V1.34 | TC-DB-009 已验证双进程同键写入、独立回收和反序重跑 |
 | 2026-12-19 | V1.33 | TC-DB-008 已验证锁释放后继续、超时回滚及无遗留锁 |
