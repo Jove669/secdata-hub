@@ -1,6 +1,6 @@
 # 文档地图与索引
 
-> 文档版本：V1.44
+> 文档版本：V1.45
 > 文档状态：部分实现
 > 最后更新：2026-12-22
 > 上级索引：[README.md](../README.md)　｜　AI 规则：[AGENTS.md](../AGENTS.md)
@@ -98,14 +98,14 @@ AGENTS.md（规则）
 | 文档 | 版本 | 状态 | 覆盖阶段 | 最后更新 |
 |---|---|---|---|---|
 | README.md | V1.17 | 部分实现（P0.6 整改中） | 全局 | 2026-12-19 |
-| AGENTS.md | V2.3 | 部分实现（协作规则生效） | 全局 | 2026-12-20 |
-| CONTRIBUTING.md | V1.4 | 部分实现 | 全局 | 2026-12-20 |
-| CHANGELOG.md | V1.16 | 部分实现 | 全局 | 2026-12-22 |
+| AGENTS.md | V2.4 | 部分实现（协作规则生效） | 全局 | 2026-12-22 |
+| CONTRIBUTING.md | V1.5 | 部分实现 | 全局 | 2026-12-22 |
+| CHANGELOG.md | V1.17 | 部分实现 | 全局 | 2026-12-22 |
 | SECURITY.md | V1.7 | 部分实现（报告流程与安全基线） | 全局 | 2026-12-20 |
-| docs/INDEX.md | V1.44 | 部分实现 | 全局 | 2026-12-22 |
+| docs/INDEX.md | V1.45 | 部分实现 | 全局 | 2026-12-22 |
 | PROJECT_CHARTER.md | V1.12 | 部分实现（项目定位生效） | 全局 | 2026-12-16 |
 | CONVENTIONS.md | V1.1 | 部分实现（命名唯一来源） | 全局 | 2026-12-16 |
-| OPEN_SOURCE_BASELINE.md | V1.7 | 部分实现（基础 CI 已通过，后台仍有余项） | 全局 | 2026-12-20 |
+| OPEN_SOURCE_BASELINE.md | V1.8 | 部分实现（基础 CI 已通过，后台仍有余项） | 全局 | 2026-12-22 |
 | PRODUCT_PLAN.md | V1.18 | 部分实现（需求基线，§15 已停用） | 全局 | 2026-12-16 |
 | ARCHITECTURE.md | V1.25 | 部分实现（P0 骨架，DEC-029 已登记） | P0–P8 | 2026-12-22 |
 | DATA_MODEL.md | V1.15 | 设计草案（未实现） | P1–P8 | 2026-12-16 |
@@ -134,7 +134,7 @@ AGENTS.md（规则）
 | deploy/README.md | V1.6 | 部分实现 | P0–P8 | 2026-12-16 |
 | scripts/README.md | V1.5 | 部分实现（启动契约待实现） | P0–P8 | 2026-12-16 |
 | sample-data/README.md | V1.1 | 设计草案（未实现） | P3–P8 | 2026-12-14 |
-| learning-notes/README.md | V1.19 | 部分实现（9 篇索引，5 篇已成文） | 全局 | 2026-12-22 |
+| learning-notes/README.md | V1.20 | 部分实现（9 篇索引，5 篇已成文） | 全局 | 2026-12-22 |
 | learning-notes/001-asyncio-tcp-framing.md | V1.2 | 设计草案（未实现） | P2、P3、P6 | 2026-12-15 |
 | learning-notes/002-redis-streams-reliability.md | V1.7 | 设计草案（未实现） | P3–P8 | 2026-12-16 |
 | learning-notes/003-parser-template-versioning.md | V1.4 | 设计草案（未实现） | P4、P5 | 2026-12-16 |
@@ -211,6 +211,7 @@ PRODUCT_PLAN.md（产品范围）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-22 | V1.45 | 同步 AGENTS V2.4 与实施阶段学习指导，保留按风险独立评审 |
 | 2026-12-22 | V1.44 | 登记 TC-LOG-004 验证和第十四课，下一项为 TC-LOG-001 |
 | 2026-12-20 | V1.43 | 登记 TC-LOG-003 验证与第十三课，下一项为 TC-LOG-004 |
 | 2026-12-20 | V1.42 | 登记 TC-LOG-006 的验证范围及第十二课，P0-09 保持未完成 |
