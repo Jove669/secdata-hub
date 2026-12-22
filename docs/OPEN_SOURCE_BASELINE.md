@@ -1,6 +1,6 @@
 # 开源门面与初期规范化：实施方案与落地状态
 
-> 文档版本：V1.8
+> 文档版本：V1.9
 > 文档状态：部分实现
 > 最后更新：2026-12-22
 > 上级索引：[INDEX.md](INDEX.md)　｜　定位：[PROJECT_CHARTER.md](PROJECT_CHARTER.md)　｜　版本记录：[CHANGELOG.md](../CHANGELOG.md) 0.2.0
@@ -108,6 +108,7 @@ remote: - 4 of 4 required status checks are expected.
 | 文件 | 作用 |
 |---|---|
 | `LICENSE` | MIT |
+| [README.md](../README.md) | 标出应用日志已验证的[输入边界](TEST_PLAN.md#日志输入边界验证)，区分独立进程与代理的待验范围 |
 | `CONTRIBUTING.md` | 环境、门禁、提交、PR 要求、会被拒的 PR 类型 |
 | `SECURITY.md` | 漏洞范围/非范围、私下报告、响应预期、安全基线 |
 | `CODE_OF_CONDUCT.md` | 期望/禁止行为、处理流程（改编自 Contributor Covenant 2.1） |
@@ -179,6 +180,7 @@ python -c "import tomllib;d=tomllib.load(open('pyproject.toml','rb'));print(d['p
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-22 | V1.9 | 同步 README 的日志单测范围和贡献指南复验入口，CI 范围不变 |
 | 2026-12-22 | V1.8 | 同步实施阶段注释与逐行导读要求，评审和验证要求不变 |
 | 2026-12-20 | V1.7 | 更新本地覆盖率报告状态，CI 范围和阈值计划不变 |
 | 2026-12-20 | V1.6 | 同步按风险分工、独立评审与整合验证要求 |

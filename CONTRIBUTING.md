@@ -1,6 +1,6 @@
 # 贡献指南
 
-> 文档版本：V1.5
+> 文档版本：V1.6
 > 文档状态：部分实现
 > 最后更新：2026-12-22
 > 上级索引：[文档地图](docs/INDEX.md)
@@ -39,6 +39,8 @@ docker compose -f deploy/docker-compose.yml up -d postgres redis
 ./scripts/migrate.sh upgrade head
 # 集成测试另用独立环境，禁止直接复用上述开发实例
 ```
+
+单独复验[应用日志输入边界](docs/TEST_PLAN.md#日志输入边界验证)可运行 `python -m pytest -q -m unit backend/tests/unit/test_safe_logging.py`。测试只使用合成数据，无需连接数据库。
 
 [独立 PostgreSQL 测试](docs/TEST_PLAN.md#81-后端pytest)可直接使用可信的本机 PostgreSQL 16 二进制目录。显式开启集成测试并传入 `--pg-bin`，由夹具创建和回收临时实例，无需 Docker 或常驻数据库服务。
 
@@ -135,6 +137,7 @@ PR 模板会要求你勾选这几项，逐条都真实：
 
 ## 变更记录
 
+- 2026-12-22 · V1.6 · 补充运行日志单元测试的复验入口。
 - 2026-12-22 · V1.5 · 说明主代理负责源码导读与关键逻辑注释。
 - 2026-12-20 · V1.4 · 同步高风险任务的独立只读评审要求。
 - 2026-12-19 · V1.3 · 区分本机 PostgreSQL 临时实例和 Compose 的运行条件。

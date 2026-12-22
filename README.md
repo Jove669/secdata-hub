@@ -1,8 +1,8 @@
 # SecData Hub
 
-> 文档版本：V1.17
+> 文档版本：V1.18
 > 文档状态：部分实现
-> 最后更新：2026-12-19
+> 最后更新：2026-12-22
 > 上级索引：[文档地图](docs/INDEX.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -17,7 +17,7 @@
 
 > **当前处于 P0.6 基线整改，P1 业务开发尚未开始。**
 > 已交付后端探针、异步 DB/Redis 基础设施、Alembic 空基线、前端骨架和三个数据面进程入口。已核实 [PR 与主分支基础 CI 均通过](docs/TEST_PLAN.md#83-ci)。
-> [测试库隔离](docs/TEST_PLAN.md#数据库隔离验收)已部分实现，独立 PostgreSQL 实例已验证分权、回滚和跨连接提交。日志脱敏和启动失败处理仍待实现。当前启动脚本可能误报就绪，见[快速开始](#快速开始)。
+> [测试库隔离](docs/TEST_PLAN.md#数据库隔离验收)已部分实现，独立 PostgreSQL 实例已验证分权、回滚和跨连接提交。现有应用日志已通过[字段筛选](docs/TEST_PLAN.md#日志字段过滤验证)和[输入边界](docs/TEST_PLAN.md#日志输入边界验证)单测，其他日志出口和启动失败处理待验。当前启动脚本可能误报就绪，见[快速开始](#快速开始)。
 > [P0 真实环境验收](docs/TEST_PLAN.md#真实环境验收流程)已完成设计。Compose 起栈、真实 PostgreSQL 迁移、三条集成测试、实际 HTTP 端口、Vite 代理与故障恢复均待实测。
 > 当前进度以 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) §1 为准，P0 细节见 [docs/P0_BASELINE.md](docs/P0_BASELINE.md)。
 
@@ -288,6 +288,7 @@ cd frontend && npm install && npm run dev
 
 ## 变更记录
 
+- 2026-12-22 · V1.18 · 区分已验证的应用日志与待验的其他出口。
 - 2026-12-19 · V1.17 · 更新独立 PostgreSQL 测试隔离进度。
 - 2026-12-18 · V1.16 · 更新集成探活的隔离目标要求。
 
