@@ -1,8 +1,8 @@
 # backend —— 管理 API
 
-> 文档版本：V1.29
+> 文档版本：V1.30
 > 文档状态：部分实现
-> 最后更新：2026-12-20
+> 最后更新：2026-12-22
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
 
 已实现 FastAPI 探针、异步数据库和 Redis 基础配置及 Alembic 空基线。`/api/v1` 暂无业务路由，P1 起逐步实现。
@@ -68,7 +68,8 @@ tests/                 # unit / integration / e2e
 
 ## 运行日志与异常（[ADR-007](../docs/adr/ADR-007-safe-logging-and-errors.md)，部分实现）
 
-- [请求 ID 中间件](app/main.py)按 [API_SPEC §1](../docs/API_SPEC.md#1-通用约定) 只接受单个合法编号。缺失、重复或非法时生成 UUID，使用响应头 `X-Request-Id` 返回实际编号。跨域预检和常规响应已通过[进程内测试](../docs/TEST_PLAN.md#请求编号验证)。独立追踪 ID、取消时的上下文恢复和未处理异常的响应头仍待验。
+- [HTTP 入口](app/main.py)按 [API_SPEC §1](../docs/API_SPEC.md#1-通用约定) 只接受单个合法编号。缺失、重复或非法时生成 UUID，使用响应头 `X-Request-Id` 返回实际编号。跨域预检和常规响应已通过[进程内测试](../docs/TEST_PLAN.md#请求编号验证)。
+- 同一编号的两次请求各有独立的 `trace_id`，响应发完或中断后恢复原上下文。独立工作使用 [`with trace_context()`](app/core/logging.py)，脱离请求的异步任务创建时还要传 `context=Context()`，以免继承请求信息。见[追踪隔离验证](../docs/TEST_PLAN.md#请求追踪隔离验证)。正式异常响应和全局日志过滤待验。
 - `GET /healthz` 只确认 FastAPI 能响应。[`GET /readyz`](app/api/health.py) 还要检查 PostgreSQL 和 Redis，两者都正常才返回 200，任一不可用返回 503。每项 `detail` 仅为 `ok` 或 `unavailable`。已通过[合成故障单测](../docs/TEST_PLAN.md#就绪探针单元验证)，真实故障留到 07。
 - 检查 structlog、标准日志、Uvicorn 访问与错误日志、驱动和启动失败路径。禁止原始异常、SQL 及参数或调试页。运行日志失败不改变业务结果，必需审计失败遵守 ADR-005。验收见 [TC-LOG](../docs/TEST_PLAN.md#日志与异常安全验收)。
 
@@ -104,6 +105,7 @@ tests/                 # unit / integration / e2e
 
 ## 变更记录
 
+- 2026-12-22 · V1.30 · 说明 HTTP 追踪周期和后台任务的显式隔离。
 - 2026-12-20 · V1.29 · 更新请求 ID 校验、跨域响应和未验范围。
 - 2026-12-20 · V1.28 · 区分存活和就绪，说明探针详情限制及验证范围。
 - 2026-12-20 · V1.27 · 补充后端分层报告入口和范围。

@@ -11,18 +11,39 @@ from __future__ import annotations
 
 import logging
 import sys
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
 import structlog
 
 request_id_ctx: ContextVar[str | None] = ContextVar("request_id", default=None)
+trace_id_ctx: ContextVar[str | None] = ContextVar("trace_id", default=None)
+
+
+@contextmanager
+def trace_context(request_id: str | None = None) -> Iterator[None]:
+    """请求传入已校验编号。独立后台工作不传编号，另起一次追踪。"""
+    trace_id = str(uuid.uuid4())
+    # set 返回用于恢复旧值的 token。嵌套调用退出时，直接设为 None 会丢掉外层编号。
+    request_token = request_id_ctx.set(request_id)
+    trace_token = trace_id_ctx.set(trace_id)
+    try:
+        yield
+    finally:
+        trace_id_ctx.reset(trace_token)
+        request_id_ctx.reset(request_token)
 
 
 def _add_request_id(_logger: Any, _method: str, event_dict: dict[str, Any]) -> dict[str, Any]:
-    rid = request_id_ctx.get()
-    if rid:
-        event_dict.setdefault("request_id", rid)
+    # 即使调用方或 structlog 绑定了同名字段，也只采用当前上下文。
+    for key, value in (("request_id", request_id_ctx.get()), ("trace_id", trace_id_ctx.get())):
+        if value is None:
+            event_dict.pop(key, None)
+        else:
+            event_dict[key] = value
     return event_dict
 
 

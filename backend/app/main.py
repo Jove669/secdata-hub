@@ -12,7 +12,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request
+from fastapi.datastructures import Headers
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
@@ -20,7 +21,7 @@ from app.api.health import router as ops_router
 from app.api.v1 import api_v1_router
 from app.core.config import get_settings
 from app.core.db import dispose_engine, init_engine
-from app.core.logging import configure_logging, get_logger, request_id_ctx
+from app.core.logging import configure_logging, get_logger, trace_context
 from app.core.redis_client import dispose_redis, init_redis
 
 log = get_logger(__name__)
@@ -66,10 +67,33 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         log.info("backend_stopped")
 
 
+class _TracedFastAPI(FastAPI):
+    """在框架异常处理和响应发送外层绑定编号，直到整个 HTTP 调用结束。"""
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await super().__call__(scope, receive, send)
+            return
+
+        rid = _resolve_request_id(Request(scope))
+
+        async def send_with_id(message: dict[str, Any]) -> None:
+            # 响应头只在开始发送时写一次，后续正文可能分多次发送。
+            if message["type"] == "http.response.start":
+                headers = Headers(raw=message.get("headers", [])).mutablecopy()
+                headers["X-Request-Id"] = rid
+                message = {**message, "headers": headers.raw}
+            await send(message)
+
+        # 路由返回时正文可能还没发完，等整个调用结束或中断后再恢复编号。
+        with trace_context(rid):
+            await super().__call__(scope, receive, send_with_id)
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
 
-    app = FastAPI(
+    app = _TracedFastAPI(
         title=settings.app_name,
         version=__version__,
         description="SecData Hub 管理 API（P0 工程骨架，业务端点见 docs/API_SPEC.md）",
@@ -87,18 +111,6 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
         expose_headers=["X-Request-Id"],
     )
-
-    # 后注册的中间件先执行，确保 CORS 预检直接返回时也有请求编号。
-    @app.middleware("http")
-    async def request_id_middleware(request: Request, call_next: Any) -> Response:
-        rid = _resolve_request_id(request)
-        token = request_id_ctx.set(rid)
-        try:
-            response: Response = await call_next(request)
-        finally:
-            request_id_ctx.reset(token)
-        response.headers["X-Request-Id"] = rid
-        return response
 
     app.include_router(ops_router)  # /healthz /readyz
     app.include_router(api_v1_router)  # /api/v1（P0 为空）

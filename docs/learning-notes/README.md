@@ -1,8 +1,8 @@
 # 技术学习笔记
 
-> 文档版本：V1.18
+> 文档版本：V1.19
 > 文档状态：部分实现
-> 最后更新：2026-12-20
+> 最后更新：2026-12-22
 > 上级索引：[INDEX.md](../INDEX.md)
 
 ## 每轮怎么学
@@ -157,13 +157,59 @@ const response = await axios.get('/healthz', {
 console.log(response.headers['x-request-id'])
 ```
 
-打开[后端入口](../../backend/app/main.py)，先看 `request_id_middleware`。中间件和 Axios 拦截器类似，执行 `call_next` 前先检查编号，下游返回后把采用的编号写进响应头。再看 `_resolve_request_id`，它会检查同名请求头有几个。旧代码只取第一个，可能让不同组件使用不同编号。
+打开[后端入口](../../backend/app/main.py)的 `_TracedFastAPI.__call__`。可以把它想成 Axios 拦截器，但它运行在服务端，能看到响应分段发送的过程。`_resolve_request_id` 检查编号的数量和格式，`send_with_id` 在发送响应头时写入最终编号。
 
 **思考题**　前端发出 `req-vue/36`，排查问题时应该提供哪个编号？
 
 **参考答案**　提供响应头里的新 UUID。斜杠不符合约定，后端已经换了编号。即使格式正确，客户端也能重复使用一个值，所以不能凭它确认用户身份。
 
 **可选练习**　把示例里的请求头删掉，预测连续请求两次的结果。两次都应得到编号，且编号不同。
+
+### 第十四课 · 两个请求怎么分清彼此
+
+**目标**　用 10～15 分钟看懂一件事。Vue 同时发出 A、B 两个请求，都带 `req-first`，后端怎样让 A 等待后再继续时，日志里仍然是 A 的追踪编号？
+
+**先认两个词**　Python 的 `await` 和 JavaScript 类似，等待结果时别的任务有机会先跑。假如把当前编号放在一个模块级共享变量里，就像两个组件改同一个 Vue 共享状态，后写的值会盖掉先写的值。`ContextVar` 让不同异步任务各自读写当前值。它不负责更新界面，新任务默认还会复制创建时的上下文。
+
+**只看这 12 行**　摘自 [logging.py 的 trace_context](../../backend/app/core/logging.py#L26-L37)。[HTTP 入口](../../backend/app/main.py)使用 `with trace_context(rid):` 包住处理请求和发送响应的代码。
+
+```python
+@contextmanager
+def trace_context(request_id: str | None = None) -> Iterator[None]:
+    """请求传入已校验编号。独立后台工作不传编号，另起一次追踪。"""
+    trace_id = str(uuid.uuid4())
+    # set 返回用于恢复旧值的 token。嵌套调用退出时，直接设为 None 会丢掉外层编号。
+    request_token = request_id_ctx.set(request_id)
+    trace_token = trace_id_ctx.set(trace_id)
+    try:
+        yield
+    finally:
+        trace_id_ctx.reset(trace_token)
+        request_id_ctx.reset(request_token)
+```
+
+| 行 | 读代码时关注什么 |
+|---|---|
+| 1 | `@contextmanager` 把下面的函数包装成可以用 `with` 进入和退出的操作。 |
+| 2 | 参数接受字符串或表示空值的 `None`，省略时为空。`Iterator[None]` 描述包装前的函数会交出一次空值。 |
+| 3 | 三引号里是使用说明。请求编号由入口提前校验。 |
+| 4 | `uuid4()` 生成随机编号对象，`str()` 把它转成字符串。 |
+| 5 | 注释里的 token 用于恢复旧状态，和登录令牌无关。 |
+| 6 | `set(request_id)` 写入当前任务的请求编号，返回恢复用的 token。 |
+| 7 | 追踪编号也要单独保存恢复凭据，两个 token 不能互换。 |
+| 8 | `try` 保护下面的操作，让它出错时也能走到清理代码。 |
+| 9 | `yield` 暂停这里，转去执行 `with` 内的请求处理。离开 `with` 时回到这里。 |
+| 10 | `finally` 和 JavaScript 中同名语句类似，正常返回、抛错或任务取消时都执行。 |
+| 11 | 用第 7 行的 token 恢复进入前的追踪编号。 |
+| 12 | 恢复第 6 行改掉的请求编号。两次 `reset` 都只恢复状态，返回 `None`。 |
+
+**跟一遍数据**　把两串随机编号简写成 T1、T2。A 先写入 `(req-first, T1)`，等待时 B 写入自己的 `(req-first, T2)`。A 继续时仍读到 T1，退出后 A 恢复为空。B 最后读到 T2。若用普通共享变量，A 继续时会误记 T2。[并发测试](../TEST_PLAN.md#请求追踪隔离验证)核对了四条日志的顺序和编号。
+
+**思考题**　如果外层请求还有工作，里面的任务结束时直接把两个编号设为 `None`，会发生什么？
+
+**参考答案**　外层接下来的日志会丢掉原编号。用 token 恢复，进入前有值就还原那个值，原来为空才恢复为空。
+
+**可选练习**　把 B 的请求编号换成 `req-second`，写出四条日志的两列编号，再对照[并发用例](../../backend/tests/unit/test_trace_context.py)里的 `pair`。
 
 ---
 
@@ -216,6 +262,7 @@ console.log(response.headers['x-request-id'])
 
 ## 变更记录
 
+- 2026-12-22 · V1.19 · 更新第十三课的 HTTP 入口，第十四课逐行讲解请求追踪和恢复。
 - 2026-12-20 · V1.18 · 第十三课从 Axios 响应头理解请求 ID。
 - 2026-12-20 · V1.17 · 第十二课从一次 GET 请求理解存活和就绪。
 - 2026-12-20 · V1.16 · 第十一课用就绪探针区分行覆盖率和行为验证。
