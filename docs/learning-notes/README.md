@@ -1,6 +1,6 @@
 # 技术学习笔记
 
-> 文档版本：V1.23
+> 文档版本：V1.24
 > 文档状态：部分实现
 > 最后更新：2026-12-22
 > 上级索引：[INDEX.md](../INDEX.md)
@@ -224,7 +224,7 @@ def trace_context(request_id: str | None = None) -> Iterator[None]:
 
 **先用 Vue 想一想**　提交个人资料时，`const payload = { nickname: form.nickname }` 只复制昵称。如果先用 `{ ...form }` 复制整个表单再删密码，新加的敏感字段就可能被漏掉。这个例子只说明怎样选字段。前端传来的值仍需后端检查，日志里的服务名和级别由后端自己确定。
 
-**只看这 15 行**　摘自 [logging.py 的 _safe_record](../../backend/app/core/logging.py#L87-L101)。项目用 structlog 把日志调用整理为字典，字典像 JavaScript 中按键取值的对象。后面的渲染器负责把安全字典变成 JSON 或控制台文字。
+**只看这 14 行**　摘自 [logging.py 的 _safe_record](../../backend/app/core/logging.py#L88-L101)。项目用 structlog 把日志调用整理为字典，字典像 JavaScript 中按键取值的对象。后面的渲染器负责把安全字典变成 JSON 或控制台文字。
 
 ```python
 def _safe_record(service: str, level: str, fields: dict[str, Any]) -> dict[str, str]:
@@ -235,13 +235,12 @@ def _safe_record(service: str, level: str, fields: dict[str, Any]) -> dict[str, 
     if "positional_args" in fields:
         raise ValueError("log format arguments are not allowed")
     # 从空白记录开始选字段。异常、堆栈和嵌套对象都不会交给渲染器。
-    record = {
+    return {
         "timestamp": datetime.now(UTC).isoformat(),
         "level": level,
         "service": service,
         "operation": operation,
     }
-    return _add_request_id(None, level, record)
 ```
 
 | 行 | 这行在做什么，为什么 |
@@ -254,15 +253,14 @@ def _safe_record(service: str, level: str, fields: dict[str, Any]) -> dict[str, 
 | 6 | `in` 在字典中检查键。像 `log.info("user %s", name)` 这样额外传入的位置参数会被单独放在这个键下。 |
 | 7 | 拒绝这类参数，避免拼接过程把用户输入带进日志。 |
 | 8 | 注释提醒我们，即使原始字典里有密码或整份异常，也不展开它。 |
-| 9 | `record = {` 新建输出字典，和输入字典分开。 |
+| 9 | `return {` 准备返回新字典，和原始输入分开。 |
 | 10 | `datetime.now(UTC)` 获取世界协调时间，`isoformat()` 把时间转为带时区的字符串。 |
 | 11 | 记录调用方法决定的级别，例如 `log.info` 对应 `info`。 |
 | 12 | 取初始化时选定的服务名，调用方传入的同名字段无法覆盖它。 |
 | 13 | 只写入刚通过登记检查的操作名。 |
-| 14 | 右花括号结束字典，此时只有四个字段。 |
-| 15 | 辅助函数从第十四课的上下文补充有效编号，返回最终字典。`None` 是这里用不到的日志器参数。 |
+| 14 | 结束并返回只有四个字段的字典。调用方再补入第十四课的可信编号。 |
 
-**跟一遍数据**　假设后端启动时调用 `log.info("backend_started", backupPassword="demo", service="fake")`。这是教学示例。第 2 行取出 `backend_started`，第 4 行确认它属于 `backend`。第 9～14 行只装入时间、`info`、`backend` 和 `backend_started`。启动时没有请求，第 15 行不再增加字段。
+**跟一遍数据**　假设后端启动时调用 `log.info("backend_started", backupPassword="demo", service="fake")`。这是教学示例。第 2 行取出 `backend_started`，第 4 行确认它属于 `backend`。第 9～14 行只装入时间、`info`、`backend` 和 `backend_started`。启动时没有请求，调用方也不会增加请求编号。
 
 **失败场景**　把操作名改成未登记的 `user demo`，第 5 行会中断构造。外层只生成一次 `log_sanitization_failed`，方便维护者发现问题。[专项测试](../../backend/tests/unit/test_safe_logging.py)中，`assert` 表示“这个条件必须成立”。例如 `assert record == expected` 会在输出多了敏感字段或少了定位字段时失败。[本轮实测](../TEST_PLAN.md#日志字段过滤验证)为 10 条通过。
 
@@ -278,7 +276,7 @@ def _safe_record(service: str, level: str, fields: dict[str, Any]) -> dict[str, 
 
 **从 Vue 表单开始**　假设输入框有 `maxlength="64"`，你会试着输入第 64 和第 65 个字符。后端还要防止客户端绕开输入框。这里单独测试日志层，所以直接给它一个非法编号。真实 HTTP 请求会更早在入口处换成新编号。
 
-**准备数据**　测试里的 `valid = "req-" + "a" * 60` 相当于 JavaScript 的 `"req-" + "a".repeat(60)`。前缀占 4 个字符，总长刚好 64。下面是[测试函数第 220～234 行](../../backend/tests/unit/test_safe_logging.py#L220-L234)，保留了函数内的缩进。
+**准备数据**　测试里的 `valid = "req-" + "a" * 60` 相当于 JavaScript 的 `"req-" + "a".repeat(60)`。前缀占 4 个字符，总长刚好 64。下面是[测试函数第 221～235 行](../../backend/tests/unit/test_safe_logging.py#L221-L235)，保留了函数内的缩进。
 
 ```python
     for rid in (valid, valid + "b", "req-line\r\nprivate/control", "req-tab\t", "req-\x00"):
@@ -341,16 +339,21 @@ if (response?.status === 400 && response.data.error.code === 'VALIDATION_ERROR')
 
 这里的 `response.data` 是服务器返回的 JSON 正文。网络断开时可能根本没有响应，`?.` 让判断安全地停下来。这个例子只适用于约定了错误格式的接口。实际界面只需提示用户检查参数，排查问题时提供请求编号即可。
 
-**看后端的 10 行**　摘自 [api/errors.py 的 _error_response](../../backend/app/api/errors.py#L25-L34)。FastAPI 在调用这个函数前已经判断了失败类型。这个函数只负责组装响应。
+**看后端的 15 行**　摘自 [api/errors.py 的 _error_response](../../backend/app/api/errors.py#L25-L39)。FastAPI 在调用这个函数前已经判断了失败类型。这个函数只负责组装响应。
 
 ```python
-def _error_response(status: int, code: str, message: str) -> JSONResponse:
+def _error_response(
+    status: int, code: str, message: str, *, details: list[dict[str, str]] | None = None
+) -> JSONResponse:
     # 只从入口已校验的上下文取编号。原始异常可能包含密码、请求体和内部路径。
+    error: dict[str, Any] = {"code": code, "message": message}
+    if details:
+        error["details"] = details
     return JSONResponse(
         status_code=status,
         media_type="application/json; charset=utf-8",
         content={
-            "error": {"code": code, "message": message},
+            "error": error,
             "meta": {"requestId": request_id_ctx.get()},
         },
     )
@@ -358,16 +361,21 @@ def _error_response(status: int, code: str, message: str) -> JSONResponse:
 
 | 行 | 这行在做什么，为什么 |
 |---|---|
-| 1 | `def` 定义函数，参数依次是整数状态码、字符串错误码和安全说明。`-> JSONResponse` 标注返回类型。 |
-| 2 | 注释提醒我们，异常对象可能带着用户输入。这个函数只接收上层选好的三个值。 |
-| 3 | `JSONResponse(...)` 构造响应对象，作用类似 JS 中的 `new Response(...)`。这里会自动把字典编码成 JSON。 |
-| 4 | 左边的 `status_code` 是构造函数的参数名，右边的 `status` 是第 1 行收到的值。前端在正文之外读取这个状态码。 |
-| 5 | 告诉客户端正文是 JSON，中文用 UTF-8 编码。 |
-| 6 | `content` 是要发送的正文。左花括号开始一个 Python 字典。 |
-| 7 | 嵌套字典 `error` 放稳定错误码和给人看的说明。前端判断错误码，文案调整时就不必改判断逻辑。 |
-| 8 | 第十四课的 `request_id_ctx.get()` 读出当前请求已采用的编号，放进 `meta`。入口也把它写到响应头。 |
-| 9 | 结束正文字典。原始输入和堆栈都没放进去。 |
-| 10 | 完成构造并返回响应对象，FastAPI 负责把它发给客户端。 |
+| 1 | `def` 开始定义一个函数，左括号表示接下来列出参数。 |
+| 2 | 传入状态码、错误码和安全说明。`*` 后面的 `details` 必须用名字传入，类型是字典组成的列表，默认值为 `None`，表示不提供详情。 |
+| 3 | `-> JSONResponse` 标注函数返回的对象类型。 |
+| 4 | 注释提醒我们，异常对象可能带着用户输入。 |
+| 5 | 新字典只装入上层选好的错误码和说明。 |
+| 6 | `if details` 在有非空详情列表时才成立。 |
+| 7 | 把已筛选的详情加到错误字典。省略时，前端不会收到这个键。 |
+| 8 | `JSONResponse(...)` 构造响应对象，类似 JS 的 `new Response(...)`，这里会自动把字典编码成 JSON。 |
+| 9 | 左边的 `status_code` 是构造函数的参数名，右边的 `status` 是传入的值。前端在正文之外读取这个状态码。 |
+| 10 | 告诉客户端正文是 JSON，中文用 UTF-8 编码。 |
+| 11 | `content` 是要发送的正文。左花括号开始一个 Python 字典。 |
+| 12 | 把第 5～7 行生成的字典放到 `error` 下。 |
+| 13 | 第十四课的 `request_id_ctx.get()` 读出当前请求已采用的编号，放进 `meta`。入口也把它写到响应头。 |
+| 14 | 结束正文字典。原始输入和堆栈都没放进去。 |
+| 15 | 完成构造并返回响应对象，FastAPI 负责把它发给客户端。 |
 
 **跟一遍数据**　测试路由要求 `page` 是整数。假设传入 `page=abc`，请求编号为 `req-demo-40`。框架校验失败，应用把 `400`、`VALIDATION_ERROR` 和“请求参数不符合要求”交给这个函数。前端能读到这三个值及 `req-demo-40`，错误体不会复制 `abc`。
 
@@ -378,6 +386,54 @@ def _error_response(status: int, code: str, message: str) -> JSONResponse:
 **参考答案**　输入错误时用户可以修改请求。输出错误时后端没有遵守自己承诺的格式，用户改参数通常解决不了问题。此时应该给出通用说明并留下排障编号。
 
 **可选练习**　把示例里的 HTTP 状态换成 500，再说说前端从哪里取错误码和请求编号。
+
+### 第十八课 · 报错时还能保住正确的 400 吗
+
+**目标**　花 10～15 分钟学会给可选操作单独写错误处理。如果已经判定请求参数有误，生成“哪个字段错了”的提示又失败，前端仍应收到 400。
+
+**从 Vue 表单看**　页面能显示“请检查参数”，还可以把错误标到具体输入框。后者需要安全的字段名。可以把下面的处理想成 JavaScript 的 `try...catch`。这里由后端决定能公开哪些信息，前端无法替代这一步。日志文件写不进去则是输出故障，下一轮单独验证。
+
+**看这 13 行**　摘自 [validation_error 第 70～82 行](../../backend/app/api/errors.py#L70-L82)。FastAPI 已经发现输入不合规，参数 `exc` 保存了描述校验失败的对象。下面只判断能否多给一条提示。
+
+```python
+    try:
+        known = _has_device_type_error(exc)
+    except Exception:
+        # 请求已判定为 400。可选详情出错时仍返回通用说明，不重试或回传原异常。
+        known = False
+    if known:
+        return _error_response(
+            400,
+            "VALIDATION_ERROR",
+            "字段 deviceType 取值不在允许范围",
+            details=[{"field": "deviceType", "reason": "not_in_enum"}],
+        )
+    return _error_response(400, "VALIDATION_ERROR", "请求参数不符合要求")
+```
+
+| 行 | 读法 |
+|---|---|
+| 1 | `try` 开始保护下面缩进的代码。这里只包住可选详情的判断。 |
+| 2 | 辅助函数查看错误位置和类型。请求体顶层的设备类型不在允许范围内时返回 `True`，否则返回 `False`。 |
+| 3 | 判断过程中若抛出普通异常，进入 `except Exception`。Python 的任务取消信号仍会向上传递。 |
+| 4 | 注释说明处理原则。判断失败时不把原始异常交给浏览器。 |
+| 5 | 赋值 `False`，让程序继续走通用提示。 |
+| 6 | 如果确认可以公开这个错误，就走下面的详细提示分支。 |
+| 7 | 调用第十七课的函数并准备返回响应。 |
+| 8 | 传入 HTTP 状态码 400，表示请求有误。 |
+| 9 | 传入供前端判断的稳定错误码。 |
+| 10 | 传入固定说明，不把用户提交的设备类型拼进去。 |
+| 11 | `details=` 指定可选参数，方括号是列表，里面的字典只包含固定字段名和原因码。 |
+| 12 | 详细提示组装完毕，函数在这里返回，跳过最后一行。 |
+| 13 | 不认识的错误和识别过程出错都走这里。省略详情，保留 400、错误码和请求编号。 |
+
+**走一遍数据**　测试应用收到 `{"deviceType":"demo"}`，请求编号是 `req-detail`。正常时第 2 行得到 `True`，前端可以标出 `deviceType`，看不到原值 `demo`。同样的输入，若读取错误列表时抛出异常，第 5 行令 `known` 变为 `False`，第 13 行改用通用提示。两次都保留 `req-detail`。[本轮测试](../TEST_PLAN.md#过滤失败验证)还检查了故障解除后能再次返回安全详情。
+
+**思考题**　为什么不能在第 5 行改用 `str(exc)` 给前端多一点提示？
+
+**参考答案**　校验器生成的异常文本可能带着用户提交的原值。此时程序无法确认哪些内容安全，使用固定说明能保留正确状态并避免泄漏。
+
+**可选练习**　把 `deviceType` 从请求体换到查询参数，预测第 2 行的结果。当前只登记了请求体位置，所以会得到 `False`。
 
 ---
 
@@ -430,6 +486,7 @@ def _error_response(status: int, code: str, message: str) -> JSONResponse:
 
 ## 变更记录
 
+- 2026-12-22 · V1.24 · 第十八课讲解可选详情失败时保留原状态码，更新第十五至十七课的源码与说明。
 - 2026-12-22 · V1.23 · 第十七课从 Axios 错误响应理解 FastAPI 返回值，更新第十五、十六课源码位置。
 - 2026-12-22 · V1.22 · 第十六课用请求编号讲解长度边界和整项丢弃的断言。
 - 2026-12-22 · V1.21 · 第十五课从 Vue 表单举例，逐行讲解日志如何筛选安全字段。

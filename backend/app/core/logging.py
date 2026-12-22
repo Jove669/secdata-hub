@@ -76,11 +76,12 @@ def _add_request_id(_logger: Any, _method: str, event_dict: dict[str, Any]) -> d
     # 即使调用方或 structlog 绑定了同名字段，也只采用当前上下文。
     event_dict.pop("request_id", None)
     event_dict.pop("trace_id", None)
+    # 先保存已校验的追踪编号，即使请求编号处理失败也能用于排障。
+    if trace := _current_trace_id():
+        event_dict["trace_id"] = trace
     rid = request_id_ctx.get()
     if valid_request_id(rid):
         event_dict["request_id"] = rid
-    if trace := _current_trace_id():
-        event_dict["trace_id"] = trace
     return event_dict
 
 
@@ -92,13 +93,12 @@ def _safe_record(service: str, level: str, fields: dict[str, Any]) -> dict[str, 
     if "positional_args" in fields:
         raise ValueError("log format arguments are not allowed")
     # 从空白记录开始选字段。异常、堆栈和嵌套对象都不会交给渲染器。
-    record = {
+    return {
         "timestamp": datetime.now(UTC).isoformat(),
         "level": level,
         "service": service,
         "operation": operation,
     }
-    return _add_request_id(None, level, record)
 
 
 def configure_logging(level: str = "INFO", fmt: str = "console", service: str = "backend") -> None:
@@ -122,8 +122,12 @@ def configure_logging(level: str = "INFO", fmt: str = "console", service: str = 
         severity = "error" if method == "exception" else method
         if levels[severity.upper()] < threshold:
             raise structlog.DropEvent
+        # 编号单独保存，不能让渲染器对记录的修改污染备用输出。
+        ids: dict[str, str] = {}
         try:
+            _add_request_id(logger, method, ids)
             record = _safe_record(service, severity, fields)
+            record.update(ids)
             # 根据已登记操作补入固定值，不采信调用方提供的状态码和错误码。
             if record["operation"] == "api_internal_error":
                 record.update(status_code=500, error_code="INTERNAL_ERROR")
@@ -136,7 +140,8 @@ def configure_logging(level: str = "INFO", fmt: str = "console", service: str = 
                 "service": service,
                 "operation": "log_sanitization_failed",
             }
-            if trace := _current_trace_id():
+            # 读取追踪编号本身也可能失败。不要在这里重试或取用原始参数。
+            if trace := ids.get("trace_id"):
                 fallback["trace_id"] = trace
             return json.dumps(fallback)
 

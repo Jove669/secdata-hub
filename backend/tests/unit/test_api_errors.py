@@ -4,15 +4,19 @@ import asyncio
 import json
 from base64 import b64encode
 from datetime import datetime, timedelta
+from enum import StrEnum
+from typing import Literal
 from urllib.parse import quote
 from uuid import UUID
 
 import pytest
 from fastapi import HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from httpx import ASGITransport, AsyncClient
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from app.core import logging as app_logging
 from app.core.logging import (
     configure_logging,
     get_logger,
@@ -65,6 +69,12 @@ def _assert_error(response, status, code, message, logs):
     assert response.headers["content-type"] == "application/json; charset=utf-8"
     assert response.headers["access-control-allow-origin"] == ORIGIN
     assert "x-request-id" in response.headers["access-control-expose-headers"].lower()
+    _assert_no_markers(response, logs)
+    assert (request_id_ctx.get(), trace_id_ctx.get()) == (None, None)
+    return rid
+
+
+def _assert_no_markers(response, logs):
     output = str(response.headers.raw) + response.text + logs
     for marker in (
         "private-path",
@@ -89,8 +99,6 @@ def _assert_error(response, status, code, message, logs):
             assert value not in output
     assert "Traceback" not in output
     assert "X-Trace-Id" not in response.headers
-    assert (request_id_ctx.get(), trace_id_ctx.get()) == (None, None)
-    return rid
 
 
 @pytest.mark.parametrize(
@@ -245,3 +253,119 @@ async def test_test_routes_are_absent_from_fresh_app(client):
     assert (await client.get("/api/v1/fail/exception")).status_code == 404
     assert (await client.post("/api/v1/check/private-path")).status_code == 404
     assert (await client.get("/api/v1/stream")).status_code == 404
+    assert (await client.post("/api/v1/detail")).status_code == 404
+
+
+class DeviceType(StrEnum):
+    FIREWALL = "firewall"
+    WAF = "waf"
+
+
+class SampleDevice(BaseModel):
+    device_type: DeviceType = Field(alias="deviceType")
+
+
+@pytest.fixture
+def detail_app(error_app):
+    # 用临时路由走 FastAPI 的真实校验流程，不向正式应用注册业务接口。
+    @error_app.post("/api/v1/detail")
+    async def detail(payload: SampleDevice, deviceType: Literal["firewall"] = "firewall"):
+        return {"ok": True}
+
+    return error_app
+
+
+async def test_only_registered_validation_detail_is_visible(detail_app, capsys):
+    configure_logging(fmt="json")
+    get_logger().info("backend_started")
+    assert json.loads(capsys.readouterr().out)["operation"] == "backend_started"
+    headers = {"X-Request-Id": "req-detail", "Origin": ORIGIN}
+    async with AsyncClient(
+        transport=ASGITransport(app=detail_app), base_url="http://test", headers=headers
+    ) as client:
+        response = await client.post("/api/v1/detail", json={"deviceType": "private/body"})
+        out, err = capsys.readouterr()
+        assert err == ""
+        _assert_no_markers(response, out)
+        assert "private" not in out + str(response.headers.raw) + response.text
+        assert response.status_code == 400
+        assert response.headers["X-Request-Id"] == "req-detail"
+        assert response.json() == {
+            "error": {
+                "code": "VALIDATION_ERROR",
+                "message": "字段 deviceType 取值不在允许范围",
+                "details": [{"field": "deviceType", "reason": "not_in_enum"}],
+            },
+            "meta": {"requestId": "req-detail"},
+        }
+        # 同名查询参数和缺失字段都不能误报为请求体枚举值错误。
+        for params, body in [
+            ({"deviceType": "private/query"}, {"deviceType": "firewall"}),
+            ({}, {"private/body": "private/body"}),
+        ]:
+            generic = await client.post("/api/v1/detail", params=params, json=body)
+            out, err = capsys.readouterr()
+            assert not err
+            _assert_error(generic, 400, "VALIDATION_ERROR", "请求参数不符合要求", out)
+
+
+async def test_failed_detail_filter_preserves_400(detail_app, monkeypatch, capsys):
+    configure_logging(fmt="json")
+    calls = []
+
+    def broken_errors(self):
+        calls.append("errors")
+        raise RuntimeError("private/detail")
+
+    async with AsyncClient(
+        transport=ASGITransport(app=detail_app),
+        base_url="http://test",
+        headers={"X-Request-Id": "req-detail", "Origin": ORIGIN},
+    ) as client:
+        with monkeypatch.context() as patch:
+            patch.setattr(RequestValidationError, "errors", broken_errors)
+            response = await client.post("/api/v1/detail", json={"deviceType": "private/body"})
+        recovered = await client.post("/api/v1/detail", json={"deviceType": "private/body"})
+    out, err = capsys.readouterr()
+    assert not err
+    assert calls == ["errors"]
+    rid = _assert_error(response, 400, "VALIDATION_ERROR", "请求参数不符合要求", out)
+    assert rid == "req-detail"
+    assert recovered.status_code == 400
+    _assert_no_markers(recovered, out)
+    assert recovered.json()["error"]["details"] == [
+        {"field": "deviceType", "reason": "not_in_enum"}
+    ]
+
+
+async def test_log_filter_failure_does_not_change_500(error_app, monkeypatch, capsys):
+    configure_logging(fmt="json")
+    calls = []
+
+    def broken_record(*args):
+        calls.append("record")
+        raise RuntimeError("private/detail")
+
+    monkeypatch.setattr(app_logging, "_safe_record", broken_record)
+    async with AsyncClient(
+        transport=ASGITransport(app=error_app), base_url="http://test"
+    ) as client:
+        response = await client.get(
+            "/api/v1/fail/exception", headers={"Origin": ORIGIN, "X-Request-Id": "req-error"}
+        )
+    out, err = capsys.readouterr()
+    assert err == ""
+    assert calls == ["record"]
+    assert (
+        _assert_error(response, 500, "INTERNAL_ERROR", "服务内部错误，请稍后重试", out)
+        == "req-error"
+    )
+    (line,) = out.splitlines()
+    record = json.loads(line)
+    assert datetime.fromisoformat(record.pop("timestamp")).utcoffset() == timedelta(0)
+    assert record == {
+        "operation": "log_sanitization_failed",
+        "level": "error",
+        "service": "backend",
+        "trace_id": error_app.state.trace,
+    }

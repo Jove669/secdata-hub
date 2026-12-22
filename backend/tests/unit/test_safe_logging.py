@@ -10,6 +10,7 @@ from urllib.parse import quote
 import pytest
 import structlog
 
+from app.core import logging as app_logging
 from app.core.logging import configure_logging, get_logger, trace_context, trace_id_ctx
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("restore_logging")]
@@ -316,3 +317,73 @@ def test_invalid_operation_cannot_inject_or_suppress_another_record(fmt, capsys)
     assert err == ""
     (recovered,) = out.splitlines()
     _assert_info_line(recovered, fmt, request_id="req-recover", trace_id=trace)
+
+
+@pytest.mark.parametrize("fmt", ["json", "console"])
+@pytest.mark.parametrize("failure", ["_safe_record", "_current_trace_id", "valid_request_id"])
+def test_field_failure_is_not_retried(fmt, failure, capsys, monkeypatch):
+    configure_logging(fmt=fmt)
+    log = get_logger()
+    calls = []
+
+    def broken(*args):
+        calls.append(failure)
+        raise RuntimeError("private/filter")
+
+    with trace_context("req-fallback"):
+        trace = trace_id_ctx.get()
+        assert trace
+        # 只让本次调用失败。恢复后用同一个日志器和上下文验证正常输出。
+        with monkeypatch.context() as patch:
+            patch.setattr(app_logging, failure, broken)
+            log.info("backend_started", password="private/original", trace_id="private/trace")
+        log.info("backend_started")
+
+    out, err = capsys.readouterr()
+    assert err == ""
+    assert calls == [failure]
+    fallback, recovered = out.splitlines()
+    record = json.loads(fallback)
+    assert datetime.fromisoformat(record.pop("timestamp")).utcoffset() == timedelta(0)
+    expected = {"operation": "log_sanitization_failed", "level": "info", "service": "backend"}
+    # 连追踪编号本身都无法校验时，宁可不写，也不能回退到调用方提供的值。
+    if failure != "_current_trace_id":
+        expected["trace_id"] = trace
+    assert record == expected
+    _assert_absent(fallback, "req-fallback", "private/filter", "private/original", "private/trace")
+    _assert_info_line(recovered, fmt, request_id="req-fallback", trace_id=trace)
+
+
+@pytest.mark.parametrize("fmt", ["json", "console"])
+def test_renderer_cannot_change_the_fallback_trace(fmt, capsys, monkeypatch):
+    configure_logging(fmt=fmt)
+    calls = []
+
+    def corrupt_then_fail(self, logger, method, record):
+        calls.append(record["trace_id"])
+        # 模拟渲染器已经原地改写记录才失败。备用输出不能从这份记录取值。
+        record["trace_id"] = "private/replaced"
+        raise RuntimeError("private/render")
+
+    renderer = structlog.processors.JSONRenderer if fmt == "json" else structlog.dev.ConsoleRenderer
+    with trace_context("req-render"):
+        trace = trace_id_ctx.get()
+        assert trace
+        with monkeypatch.context() as patch:
+            patch.setattr(renderer, "__call__", corrupt_then_fail)
+            get_logger().info("backend_started", token="private/input")
+        get_logger().info("backend_started")
+    out, err = capsys.readouterr()
+    assert not err
+    assert calls == [trace]
+    fallback, recovered = out.splitlines()
+    record = json.loads(fallback)
+    assert datetime.fromisoformat(record.pop("timestamp")).utcoffset() == timedelta(0)
+    assert record == {
+        "operation": "log_sanitization_failed",
+        "level": "info",
+        "service": "backend",
+        "trace_id": trace,
+    }
+    _assert_absent(fallback, "req-render", "private/replaced", "private/render", "private/input")
+    _assert_info_line(recovered, fmt, request_id="req-render", trace_id=trace)

@@ -22,13 +22,18 @@ def _management_api(scope: dict[str, Any]) -> bool:
     return path == "/api/v1" or path.startswith("/api/v1/")
 
 
-def _error_response(status: int, code: str, message: str) -> JSONResponse:
+def _error_response(
+    status: int, code: str, message: str, *, details: list[dict[str, str]] | None = None
+) -> JSONResponse:
     # 只从入口已校验的上下文取编号。原始异常可能包含密码、请求体和内部路径。
+    error: dict[str, Any] = {"code": code, "message": message}
+    if details:
+        error["details"] = details
     return JSONResponse(
         status_code=status,
         media_type="application/json; charset=utf-8",
         content={
-            "error": {"code": code, "message": message},
+            "error": error,
             "meta": {"requestId": request_id_ctx.get()},
         },
     )
@@ -48,10 +53,32 @@ async def _internal_error() -> JSONResponse:
     return _error_response(500, "INTERNAL_ERROR", "服务内部错误，请稍后重试")
 
 
+def _has_device_type_error(exc: RequestValidationError) -> bool:
+    # 只匹配契约登记的位置和错误类型，不读取 input、msg、ctx 或用户提交的值。
+    for item in exc.errors():
+        if item.get("loc") == ("body", "deviceType") and item.get("type") in (
+            "enum",
+            "literal_error",
+        ):
+            return True
+    return False
+
+
 async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
     if not _management_api(request.scope):
         return await request_validation_exception_handler(request, exc)
-    # 尚无登记过的安全字段详情，省略 details，避免回显校验器的输入和上下文。
+    try:
+        known = _has_device_type_error(exc)
+    except Exception:
+        # 请求已判定为 400。可选详情出错时仍返回通用说明，不重试或回传原异常。
+        known = False
+    if known:
+        return _error_response(
+            400,
+            "VALIDATION_ERROR",
+            "字段 deviceType 取值不在允许范围",
+            details=[{"field": "deviceType", "reason": "not_in_enum"}],
+        )
     return _error_response(400, "VALIDATION_ERROR", "请求参数不符合要求")
 
 
