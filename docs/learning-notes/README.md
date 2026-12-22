@@ -1,6 +1,6 @@
 # 技术学习笔记
 
-> 文档版本：V1.20
+> 文档版本：V1.21
 > 文档状态：部分实现
 > 最后更新：2026-12-22
 > 上级索引：[INDEX.md](../INDEX.md)
@@ -218,6 +218,60 @@ def trace_context(request_id: str | None = None) -> Iterator[None]:
 
 **可选练习**　把 B 的请求编号换成 `req-second`，写出四条日志的两列编号，再对照[并发用例](../../backend/tests/unit/test_trace_context.py)里的 `pair`。
 
+### 第十五课 · 日志里为什么没有密码
+
+**目标**　用 10～15 分钟看懂后端怎样从一堆输入里选出可以打印的字段。看完能解释为什么新增一个叫 `backupPassword` 的字段，也不会让它自动进入日志。
+
+**先用 Vue 想一想**　提交个人资料时，`const payload = { nickname: form.nickname }` 只复制昵称。如果先用 `{ ...form }` 复制整个表单再删密码，新加的敏感字段就可能被漏掉。这个例子只说明怎样选字段。前端传来的值仍需后端检查，日志里的服务名和级别由后端自己确定。
+
+**只看这 15 行**　摘自 [logging.py 的 _safe_record](../../backend/app/core/logging.py#L82-L96)。项目用 structlog 把日志调用整理为字典，字典像 JavaScript 中按键取值的对象。后面的渲染器负责把安全字典变成 JSON 或控制台文字。
+
+```python
+def _safe_record(service: str, level: str, fields: dict[str, Any]) -> dict[str, str]:
+    operation = fields.get("event")
+    # 先检查类型再查集合，避免对未知对象执行哈希、比较或字符串转换。
+    if type(operation) is not str or operation not in _OPERATIONS[service]:
+        raise ValueError("unregistered log operation")
+    if "positional_args" in fields:
+        raise ValueError("log format arguments are not allowed")
+    # 从空白记录开始选字段。异常、堆栈和嵌套对象都不会交给渲染器。
+    record = {
+        "timestamp": datetime.now(UTC).isoformat(),
+        "level": level,
+        "service": service,
+        "operation": operation,
+    }
+    return _add_request_id(None, level, record)
+```
+
+| 行 | 这行在做什么，为什么 |
+|---|---|
+| 1 | `def` 定义函数。前两个参数是服务名和级别，第三个是值类型不限的字典。箭头后是返回值类型。这些标注不会自动检查输入。 |
+| 2 | `get("event")` 取调用时写的操作名。键不存在就得到 `None`，交给下一步统一判断。 |
+| 3 | 注释解释检查顺序。查集合时 Python 会根据对象计算哈希值，未知对象可能在这一步执行自定义代码。 |
+| 4 | `type(operation) is not str` 拒绝非普通字符串。`or` 左边成立就不再执行右边。否则用 `not in` 检查操作是否登记在当前服务下。 |
+| 5 | `raise` 抛出固定的错误，函数立即停止。外层捕获它，原始操作名不会被拼进错误文本。 |
+| 6 | `in` 在字典中检查键。像 `log.info("user %s", name)` 这样额外传入的位置参数会被单独放在这个键下。 |
+| 7 | 拒绝这类参数，避免拼接过程把用户输入带进日志。 |
+| 8 | 注释提醒我们，即使原始字典里有密码或整份异常，也不展开它。 |
+| 9 | `record = {` 新建输出字典，和输入字典分开。 |
+| 10 | `datetime.now(UTC)` 获取世界协调时间，`isoformat()` 把时间转为带时区的字符串。 |
+| 11 | 记录调用方法决定的级别，例如 `log.info` 对应 `info`。 |
+| 12 | 取初始化时选定的服务名，调用方传入的同名字段无法覆盖它。 |
+| 13 | 只写入刚通过登记检查的操作名。 |
+| 14 | 右花括号结束字典，此时只有四个字段。 |
+| 15 | 辅助函数从第十四课的上下文补充有效编号，返回最终字典。`None` 是这里用不到的日志器参数。 |
+
+**跟一遍数据**　假设后端启动时调用 `log.info("backend_started", backupPassword="demo", service="fake")`。这是教学示例。第 2 行取出 `backend_started`，第 4 行确认它属于 `backend`。第 9～14 行只装入时间、`info`、`backend` 和 `backend_started`。启动时没有请求，第 15 行不再增加字段。
+
+**失败场景**　把操作名改成未登记的 `user demo`，第 5 行会中断构造。外层只生成一次 `log_sanitization_failed`，方便维护者发现问题。[专项测试](../../backend/tests/unit/test_safe_logging.py)中，`assert` 表示“这个条件必须成立”。例如 `assert record == expected` 会在输出多了敏感字段或少了定位字段时失败。[本轮实测](../TEST_PLAN.md#日志字段过滤验证)为 10 条通过。
+
+**思考题**　如果调用方传入 `operation="other"`，会覆盖第 13 行吗？
+
+**参考答案**　不会。第 2 行只取 `event`，第 13 行写入的是已经检查过的局部变量 `operation`。输入字典中同名的键没有被复制。
+
+**可选练习**　假设在 `backend` 中记录 `processor_started`，预测哪一行会拒绝，再看测试中的同名操作。
+
 ---
 
 ## 写作规则
@@ -269,6 +323,7 @@ def trace_context(request_id: str | None = None) -> Iterator[None]:
 
 ## 变更记录
 
+- 2026-12-22 · V1.21 · 第十五课从 Vue 表单举例，逐行讲解日志如何筛选安全字段。
 - 2026-12-22 · V1.20 · 统一每轮导读时间，增加源码逐行讲解和数据跟踪要求。
 - 2026-12-22 · V1.19 · 更新第十三课的 HTTP 入口，第十四课逐行讲解请求追踪和恢复。
 - 2026-12-20 · V1.18 · 第十三课从 Axios 响应头理解请求 ID。

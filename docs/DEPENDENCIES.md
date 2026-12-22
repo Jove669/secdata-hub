@@ -1,8 +1,8 @@
 # 依赖清单
 
-> 文档版本：V1.25
+> 文档版本：V1.26
 > 文档状态：部分实现
-> 最后更新：2026-12-20
+> 最后更新：2026-12-22
 > 上级索引：[INDEX.md](INDEX.md)　｜　规则来源：[AGENTS.md](../AGENTS.md) §2.1
 
 本文件是**第三方依赖的唯一登记处**。任何 `package.json` / `pyproject.toml` / `requirements.txt` 里的依赖，必须在此有对应行。**未登记即视为未获批**，代码审查可直接打回。
@@ -33,7 +33,7 @@
 | alembic | 数据库迁移 | P0 | ✅ 已引入 | 唯一迁移工具 |
 | asyncpg | PostgreSQL 异步驱动 | P0 | ✅ 已引入 | 实测 0.32.0 |
 | redis（redis-py） | Redis 客户端（P0 仅探活） | P0 | ✅ 已引入 | 消息队列用法 P3/P5；封装在 `app/core/redis_client.py` |
-| structlog | 结构化日志 | P0 | ✅ 已引入 | 生产 JSON / 本地控制台，统一安全过滤仍待 P0-09 |
+| structlog | 结构化日志 | P0 | ✅ 已引入 | JSON 和控制台共用字段过滤，已验证当前操作。其他出口待验 |
 | argon2-cffi | 密码哈希（argon2id） | P1 | 计划中 | `DEC-006` 配套 |
 | pyjwt | Access Token 签发/校验 | P1 | 计划中 | 只签 access；refresh 用随机串 |
 | cryptography | 下游凭证对称加密 | P6 | 计划中 | 密钥来自环境变量 |
@@ -117,6 +117,7 @@ P0.6-06-A 按[测试库分权](adr/ADR-006-test-database-isolation.md#测试库�
 
 | 日期 | 变更 | 决策 |
 |---|---|---|
+| 2026-12-22 | 使用现有 structlog 和 Python 标准库验证字段过滤，无依赖增减 | [实测](TEST_PLAN.md#日志字段过滤验证) |
 | 2026-12-20 | P0-05 用现有 pytest-cov 7.1.0 和 coverage.py 7.18.0 验证四个模块，无依赖增减 | [实测](TEST_PLAN.md#后端分层覆盖率) |
 | 2026-12-20 | TC-DB-010 使用既有 asyncpg、PostgreSQL 系统视图与 Python 标准库，无依赖增减 | [实测](TEST_PLAN.md#81-后端pytest) |
 | 2026-12-19 | TC-DB-009 复用 Python 标准库 `multiprocessing`、`concurrent.futures` 与既有 PostgreSQL 测试环境，无依赖增减 | [实测](TEST_PLAN.md#81-后端pytest) |

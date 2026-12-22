@@ -1,6 +1,6 @@
 # backend —— 管理 API
 
-> 文档版本：V1.30
+> 文档版本：V1.31
 > 文档状态：部分实现
 > 最后更新：2026-12-22
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
@@ -54,7 +54,7 @@ tests/                 # unit / integration / e2e
 - 按 [ADR-005](../docs/adr/ADR-005-account-lifecycle-and-audit.md) 逐请求查 PostgreSQL 核对账户状态、用途和认证版本。首次及重置后只发受限 access，仅允许本人最小信息、改密、退出。改密、重置、禁用、锁定均递增版本并撤销全部有效 refresh。先锁用户再锁刷新记录，保留轮转历史。
 - P1-01 建审计表，P1-15 验证写入，再接 P1-03 登录。第五次连续登录密码错误须先提交计数、锁定、撤销与失败审计，再返回 401。业务异常回滚后另记失败，必需审计不可用返回 503。解锁限其他有权限的平台管理员，受控恢复另须授权、独立复核和审计。
 - [DEC-021](../docs/DATA_MODEL.md#清理顺序) 先锁用户再复核令牌家族，最晚过期满 7 天才可整族清理。事件查询以元数据为主，正文按需关联，过期后禁止通过搜索、计数或报告透露原文。维护授权独立于 API，成功审计与删除同事务。
-- 先授权，再按允许字段生成最多 512 字符的安全预览。禁止直接返回 ORM 全记录、原始异常、完整请求路径和敏感输入。无法安全处理时隐藏。P0.6-06 尚需补齐日志过滤。
+- 先授权，再按允许字段生成最多 512 字符的安全预览。禁止直接返回 ORM 全记录、原始异常、完整请求路径和敏感输入。无法安全处理时隐藏。运行日志禁止复制预览原文。
 - 时间统一 UTC `timestamptz`。
 
 **设备登记（P2，待实现）。** 按 [DEC-024](../docs/API_SPEC.md#41-接入端点管理) 先核验路径租户与权限，再按部署许可集合分配端口。用数据库唯一约束处理并发争用，自动分配可在保存点回滚后换候选。设备、端点、接入配置与成功审计原子提交。停用保留绑定，配置写入和 Collector 复核使用[相同锁序](../docs/ARCHITECTURE.md#414-入站端点归属)。登记不触发网络监听。
@@ -69,7 +69,8 @@ tests/                 # unit / integration / e2e
 ## 运行日志与异常（[ADR-007](../docs/adr/ADR-007-safe-logging-and-errors.md)，部分实现）
 
 - [HTTP 入口](app/main.py)按 [API_SPEC §1](../docs/API_SPEC.md#1-通用约定) 只接受单个合法编号。缺失、重复或非法时生成 UUID，使用响应头 `X-Request-Id` 返回实际编号。跨域预检和常规响应已通过[进程内测试](../docs/TEST_PLAN.md#请求编号验证)。
-- 同一编号的两次请求各有独立的 `trace_id`，响应发完或中断后恢复原上下文。独立工作使用 [`with trace_context()`](app/core/logging.py)，脱离请求的异步任务创建时还要传 `context=Context()`，以免继承请求信息。见[追踪隔离验证](../docs/TEST_PLAN.md#请求追踪隔离验证)。正式异常响应和全局日志过滤待验。
+- 同一编号的两次请求各有独立的 `trace_id`，响应发完或中断后恢复原上下文。独立工作使用 [`with trace_context()`](app/core/logging.py)，脱离请求的异步任务创建时还要传 `context=Context()`，以免继承请求信息。见[追踪隔离验证](../docs/TEST_PLAN.md#请求追踪隔离验证)。正式异常响应待验。
+- 在 [logging.py](app/core/logging.py) 为服务登记固定操作名。现有操作仅输出时间、级别、服务、操作和可用的上下文编号。JSON 与控制台共用筛选规则。未登记的操作、位置参数和渲染异常会产生固定的 `log_sanitization_failed` 记录，见[字段测试](../docs/TEST_PLAN.md#日志字段过滤验证)。
 - `GET /healthz` 只确认 FastAPI 能响应。[`GET /readyz`](app/api/health.py) 还要检查 PostgreSQL 和 Redis，两者都正常才返回 200，任一不可用返回 503。每项 `detail` 仅为 `ok` 或 `unavailable`。已通过[合成故障单测](../docs/TEST_PLAN.md#就绪探针单元验证)，真实故障留到 07。
 - 检查 structlog、标准日志、Uvicorn 访问与错误日志、驱动和启动失败路径。禁止原始异常、SQL 及参数或调试页。运行日志失败不改变业务结果，必需审计失败遵守 ADR-005。验收见 [TC-LOG](../docs/TEST_PLAN.md#日志与异常安全验收)。
 
@@ -105,6 +106,7 @@ tests/                 # unit / integration / e2e
 
 ## 变更记录
 
+- 2026-12-22 · V1.31 · 补记 structlog 允许字段和失败记录。
 - 2026-12-22 · V1.30 · 说明 HTTP 追踪周期和后台任务的显式隔离。
 - 2026-12-20 · V1.29 · 更新请求 ID 校验、跨域响应和未验范围。
 - 2026-12-20 · V1.28 · 区分存活和就绪，说明探针详情限制及验证范围。

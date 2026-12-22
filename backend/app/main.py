@@ -6,7 +6,6 @@ P0 只挂载运维探针与空的 /api/v1 聚合器；不含任何业务端点�
 
 from __future__ import annotations
 
-import re
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -21,21 +20,16 @@ from app.api.health import router as ops_router
 from app.api.v1 import api_v1_router
 from app.core.config import get_settings
 from app.core.db import dispose_engine, init_engine
-from app.core.logging import configure_logging, get_logger, trace_context
+from app.core.logging import configure_logging, get_logger, trace_context, valid_request_id
 from app.core.redis_client import dispose_redis, init_redis
 
 log = get_logger(__name__)
-
-_REQUEST_ID = re.compile(
-    r"req-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*"
-    r"|[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"
-)
 
 
 def _resolve_request_id(request: Request) -> str:
     """只接受单一合法值。重复、超长和格式错误一律整体替换。"""
     values = request.headers.getlist("X-Request-Id")
-    if len(values) == 1 and len(values[0]) <= 64 and _REQUEST_ID.fullmatch(values[0]):
+    if len(values) == 1 and valid_request_id(values[0]):
         return values[0]
 
     rid = str(uuid.uuid4())

@@ -1,20 +1,20 @@
-"""结构化日志配置。
+"""结构化日志配置（docs/ARCHITECTURE.md §8.2）。
 
-要求（docs/ARCHITECTURE.md §8.2）：
-- 字段固定：timestamp / level / service / trace_id / tenant_id /
-  device_id / operation / error_code。
-- 禁止记录密码、Token、下游密钥、完整日志正文。
-- 本地用可读 console，生产用 json（便于采集）。
+当前只登记四个进程已有的启停和未实现提示。
+新增操作时必须先确定允许字段和可信来源，再补两种输出的测试。
 """
 
 from __future__ import annotations
 
+import json
 import logging
+import re
 import sys
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import UTC, datetime
 from typing import Any
 
 import structlog
@@ -37,31 +37,75 @@ def trace_context(request_id: str | None = None) -> Iterator[None]:
         request_id_ctx.reset(request_token)
 
 
+_REQUEST_ID = re.compile(
+    r"req-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*"
+    r"|[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"
+)
+_OPERATIONS = {
+    "backend": {"backend_started", "backend_stopped"},
+    **{
+        service: {f"{service}_started", f"{service}_not_implemented", f"{service}_exited"}
+        for service in ("collector", "processor", "dispatcher")
+    },
+}
+
+
+def valid_request_id(value: object) -> bool:
+    """入口和日志使用同一条规则，拒绝带自定义行为的字符串子类。"""
+    return type(value) is str and len(value) <= 64 and _REQUEST_ID.fullmatch(value) is not None
+
+
+def _current_trace_id() -> str | None:
+    value = trace_id_ctx.get()
+    if type(value) is str and len(value) == 36:
+        try:
+            parsed = uuid.UUID(value)
+        except ValueError:
+            return None
+        if parsed.version == 4 and str(parsed) == value:
+            return value
+    return None
+
+
 def _add_request_id(_logger: Any, _method: str, event_dict: dict[str, Any]) -> dict[str, Any]:
     # 即使调用方或 structlog 绑定了同名字段，也只采用当前上下文。
-    for key, value in (("request_id", request_id_ctx.get()), ("trace_id", trace_id_ctx.get())):
-        if value is None:
-            event_dict.pop(key, None)
-        else:
-            event_dict[key] = value
+    event_dict.pop("request_id", None)
+    event_dict.pop("trace_id", None)
+    rid = request_id_ctx.get()
+    if valid_request_id(rid):
+        event_dict["request_id"] = rid
+    if trace := _current_trace_id():
+        event_dict["trace_id"] = trace
     return event_dict
+
+
+def _safe_record(service: str, level: str, fields: dict[str, Any]) -> dict[str, str]:
+    operation = fields.get("event")
+    # 先检查类型再查集合，避免对未知对象执行哈希、比较或字符串转换。
+    if type(operation) is not str or operation not in _OPERATIONS[service]:
+        raise ValueError("unregistered log operation")
+    if "positional_args" in fields:
+        raise ValueError("log format arguments are not allowed")
+    # 从空白记录开始选字段。异常、堆栈和嵌套对象都不会交给渲染器。
+    record = {
+        "timestamp": datetime.now(UTC).isoformat(),
+        "level": level,
+        "service": service,
+        "operation": operation,
+    }
+    return _add_request_id(None, level, record)
 
 
 def configure_logging(level: str = "INFO", fmt: str = "console", service: str = "backend") -> None:
     """在进程启动时调用一次。重复调用会重建配置（测试里可安全重入）。"""
 
-    logging.basicConfig(
-        format="%(message)s", stream=sys.stdout, level=getattr(logging, level.upper())
-    )
-
-    shared_processors: list[Any] = [
-        structlog.contextvars.merge_contextvars,
-        structlog.stdlib.add_log_level,
-        structlog.processors.TimeStamper(fmt="iso", utc=True),
-        _add_request_id,
-        structlog.processors.StackInfoRenderer(),
-        structlog.processors.format_exc_info,
-    ]
+    if type(service) is not str or service not in _OPERATIONS:
+        raise ValueError("unknown logging service")
+    levels = logging.getLevelNamesMapping()
+    if type(level) is not str or level.upper() not in levels:
+        raise ValueError("unknown logging level")
+    threshold = levels[level.upper()]
+    logging.basicConfig(format="%(message)s", stream=sys.stdout, level=threshold)
 
     renderer: Any
     if fmt == "json":
@@ -69,14 +113,45 @@ def configure_logging(level: str = "INFO", fmt: str = "console", service: str = 
     else:
         renderer = structlog.dev.ConsoleRenderer(colors=sys.stdout.isatty())
 
-    structlog.configure(
-        processors=[*shared_processors, renderer],
-        wrapper_class=structlog.make_filtering_bound_logger(getattr(logging, level.upper())),
-        logger_factory=structlog.PrintLoggerFactory(),
-        cache_logger_on_first_use=True,
-    )
+    def render(logger: Any, method: str, fields: dict[str, Any]) -> str:
+        severity = "error" if method == "exception" else method
+        if levels[severity.upper()] < threshold:
+            raise structlog.DropEvent
+        try:
+            return renderer(logger, method, _safe_record(service, severity, fields))
+        except Exception:
+            # 过滤或渲染失败只写一次固定记录，不能重用原数据或再次调用失败的渲染器。
+            fallback = {
+                "timestamp": datetime.now(UTC).isoformat(),
+                "level": severity,
+                "service": service,
+                "operation": "log_sanitization_failed",
+            }
+            if trace := _current_trace_id():
+                fallback["trace_id"] = trace
+            return json.dumps(fallback)
 
-    structlog.contextvars.bind_contextvars(service=service)
+    class EventLogger(structlog.stdlib.BoundLogger):
+        # PrintLogger 只负责输出，不提供标准库的级别查询。沿用同一份阈值和原有别名。
+        def get_effective_level(self) -> int:
+            return threshold
+
+        def is_enabled_for(self, level: int) -> bool:
+            return level >= threshold
+
+        getEffectiveLevel = get_effective_level
+        isEnabledFor = is_enabled_for
+        msg = structlog.stdlib.BoundLogger.info
+        amsg = structlog.stdlib.BoundLogger.ainfo
+        awarn = structlog.stdlib.BoundLogger.awarning
+
+    structlog.configure(
+        processors=[render],
+        # 将位置参数保留到过滤阶段。默认包装器会提前执行 % 拼接，暴露原值或抛错。
+        wrapper_class=EventLogger,
+        logger_factory=structlog.PrintLoggerFactory(),
+        cache_logger_on_first_use=False,
+    )
 
 
 def get_logger(name: str | None = None) -> Any:
