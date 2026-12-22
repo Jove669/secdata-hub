@@ -1,6 +1,6 @@
 # 技术学习笔记
 
-> 文档版本：V1.22
+> 文档版本：V1.23
 > 文档状态：部分实现
 > 最后更新：2026-12-22
 > 上级索引：[INDEX.md](../INDEX.md)
@@ -224,7 +224,7 @@ def trace_context(request_id: str | None = None) -> Iterator[None]:
 
 **先用 Vue 想一想**　提交个人资料时，`const payload = { nickname: form.nickname }` 只复制昵称。如果先用 `{ ...form }` 复制整个表单再删密码，新加的敏感字段就可能被漏掉。这个例子只说明怎样选字段。前端传来的值仍需后端检查，日志里的服务名和级别由后端自己确定。
 
-**只看这 15 行**　摘自 [logging.py 的 _safe_record](../../backend/app/core/logging.py#L82-L96)。项目用 structlog 把日志调用整理为字典，字典像 JavaScript 中按键取值的对象。后面的渲染器负责把安全字典变成 JSON 或控制台文字。
+**只看这 15 行**　摘自 [logging.py 的 _safe_record](../../backend/app/core/logging.py#L87-L101)。项目用 structlog 把日志调用整理为字典，字典像 JavaScript 中按键取值的对象。后面的渲染器负责把安全字典变成 JSON 或控制台文字。
 
 ```python
 def _safe_record(service: str, level: str, fields: dict[str, Any]) -> dict[str, str]:
@@ -278,7 +278,7 @@ def _safe_record(service: str, level: str, fields: dict[str, Any]) -> dict[str, 
 
 **从 Vue 表单开始**　假设输入框有 `maxlength="64"`，你会试着输入第 64 和第 65 个字符。后端还要防止客户端绕开输入框。这里单独测试日志层，所以直接给它一个非法编号。真实 HTTP 请求会更早在入口处换成新编号。
 
-**准备数据**　测试里的 `valid = "req-" + "a" * 60` 相当于 JavaScript 的 `"req-" + "a".repeat(60)`。前缀占 4 个字符，总长刚好 64。下面是[测试函数第 245～259 行](../../backend/tests/unit/test_safe_logging.py#L245-L259)，保留了函数内的缩进。
+**准备数据**　测试里的 `valid = "req-" + "a" * 60` 相当于 JavaScript 的 `"req-" + "a".repeat(60)`。前缀占 4 个字符，总长刚好 64。下面是[测试函数第 220～234 行](../../backend/tests/unit/test_safe_logging.py#L220-L234)，保留了函数内的缩进。
 
 ```python
     for rid in (valid, valid + "b", "req-line\r\nprivate/control", "req-tab\t", "req-\x00"):
@@ -325,6 +325,59 @@ def _safe_record(service: str, level: str, fields: dict[str, Any]) -> dict[str, 
 **参考答案**　不能。截成 64 个字符后，原本 65 个字符的编号确实消失了。还要检查请求编号字段整体消失，同时确认其他合法字段仍在。
 
 **可选练习**　把 `valid + "b"` 换成 `valid + "c"`，先预测第 9 行走哪个分支，再说说为什么。
+
+### 第十七课 · Vue 收到的错误是怎么生成的
+
+**目标**　用 10～15 分钟弄清一次失败请求里的三个值。HTTP 状态码说明哪一类问题，`error.code` 供程序判断原因，`meta.requestId` 帮助定位这一次请求。
+
+**从前端看**　假设 Vue 用 Axios 请求接口，后端返回 HTTP 400。下面是教学示例，假定 Axios 使用默认状态码判断，异常变量名为 `err`。
+
+```js
+const response = err.response
+if (response?.status === 400 && response.data.error.code === 'VALIDATION_ERROR') {
+  console.log(response.data.meta.requestId)
+}
+```
+
+这里的 `response.data` 是服务器返回的 JSON 正文。网络断开时可能根本没有响应，`?.` 让判断安全地停下来。这个例子只适用于约定了错误格式的接口。实际界面只需提示用户检查参数，排查问题时提供请求编号即可。
+
+**看后端的 10 行**　摘自 [api/errors.py 的 _error_response](../../backend/app/api/errors.py#L25-L34)。FastAPI 在调用这个函数前已经判断了失败类型。这个函数只负责组装响应。
+
+```python
+def _error_response(status: int, code: str, message: str) -> JSONResponse:
+    # 只从入口已校验的上下文取编号。原始异常可能包含密码、请求体和内部路径。
+    return JSONResponse(
+        status_code=status,
+        media_type="application/json; charset=utf-8",
+        content={
+            "error": {"code": code, "message": message},
+            "meta": {"requestId": request_id_ctx.get()},
+        },
+    )
+```
+
+| 行 | 这行在做什么，为什么 |
+|---|---|
+| 1 | `def` 定义函数，参数依次是整数状态码、字符串错误码和安全说明。`-> JSONResponse` 标注返回类型。 |
+| 2 | 注释提醒我们，异常对象可能带着用户输入。这个函数只接收上层选好的三个值。 |
+| 3 | `JSONResponse(...)` 构造响应对象，作用类似 JS 中的 `new Response(...)`。这里会自动把字典编码成 JSON。 |
+| 4 | 左边的 `status_code` 是构造函数的参数名，右边的 `status` 是第 1 行收到的值。前端在正文之外读取这个状态码。 |
+| 5 | 告诉客户端正文是 JSON，中文用 UTF-8 编码。 |
+| 6 | `content` 是要发送的正文。左花括号开始一个 Python 字典。 |
+| 7 | 嵌套字典 `error` 放稳定错误码和给人看的说明。前端判断错误码，文案调整时就不必改判断逻辑。 |
+| 8 | 第十四课的 `request_id_ctx.get()` 读出当前请求已采用的编号，放进 `meta`。入口也把它写到响应头。 |
+| 9 | 结束正文字典。原始输入和堆栈都没放进去。 |
+| 10 | 完成构造并返回响应对象，FastAPI 负责把它发给客户端。 |
+
+**跟一遍数据**　测试路由要求 `page` 是整数。假设传入 `page=abc`，请求编号为 `req-demo-40`。框架校验失败，应用把 `400`、`VALIDATION_ERROR` 和“请求参数不符合要求”交给这个函数。前端能读到这三个值及 `req-demo-40`，错误体不会复制 `abc`。
+
+**换一个失败位置**　如果用户传了合法参数，但后端承诺返回整数却返回了一段文字，错误出在响应生成阶段。前端得到 500 和 `INTERNAL_ERROR`，后端通过请求编号找到带追踪编号的记录。[错误响应测试](../../backend/tests/unit/test_api_errors.py)同时验证了两种情况，见[本轮实测](../TEST_PLAN.md#管理接口错误验证)。
+
+**思考题**　输入和输出都可能是“字符串填进了整数字段”，为什么不能统一提示用户改参数？
+
+**参考答案**　输入错误时用户可以修改请求。输出错误时后端没有遵守自己承诺的格式，用户改参数通常解决不了问题。此时应该给出通用说明并留下排障编号。
+
+**可选练习**　把示例里的 HTTP 状态换成 500，再说说前端从哪里取错误码和请求编号。
 
 ---
 
@@ -377,6 +430,7 @@ def _safe_record(service: str, level: str, fields: dict[str, Any]) -> dict[str, 
 
 ## 变更记录
 
+- 2026-12-22 · V1.23 · 第十七课从 Axios 错误响应理解 FastAPI 返回值，更新第十五、十六课源码位置。
 - 2026-12-22 · V1.22 · 第十六课用请求编号讲解长度边界和整项丢弃的断言。
 - 2026-12-22 · V1.21 · 第十五课从 Vue 表单举例，逐行讲解日志如何筛选安全字段。
 - 2026-12-22 · V1.20 · 统一每轮导读时间，增加源码逐行讲解和数据跟踪要求。

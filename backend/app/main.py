@@ -13,9 +13,11 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.datastructures import Headers
+from fastapi.exceptions import RequestValidationError, StarletteHTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
+from app.api.errors import ApiErrorMiddleware, http_error, validation_error
 from app.api.health import router as ops_router
 from app.api.v1 import api_v1_router
 from app.core.config import get_settings
@@ -97,6 +99,10 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    app.add_exception_handler(RequestValidationError, validation_error)
+    app.add_exception_handler(StarletteHTTPException, http_error)
+    # 后注册的中间件在外层。允许跨域的前端也需要读到 500 和请求编号。
+    app.add_middleware(ApiErrorMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

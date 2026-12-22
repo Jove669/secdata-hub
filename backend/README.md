@@ -1,6 +1,6 @@
 # backend —— 管理 API
 
-> 文档版本：V1.31
+> 文档版本：V1.32
 > 文档状态：部分实现
 > 最后更新：2026-12-22
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
@@ -23,6 +23,7 @@
 ```
 app/
 ├── main.py            # 应用入口、路由挂载、中间件、异常处理
+├── api/errors.py      # 管理接口校验错误、服务器异常和已开始响应的中断处理
 ├── api/v1/            # 路由层：参数校验 + 调用 service + 组装响应，不写 SQL
 ├── core/              # 配置、日志、安全、依赖注入（get_db / get_current_user / require_permission）
 ├── models/            # SQLAlchemy ORM 模型（与 DATA_MODEL 一一对应）
@@ -69,8 +70,9 @@ tests/                 # unit / integration / e2e
 ## 运行日志与异常（[ADR-007](../docs/adr/ADR-007-safe-logging-and-errors.md)，部分实现）
 
 - [HTTP 入口](app/main.py)按 [API_SPEC §1](../docs/API_SPEC.md#1-通用约定) 只接受单个合法编号。缺失、重复或非法时生成 UUID，使用响应头 `X-Request-Id` 返回实际编号。跨域预检和常规响应已通过[进程内测试](../docs/TEST_PLAN.md#请求编号验证)。
-- 同一编号的两次请求各有独立的 `trace_id`，响应发完或中断后恢复原上下文。独立工作使用 [`with trace_context()`](app/core/logging.py)，脱离请求的异步任务创建时还要传 `context=Context()`，以免继承请求信息。见[追踪隔离验证](../docs/TEST_PLAN.md#请求追踪隔离验证)。正式异常响应待验。
-- 在 [logging.py](app/core/logging.py) 为服务登记固定操作名。现有操作仅输出时间、级别、服务、操作和可用的上下文编号。JSON 与控制台共用筛选规则。未登记的操作、位置参数和渲染异常会产生固定的 `log_sanitization_failed` 记录，见[字段测试](../docs/TEST_PLAN.md#日志字段过滤验证)。
+- 同一编号的两次请求各有独立的 `trace_id`，响应发完或中断后恢复原上下文。独立工作使用 [`with trace_context()`](app/core/logging.py)，脱离请求的异步任务创建时还要传 `context=Context()`，以免继承请求信息。见[追踪隔离验证](../docs/TEST_PLAN.md#请求追踪隔离验证)。
+- [错误处理](app/api/errors.py)已验证 `/api/v1` 参数或请求体校验失败返回 400，未知异常及响应模型校验失败返回 500。错误体只含稳定错误码、安全说明与请求编号。测试使用临时路由，实际业务错误随各模块实现，见[验证范围](../docs/TEST_PLAN.md#管理接口错误验证)。
+- 在 [logging.py](app/core/logging.py) 为服务登记固定操作名。启停操作仅输出时间、级别、服务、操作和可用的上下文编号。500 日志另含固定错误码和状态码，响应发送中断单独记录。JSON 与控制台共用筛选规则。未登记的操作、位置参数和渲染异常会产生固定的 `log_sanitization_failed` 记录，见[字段测试](../docs/TEST_PLAN.md#日志字段过滤验证)。
 - `GET /healthz` 只确认 FastAPI 能响应。[`GET /readyz`](app/api/health.py) 还要检查 PostgreSQL 和 Redis，两者都正常才返回 200，任一不可用返回 503。每项 `detail` 仅为 `ok` 或 `unavailable`。已通过[合成故障单测](../docs/TEST_PLAN.md#就绪探针单元验证)，真实故障留到 07。
 - 检查 structlog、标准日志、Uvicorn 访问与错误日志、驱动和启动失败路径。禁止原始异常、SQL 及参数或调试页。运行日志失败不改变业务结果，必需审计失败遵守 ADR-005。验收见 [TC-LOG](../docs/TEST_PLAN.md#日志与异常安全验收)。
 
@@ -106,6 +108,7 @@ tests/                 # unit / integration / e2e
 
 ## 变更记录
 
+- 2026-12-22 · V1.32 · 记录管理接口 400、500 和应用日志实测边界。
 - 2026-12-22 · V1.31 · 补记 structlog 允许字段和失败记录。
 - 2026-12-22 · V1.30 · 说明 HTTP 追踪周期和后台任务的显式隔离。
 - 2026-12-20 · V1.29 · 更新请求 ID 校验、跨域响应和未验范围。

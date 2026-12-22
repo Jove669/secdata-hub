@@ -1,6 +1,6 @@
 """结构化日志配置（docs/ARCHITECTURE.md §8.2）。
 
-当前只登记四个进程已有的启停和未实现提示。
+当前登记四个进程的启停、未实现提示及管理 API 服务端错误。
 新增操作时必须先确定允许字段和可信来源，再补两种输出的测试。
 """
 
@@ -42,7 +42,12 @@ _REQUEST_ID = re.compile(
     r"|[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"
 )
 _OPERATIONS = {
-    "backend": {"backend_started", "backend_stopped"},
+    "backend": {
+        "backend_started",
+        "backend_stopped",
+        "api_internal_error",
+        "api_response_interrupted",
+    },
     **{
         service: {f"{service}_started", f"{service}_not_implemented", f"{service}_exited"}
         for service in ("collector", "processor", "dispatcher")
@@ -118,7 +123,11 @@ def configure_logging(level: str = "INFO", fmt: str = "console", service: str = 
         if levels[severity.upper()] < threshold:
             raise structlog.DropEvent
         try:
-            return renderer(logger, method, _safe_record(service, severity, fields))
+            record = _safe_record(service, severity, fields)
+            # 根据已登记操作补入固定值，不采信调用方提供的状态码和错误码。
+            if record["operation"] == "api_internal_error":
+                record.update(status_code=500, error_code="INTERNAL_ERROR")
+            return renderer(logger, method, record)
         except Exception:
             # 过滤或渲染失败只写一次固定记录，不能重用原数据或再次调用失败的渲染器。
             fallback = {
