@@ -12,8 +12,14 @@ def restore_logging():
     original = structlog.get_config()
     configured = structlog.is_configured()
     context = structlog.contextvars.get_contextvars()
-    root = logging.getLogger()
-    original_level, handlers = root.level, root.handlers.copy()
+    # 应用启动时会接管根日志和 HTTP 客户端输出。保存 Pytest 的捕获器和传播开关。
+    loggers = [logging.getLogger(name) for name in (None, "httpx", "httpcore")]
+    loggers.extend(
+        log
+        for name, log in logging.root.manager.loggerDict.copy().items()
+        if name.startswith(("httpx.", "httpcore.")) and isinstance(log, logging.Logger)
+    )
+    saved = [(log, log.level, log.propagate, log.handlers.copy()) for log in loggers]
     try:
         yield
     finally:
@@ -23,9 +29,12 @@ def restore_logging():
             structlog.reset_defaults()
         structlog.contextvars.clear_contextvars()
         structlog.contextvars.bind_contextvars(**context)
-        # 没有预装处理器时 basicConfig 会把捕获流挂到根日志器上。
-        for handler in root.handlers.copy():
-            if handler not in handlers:
-                root.removeHandler(handler)
-                handler.close()
-        root.setLevel(original_level)
+        for log, level, propagate, handlers in saved:
+            for handler in log.handlers.copy():
+                log.removeHandler(handler)
+                if handler not in handlers:
+                    handler.close()
+            for handler in handlers:
+                log.addHandler(handler)
+            log.propagate = propagate
+            log.setLevel(level)

@@ -1,11 +1,12 @@
 """结构化日志配置（docs/ARCHITECTURE.md §8.2）。
 
-当前登记四个进程的启停、未实现提示及管理 API 服务端错误。
+当前登记各进程启停、未实现提示、管理 API 服务端错误与标准日志类别。
 新增操作时必须先确定允许字段和可信来源，再补两种输出的测试。
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -15,6 +16,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
+from threading import BoundedSemaphore, Lock, local
 from typing import Any
 
 import structlog
@@ -53,6 +55,8 @@ _OPERATIONS = {
         for service in ("collector", "processor", "dispatcher")
     },
 }
+for _names in _OPERATIONS.values():
+    _names.update({"standard_log", "http_client_log"})
 
 
 def valid_request_id(value: object) -> bool:
@@ -101,6 +105,79 @@ def _safe_record(service: str, level: str, fields: dict[str, Any]) -> dict[str, 
     }
 
 
+_failures = 0
+_count_lock = Lock()
+_write_lock = Lock()
+_writer = local()
+# 第三方库在事件循环内同步调用 logging。只允许有限条安全文本等待后台输出。
+_pending = BoundedSemaphore(64)
+
+
+def log_output_failures() -> int:
+    """返回本进程累计的输出失败次数。重新配置日志不会清零。"""
+    with _count_lock:
+        return _failures
+
+
+def _count_failure() -> None:
+    global _failures
+    with _count_lock:
+        _failures += 1
+
+
+def _write_line(message: str) -> None:
+    if getattr(_writer, "active", False):
+        # 输出器自身再打日志时，不能递归进入同一把写锁。
+        _count_failure()
+        return
+    _writer.active = True
+    try:
+        with _write_lock:
+            stream = sys.stdout
+            line = message + "\n"
+            if stream.write(line) != len(line):
+                # 可能已有部分内容写出，重试会重复记录。
+                _count_failure()
+                return
+            stream.flush()
+    except Exception:
+        # 写入和刷新都可能失败。禁止把原文或输出异常再交给日志系统。
+        _count_failure()
+    finally:
+        _writer.active = False
+
+
+class _SafeOutput:
+    """structlog 在渲染完成后按级别调用对应方法，所有方法共用一次写入。"""
+
+    debug = info = warning = error = critical = exception = staticmethod(_write_line)
+
+
+def _standard_output(message: str) -> None:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        _write_line(message)
+        return
+    # 只把渲染后的安全文本交给线程，不排队保存原始 LogRecord 或异常对象。
+    if not _pending.acquire(blocking=False):
+        _count_failure()
+        return
+
+    def write_and_release() -> None:
+        try:
+            _write_line(message)
+        finally:
+            # 不依赖事件循环继续运行才能归还名额。
+            _pending.release()
+
+    try:
+        loop.run_in_executor(None, write_and_release)
+    except Exception:
+        _pending.release()
+        _count_failure()
+
+
 def configure_logging(level: str = "INFO", fmt: str = "console", service: str = "backend") -> None:
     """在进程启动时调用一次。重复调用会重建配置（测试里可安全重入）。"""
 
@@ -110,18 +187,25 @@ def configure_logging(level: str = "INFO", fmt: str = "console", service: str = 
     if type(level) is not str or level.upper() not in levels:
         raise ValueError("unknown logging level")
     threshold = levels[level.upper()]
-    logging.basicConfig(format="%(message)s", stream=sys.stdout, level=threshold)
 
     renderer: Any
     if fmt == "json":
         renderer = structlog.processors.JSONRenderer(ensure_ascii=False)
     else:
-        renderer = structlog.dev.ConsoleRenderer(colors=sys.stdout.isatty())
+        try:
+            colors = sys.stdout.isatty()
+        except Exception:
+            # 标准输出已关闭时，检查终端类型也可能失败。
+            colors = False
+        renderer = structlog.dev.ConsoleRenderer(colors=colors)
 
     def render(logger: Any, method: str, fields: dict[str, Any]) -> str:
         severity = "error" if method == "exception" else method
         if levels[severity.upper()] < threshold:
             raise structlog.DropEvent
+        return render_record(logger, method, severity, fields)
+
+    def render_record(logger: Any, method: str, severity: str, fields: dict[str, Any]) -> str:
         # 编号单独保存，不能让渲染器对记录的修改污染备用输出。
         ids: dict[str, str] = {}
         try:
@@ -146,7 +230,7 @@ def configure_logging(level: str = "INFO", fmt: str = "console", service: str = 
             return json.dumps(fallback)
 
     class EventLogger(structlog.stdlib.BoundLogger):
-        # PrintLogger 只负责输出，不提供标准库的级别查询。沿用同一份阈值和原有别名。
+        # 输出器只负责写入。级别判断和渲染使用同一份阈值。
         def get_effective_level(self) -> int:
             return threshold
 
@@ -163,9 +247,72 @@ def configure_logging(level: str = "INFO", fmt: str = "console", service: str = 
         processors=[render],
         # 将位置参数保留到过滤阶段。默认包装器会提前执行 % 拼接，暴露原值或抛错。
         wrapper_class=EventLogger,
-        logger_factory=structlog.PrintLoggerFactory(),
+        logger_factory=lambda *args: _SafeOutput(),
         cache_logger_on_first_use=False,
     )
+
+    class StandardHandler(logging.Handler):
+        def handle(self, record: logging.LogRecord) -> bool:
+            # 这里没有共享格式化状态，只在实际写入时加锁。否则标准日志器与
+            # 输出流中的日志回调可能以相反顺序持锁，事件循环也会被拖住。
+            if getattr(_writer, "active", False) or getattr(_writer, "handling", False):
+                _count_failure()
+                return False
+            _writer.handling = True
+            try:
+                selected = self.filter(record)
+                if not selected:
+                    return False
+                self.emit(selected if isinstance(selected, logging.LogRecord) else record)
+                return True
+            finally:
+                _writer.handling = False
+
+        def emit(self, record: logging.LogRecord) -> None:
+            # 不调用 getMessage 或 format。它们会展开参数、异常链和堆栈。
+            source = record.name
+            client = type(source) is str and source.partition(".")[0] in {"httpx", "httpcore"}
+            operation = "http_client_log" if client else "standard_log"
+            # 自定义级别名也可能含自由文本，只用数值归入固定级别。
+            if record.levelno >= logging.CRITICAL:
+                severity = "critical"
+            elif record.levelno >= logging.ERROR:
+                severity = "error"
+            elif record.levelno >= logging.WARNING:
+                severity = "warning"
+            elif record.levelno >= logging.INFO:
+                severity = "info"
+            else:
+                severity = "debug"
+            # 标准库已按原始数值判断门槛，归类后再次过滤会误丢自定义级别。
+            _standard_output(render_record(None, severity, severity, {"event": operation}))
+
+    # basicConfig 遇到预装处理器会静默跳过。解除原文出口，不关闭宿主拥有的流。
+    root = logging.getLogger()
+    handler = StandardHandler(threshold)
+    root.addHandler(handler)
+    root.setLevel(threshold)
+    for previous in root.handlers.copy():
+        if previous is not handler:
+            root.removeHandler(previous)
+    # 已创建的子日志器可能自行写出原文并关闭传播。Python 3.11 尚无 getChildren。
+    clients = [logging.getLogger(name) for name in ("httpx", "httpcore")]
+    clients.extend(
+        log
+        for name, log in root.manager.loggerDict.copy().items()
+        if name.startswith(("httpx.", "httpcore.")) and isinstance(log, logging.Logger)
+    )
+    for client in clients:
+        client.propagate = True
+        for previous in client.handlers.copy():
+            client.removeHandler(previous)
+        # 普通请求仅在调试时保留安全类别，警告和错误仍遵守全局门槛。
+        if client.name in ("httpx", "httpcore"):
+            client.setLevel(
+                threshold if threshold <= logging.DEBUG else max(threshold, logging.WARNING)
+            )
+        else:
+            client.setLevel(logging.NOTSET)
 
 
 def get_logger(name: str | None = None) -> Any:
