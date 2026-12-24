@@ -1,6 +1,6 @@
 # 文档地图与索引
 
-> 文档版本：V1.50
+> 文档版本：V1.51
 > 文档状态：部分实现
 > 最后更新：2026-12-24
 > 上级索引：[README.md](../README.md)　｜　AI 规则：[AGENTS.md](../AGENTS.md)
@@ -98,19 +98,19 @@ AGENTS.md（规则）
 | 文档 | 版本 | 状态 | 覆盖阶段 | 最后更新 |
 |---|---|---|---|---|
 | README.md | V1.18 | 部分实现（P0.6 整改中） | 全局 | 2026-12-22 |
-| AGENTS.md | V2.4 | 部分实现（协作规则生效） | 全局 | 2026-12-22 |
-| CONTRIBUTING.md | V1.6 | 部分实现 | 全局 | 2026-12-22 |
-| CHANGELOG.md | V1.22 | 部分实现 | 全局 | 2026-12-24 |
+| AGENTS.md | V2.5 | 部分实现（协作规则生效） | 全局 | 2026-12-24 |
+| CONTRIBUTING.md | V1.7 | 部分实现 | 全局 | 2026-12-24 |
+| CHANGELOG.md | V1.23 | 部分实现 | 全局 | 2026-12-24 |
 | SECURITY.md | V1.11 | 部分实现（报告流程与安全基线） | 全局 | 2026-12-24 |
-| docs/INDEX.md | V1.50 | 部分实现 | 全局 | 2026-12-24 |
+| docs/INDEX.md | V1.51 | 部分实现 | 全局 | 2026-12-24 |
 | PROJECT_CHARTER.md | V1.12 | 部分实现（项目定位生效） | 全局 | 2026-12-16 |
 | CONVENTIONS.md | V1.1 | 部分实现（命名唯一来源） | 全局 | 2026-12-16 |
-| OPEN_SOURCE_BASELINE.md | V1.9 | 部分实现（基础 CI 已通过，后台仍有余项） | 全局 | 2026-12-22 |
+| OPEN_SOURCE_BASELINE.md | V1.10 | 部分实现（基础 CI 已通过，后台仍有余项） | 全局 | 2026-12-24 |
 | PRODUCT_PLAN.md | V1.18 | 部分实现（需求基线，§15 已停用） | 全局 | 2026-12-16 |
 | ARCHITECTURE.md | V1.29 | 部分实现（P0 骨架，DEC-029 已登记） | P0–P8 | 2026-12-24 |
 | DATA_MODEL.md | V1.15 | 设计草案（未实现） | P1–P8 | 2026-12-16 |
 | API_SPEC.md | V1.23 | 部分实现（探针、请求追踪、通用错误和校验详情已在进程内验证） | P0–P7 | 2026-12-24 |
-| DEVELOPMENT_PLAN.md | V1.48 | 部分实现（P0.6 进行中，P1 未开始） | P0–P8 | 2026-12-24 |
+| DEVELOPMENT_PLAN.md | V1.49 | 部分实现（P0.6 进行中，P1 未开始） | P0–P8 | 2026-12-24 |
 | TEST_PLAN.md | V1.44 | 部分实现（已有 P0 单测、独立 PostgreSQL 和基础 CI 记录，07 真实验收未执行） | P0–P8 | 2026-12-24 |
 | DEPENDENCIES.md | V1.27 | 部分实现（P0 依赖已引入，P1+ 计划中） | P0–P8 | 2026-12-24 |
 | P0_BASELINE.md | V1.24 | 部分实现（P0-05 已验，P0-04、09 未结） | P0 | 2026-12-24 |
@@ -134,12 +134,12 @@ AGENTS.md（规则）
 | deploy/README.md | V1.6 | 部分实现 | P0–P8 | 2026-12-16 |
 | scripts/README.md | V1.5 | 部分实现（启动契约待实现） | P0–P8 | 2026-12-16 |
 | sample-data/README.md | V1.1 | 设计草案（未实现） | P3–P8 | 2026-12-14 |
-| learning-notes/README.md | V1.25 | 部分实现（9 篇索引，5 篇已成文） | 全局 | 2026-12-24 |
-| learning-notes/001-asyncio-tcp-framing.md | V1.2 | 设计草案（未实现） | P2、P3、P6 | 2026-12-15 |
-| learning-notes/002-redis-streams-reliability.md | V1.7 | 设计草案（未实现） | P3–P8 | 2026-12-16 |
-| learning-notes/003-parser-template-versioning.md | V1.4 | 设计草案（未实现） | P4、P5 | 2026-12-16 |
-| learning-notes/004-refresh-token-rotation.md | V1.2 | 设计草案（未实现） | P1 | 2026-12-14 |
-| learning-notes/009-postgresql-indexes-and-partitioning.md | V1.0 | 设计草案（未实现） | P3–P8 | 2026-12-15 |
+| learning-notes/README.md | V1.26 | 部分实现（19 课与 5 篇设计专题已重写，另 4 篇待写） | 全局 | 2026-12-24 |
+| learning-notes/001-asyncio-tcp-framing.md | V1.3 | 设计草案（未实现） | P2、P3、P6 | 2026-12-24 |
+| learning-notes/002-redis-streams-reliability.md | V1.8 | 设计草案（未实现） | P3–P8 | 2026-12-24 |
+| learning-notes/003-parser-template-versioning.md | V1.5 | 设计草案（未实现） | P4、P5 | 2026-12-24 |
+| learning-notes/004-refresh-token-rotation.md | V1.3 | 设计草案（未实现） | P1 | 2026-12-24 |
+| learning-notes/009-postgresql-indexes-and-partitioning.md | V1.1 | 设计草案（未实现） | P3–P8 | 2026-12-24 |
 
 状态只有三种取值：**设计草案（未实现）** / **部分实现** / **已实现（与代码一致）**。状态必须诚实——代码没有的功能不得标"已实现"。
 
@@ -211,6 +211,7 @@ PRODUCT_PLAN.md（产品范围）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-24 | V1.51 | 同步 AGENTS V2.5、全部 19 课与五篇专题，开发进度保持不变 |
 | 2026-12-24 | V1.50 | 登记 TC-LOG-008 和第十九课，下一项为 TC-LOG-009 |
 | 2026-12-22 | V1.49 | 登记 TC-LOG-007 和第十八课，下一项为 TC-LOG-008 |
 | 2026-12-22 | V1.48 | 登记 TC-LOG-005 和第十七课，下一项为 TC-LOG-007 |
