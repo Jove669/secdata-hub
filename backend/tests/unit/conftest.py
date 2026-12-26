@@ -13,13 +13,18 @@ def restore_logging():
     configured = structlog.is_configured()
     context = structlog.contextvars.get_contextvars()
     # 应用启动时会接管根日志和 HTTP 客户端输出。保存 Pytest 的捕获器和传播开关。
-    loggers = [logging.getLogger(name) for name in (None, "httpx", "httpcore")]
+    loggers = [
+        logging.getLogger(name)
+        for name in (None, "httpx", "httpcore", "uvicorn.access", "uvicorn.error", "uvicorn.asgi")
+    ]
     loggers.extend(
         log
         for name, log in logging.root.manager.loggerDict.copy().items()
         if name.startswith(("httpx.", "httpcore.")) and isinstance(log, logging.Logger)
     )
-    saved = [(log, log.level, log.propagate, log.handlers.copy()) for log in loggers]
+    saved = [
+        (log, log.level, log.propagate, log.handlers.copy(), log.filters.copy()) for log in loggers
+    ]
     try:
         yield
     finally:
@@ -29,7 +34,8 @@ def restore_logging():
             structlog.reset_defaults()
         structlog.contextvars.clear_contextvars()
         structlog.contextvars.bind_contextvars(**context)
-        for log, level, propagate, handlers in saved:
+        for log, level, propagate, handlers, filters in saved:
+            log.filters[:] = filters
             for handler in log.handlers.copy():
                 log.removeHandler(handler)
                 if handler not in handlers:

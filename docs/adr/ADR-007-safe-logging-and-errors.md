@@ -1,8 +1,8 @@
 # ADR-007 运行日志与异常信息安全
 
-> 文档版本：V1.8
+> 文档版本：V1.9
 > 文档状态：部分实现
-> 最后更新：2026-12-24
+> 最后更新：2026-12-26
 > 上级索引：[INDEX.md](../INDEX.md)
 
 **决策已接受**　2026-12-14 · [DEC-018](../ARCHITECTURE.md) · P0.6-06-B 完成设计。实施和实测见 [开发计划](../DEVELOPMENT_PLAN.md) 与 [日志验收矩阵](../TEST_PLAN.md#日志与异常安全验收)。
@@ -45,7 +45,11 @@
 
 [TC-LOG-009](../TEST_PLAN.md#独立进程启停验证) 覆盖四个应用入口。日志初始化前，[配置保护](../../backend/app/core/startup.py)只报告固定服务名和 `startup_failed`，退出 1。数据面未知参数只给 `invalid_arguments`，退出 2。日志级别预检限于这些入口，迁移工具不经过该保护。
 
-[后端](../../backend/app/main.py)保留 ASGI 的 `lifespan.startup.failed` 和 `lifespan.shutdown.failed` 类型，只向 Uvicorn 发送固定的 `backend: startup_failed` 或 `backend: shutdown_failed` 说明。异常仍会向上抛出，当前 Uvicorn 收到失败消息后不会再打印异常。替换服务器或升级时须复测。普通启停日志移交线程失败仅计数。未验证重载父进程、实际 HTTP 请求及代理出口。
+[后端](../../backend/app/main.py)保留 ASGI 的 `lifespan.startup.failed` 和 `lifespan.shutdown.failed` 类型，只向 Uvicorn 发送固定的 `backend: startup_failed` 或 `backend: shutdown_failed` 说明。异常仍会向上抛出，当前 Uvicorn 收到失败消息后不会再打印异常。替换服务器或升级时须复测。普通启停日志移交线程失败仅计数。重载父进程和代理仍待验。
+
+[TC-LOG-010](../TEST_PLAN.md#http-输出验证) 覆盖 Uvicorn 的 HTTP/1.1 访问与错误输出。应用导入时安装保护，正常启动时把 `uvicorn.access`、`uvicorn.error` 和 `uvicorn.asgi` 交给安全处理器。只有固定启停提示沿用框架格式。误关生命周期时，这些日志器的其他输出降为固定 `http_logging_unavailable`，无法提供完整的定位信息。
+
+访问记录的路由和状态只取响应头发送期间的上下文。过滤器不读取请求行参数。协议层拒绝非法请求时只报告 `http_invalid_request` 和 `unmatched`。服务器异常仅记 `http_server_error`，其他服务器提示归入 `http_server_log`。日志遵守级别门槛。当前两种协议实现均在发送响应头时同步创建访问记录。更换服务器、变更日志配置或升级协议实现后须复测。
 
 [管理 API 错误处理](../../backend/app/api/errors.py)在跨域中间件内层拦截未处理异常，按 [API_SPEC §1.2](../API_SPEC.md) 生成固定说明，不复制框架错误详情。参数校验归入 400，响应模型校验失败和未知异常归入 500。应用记录 `api_internal_error`，由处理器补入固定的 500 和 `INTERNAL_ERROR`。已开始的响应只记录 `api_response_interrupted` 并中断，不虚构第二个状态码。两类操作默认使用 ERROR，在 CRITICAL 门槛下改用 CRITICAL，以保留关联编号。见[进程内验证](../TEST_PLAN.md#管理接口错误验证)。
 
@@ -83,6 +87,7 @@
 
 ## 变更记录
 
+- 2026-12-26 · V1.9 · 记录 HTTP 访问元数据来源、协议错误和中断的实测边界。
 - 2026-12-24 · V1.8 · 登记四进程启动保护和 ASGI 失败消息的实测边界。
 - 2026-12-24 · V1.7 · 记录标准日志来源、输出失败计数及异步移交限制。
 - 2026-12-22 · V1.6 · 记录日志过滤失败时的追踪编号来源与接口详情保护。

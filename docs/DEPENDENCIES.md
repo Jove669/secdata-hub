@@ -1,8 +1,8 @@
 # 依赖清单
 
-> 文档版本：V1.28
+> 文档版本：V1.29
 > 文档状态：部分实现
-> 最后更新：2026-12-24
+> 最后更新：2026-12-26
 > 上级索引：[INDEX.md](INDEX.md)　｜　规则来源：[AGENTS.md](../AGENTS.md) §2.1
 
 本文件是**第三方依赖的唯一登记处**。任何 `package.json` / `pyproject.toml` / `requirements.txt` 里的依赖，必须在此有对应行。**未登记即视为未获批**，代码审查可直接打回。
@@ -26,7 +26,7 @@
 |---|---|---|---|---|
 | setuptools ≥75 | 构建后端（`package-dir` 映射四包） | P0 | ✅ 已引入 | `DEC-012`；单分发包 |
 | fastapi | 管理 API 框架 | P0 | ✅ 已引入 | 实测 0.136.1 |
-| uvicorn | ASGI 服务器 | P0 | ✅ 已引入 | `[standard]` 附加 watchfiles 等。已验生命周期，HTTP 出口待验 |
+| uvicorn | ASGI 服务器 | P0 | ✅ 已引入 | `[standard]` 附加 watchfiles 等。已验生命周期与 HTTP/1.1 输出，协议实现随现有依赖安装 |
 | pydantic | 请求/响应校验 | P0 | ✅ 已引入 | 实测 2.13.4 |
 | pydantic-settings | 环境变量配置 | P0 | ✅ 已引入 | `extra="ignore"` |
 | sqlalchemy | ORM（异步） | P0 | ✅ 已引入 | 实测 2.0.49；不混用第二套 ORM |
@@ -117,6 +117,7 @@ P0.6-06-A 按[测试库分权](adr/ADR-006-test-database-isolation.md#测试库�
 
 | 日期 | 变更 | 决策 |
 |---|---|---|
+| 2026-12-26 | 使用现有 Uvicorn 的 httptools 与 h11 两条 HTTP 解析路径，无依赖增减 | [实测](TEST_PLAN.md#http-输出验证) |
 | 2026-12-24 | 复用 Uvicorn、structlog 和 Python 标准库验证四个进程的启停，无依赖增减 | [实测](TEST_PLAN.md#独立进程启停验证) |
 | 2026-12-24 | 复用 structlog、标准 logging、asyncio 和 httpx 验证运行日志输出失败，无依赖增减 | [实测](TEST_PLAN.md#日志输出验证) |
 | 2026-12-22 | 使用现有 structlog 和 Python 标准库验证字段过滤，无依赖增减 | [实测](TEST_PLAN.md#日志字段过滤验证) |

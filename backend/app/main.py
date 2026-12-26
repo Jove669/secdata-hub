@@ -25,6 +25,8 @@ from app.core.db import dispose_engine, init_engine
 from app.core.logging import (
     configure_logging,
     log_backend_lifecycle,
+    protect_uvicorn,
+    response_context,
     trace_context,
     valid_request_id,
 )
@@ -93,6 +95,11 @@ class _TracedFastAPI(FastAPI):
                 headers = Headers(raw=message.get("headers", [])).mutablecopy()
                 headers["X-Request-Id"] = rid
                 message = {**message, "headers": headers.raw}
+                # Uvicorn 在发送响应头时记访问日志。只在这次调用里提供可信结果。
+                route = getattr(scope.get("route"), "path", None)
+                with response_context(route, message["status"]):
+                    await send(message)
+                return
             await send(message)
 
         # 路由返回时正文可能还没发完，等整个调用结束或中断后再恢复编号。
@@ -134,4 +141,6 @@ def create_app() -> FastAPI:
 
 # Uvicorn 导入模块时就会读取配置，此时还没有进入 lifespan。
 with startup_settings("backend"):
+    # 先保护服务器自己的日志，正常启动后再切换到完整的应用日志配置。
+    protect_uvicorn()
     app = create_app()

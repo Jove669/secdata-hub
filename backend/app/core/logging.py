@@ -49,6 +49,10 @@ _OPERATIONS = {
         "backend_stopped",
         "api_internal_error",
         "api_response_interrupted",
+        "http_response_started",
+        "http_invalid_request",
+        "http_server_error",
+        "http_server_log",
     },
     **{
         service: {f"{service}_started", f"{service}_not_implemented", f"{service}_exited"}
@@ -215,6 +219,12 @@ def configure_logging(level: str = "INFO", fmt: str = "console", service: str = 
             # 根据已登记操作补入固定值，不采信调用方提供的状态码和错误码。
             if record["operation"] == "api_internal_error":
                 record.update(status_code=500, error_code="INTERNAL_ERROR")
+            elif record["operation"] == "http_response_started":
+                # 只读响应发送期间绑定的元数据，不解包 Uvicorn 的原始请求行。
+                if response := _response_ctx.get():
+                    record.update(route=response[0], status_code=response[1])
+            elif record["operation"] == "http_invalid_request":
+                record["route"] = "unmatched"
             return renderer(logger, method, record)
         except Exception:
             # 过滤或渲染失败只写一次固定记录，不能重用原数据或再次调用失败的渲染器。
@@ -273,6 +283,17 @@ def configure_logging(level: str = "INFO", fmt: str = "console", service: str = 
             source = record.name
             client = type(source) is str and source.partition(".")[0] in {"httpx", "httpcore"}
             operation = "http_client_log" if client else "standard_log"
+            if service == "backend" and type(source) is str:
+                if source == "uvicorn.access" and _response_ctx.get() is not None:
+                    operation = "http_response_started"
+                elif source in ("uvicorn.error", "uvicorn.asgi"):
+                    operation = (
+                        "http_server_error"
+                        if record.levelno >= logging.ERROR
+                        else "http_server_log"
+                    )
+                    if type(record.msg) is str and record.msg == "Invalid HTTP request received.":
+                        operation = "http_invalid_request"
             # 自定义级别名也可能含自由文本，只用数值归入固定级别。
             if record.levelno >= logging.CRITICAL:
                 severity = "critical"
@@ -290,6 +311,8 @@ def configure_logging(level: str = "INFO", fmt: str = "console", service: str = 
     # basicConfig 遇到预装处理器会静默跳过。解除原文出口，不关闭宿主拥有的流。
     root = logging.getLogger()
     handler = StandardHandler(threshold)
+    if service == "backend":
+        protect_uvicorn(handler)
     root.addHandler(handler)
     root.setLevel(threshold)
     for previous in root.handlers.copy():
@@ -325,3 +348,92 @@ async def log_backend_lifecycle(operation: Literal["backend_started", "backend_s
     except Exception:
         # 线程池可能在写入前就拒绝任务。普通日志丢失不能阻止启停，取消仍向上传播。
         _count_failure()
+
+
+_response_ctx: ContextVar[tuple[str, int] | None] = ContextVar("http_response", default=None)
+
+
+@contextmanager
+def response_context(route: object, status: object) -> Iterator[None]:
+    # 只登记公开探针的固定模板。未知路由不能回退到请求路径或查询串。
+    if type(route) is not str or route not in ("/healthz", "/readyz"):
+        route = "unmatched"
+    response = (route, status) if type(status) is int and 100 <= status <= 599 else None
+    token = _response_ctx.set(response)
+    try:
+        yield
+    finally:
+        _response_ctx.reset(token)
+
+
+class _UvicornFilter(logging.Filter):
+    """在 Uvicorn 自有的格式化器之前截住访问记录、协议错误和堆栈。"""
+
+    def __init__(self, handler: logging.Handler | None) -> None:
+        super().__init__()
+        self.handler = handler
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        # 仅放行已知的固定启停提示。其他记录走安全输出，不调用原始格式化器。
+        if record.name == "uvicorn.error" and _lifecycle_message(record):
+            return True
+        if self.handler is None:
+            # 若误关 lifespan，完整日志器不会安装。仍禁止把请求交还默认格式化器。
+            _standard_output(
+                json.dumps(
+                    {
+                        "timestamp": datetime.now(UTC).isoformat(),
+                        "service": "backend",
+                        "level": "error",
+                        "operation": "http_logging_unavailable",
+                    }
+                )
+            )
+        elif record.levelno >= self.handler.level:
+            self.handler.handle(record)
+        return False
+
+
+def _lifecycle_message(record: logging.LogRecord) -> bool:
+    # Uvicorn 会直接打印 levelname。自定义级别名也可能携带自由文本。
+    if type(record.levelname) is not str or (record.levelno, record.levelname) not in {
+        (logging.INFO, "INFO"),
+        (logging.ERROR, "ERROR"),
+    }:
+        return False
+    if type(record.msg) is not str or record.exc_info or record.exc_text or record.stack_info:
+        return False
+    if record.msg in {"Started server process [%d]", "Finished server process [%d]"}:
+        valid = type(record.args) is tuple and len(record.args) == 1 and type(record.args[0]) is int
+    else:
+        valid = (
+            type(record.args) is tuple
+            and not record.args
+            and record.msg
+            in {
+                "Waiting for application startup.",
+                "Application startup complete.",
+                "Application startup failed. Exiting.",
+                "Shutting down",
+                "Waiting for application shutdown.",
+                "Application shutdown complete.",
+                "Application shutdown failed. Exiting.",
+                "backend: startup_failed",
+                "backend: shutdown_failed",
+            }
+        )
+    # 终端着色模式可以绕过 msg 使用另一份文案。
+    if valid:
+        record.__dict__.pop("color_message", None)
+    return valid
+
+
+def protect_uvicorn(handler: logging.Handler | None = None) -> None:
+    for name in ("uvicorn.access", "uvicorn.error", "uvicorn.asgi"):
+        logger = logging.getLogger(name)
+        # 先装新过滤器，再卸下旧实例，重复配置时不留下原文直出的窗口。
+        previous_filters = logger.filters.copy()
+        logger.addFilter(_UvicornFilter(handler))
+        for previous in previous_filters:
+            if isinstance(previous, _UvicornFilter):
+                logger.removeFilter(previous)

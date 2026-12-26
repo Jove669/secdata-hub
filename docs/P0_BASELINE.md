@@ -1,8 +1,8 @@
 # P0 工程初始化交付说明
 
-> 文档版本：V1.25
+> 文档版本：V1.26
 > 文档状态：部分实现
-> 最后更新：2026-12-24
+> 最后更新：2026-12-26
 > 上级索引：[INDEX.md](INDEX.md)
 > 对应计划书：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) §5（技术架构）、§6（技术选型）、§9（数据库基线）、§16 阶段 0
 
@@ -215,14 +215,14 @@ flowchart TD
 
 **进程启动**：`lifespan` 是唯一初始化点——`configure_logging → init_engine → init_redis → 记录 backend_started`；退出时逆序 `dispose_redis → dispose_engine`。这样保证"引擎未初始化时 `/healthz` 仍 200、`/readyz` 明确 503"，而不是启动即崩。
 
-**日志**　[structlog 配置](../backend/app/core/logging.py)按启动时选定的服务检查操作名，JSON 和控制台仅渲染可信字段。已用合成数据[验证字段过滤](TEST_PLAN.md#日志字段过滤验证)和[独立进程启停](TEST_PLAN.md#独立进程启停验证)，实际 HTTP 输出待验。
+**日志**　[structlog 配置](../backend/app/core/logging.py)按启动时选定的服务检查操作名，JSON 和控制台仅渲染可信字段。已用合成数据[验证字段过滤](TEST_PLAN.md#日志字段过滤验证)和[独立进程启停](TEST_PLAN.md#独立进程启停验证)。[Uvicorn HTTP 输出](TEST_PLAN.md#http-输出验证)已验，端口与代理另验。
 
 ### 2.6 非功能性设计（P0 已落地部分）
 
 | 维度 | P0 落地 | 后续 |
 |---|---|---|
 | 可靠性 | 探针语义分离（liveness 不依赖外部，readiness 拦流量）；连接池 `pool_pre_ping`；会话异常回滚 | 补偿扫描、幂等、重试（P5/P6） |
-| 可观测性 | 已有结构化日志配置和 HTTP 请求 ID 基础路径，安全缺口见 §6 | 四进程字段与过滤验证、Prometheus 指标（P3 起）、Grafana（P7） |
+| 可观测性 | 四进程启停和 HTTP 日志已验，部署验证见 §6 | 真实依赖与代理验证、Prometheus 指标（P3 起）、Grafana（P7） |
 | 安全 | PG/Redis 仅绑 127.0.0.1，生产关闭 `/docs`。连接串可通过环境变量覆盖，`Settings` 仍有开发默认值 | JWT 轮转、CSRF、凭证加密（P1/P6） |
 | 可运维性 | compose healthcheck + `depends_on: service_healthy`；`--once` 冒烟；重复启动保护待验证 | 备份恢复、升级文档（P8） |
 | 性能 | 异步 IO 全链路（asyncpg + redis.asyncio）；池参数可配 | 压测与调参（P8，需真实数据） |
@@ -374,7 +374,7 @@ backend/migrations/versions/ # 0001_baseline.py（空迁移，仅建版本链）
 
 ## 6. 复核结果与未完成项（2026-12-13）
 
-P0-12 的 PR 和主分支 CI 均已通过，范围见 [TEST_PLAN §8.3](TEST_PLAN.md#83-ci)。2026-12-20 已完成 P0-05 的 [TC-DB-001～010](TEST_PLAN.md#数据库隔离验收) 和[单元与集成分层报告](TEST_PLAN.md#后端分层覆盖率)。下表保留尚缺证据或实现的项目。
+P0-12 的 PR 和主分支 CI 均已通过，范围见 [TEST_PLAN §8.3](TEST_PLAN.md#83-ci)。2026-12-20 已完成 P0-05 的 [TC-DB-001～010](TEST_PLAN.md#数据库隔离验收) 和[单元与集成分层报告](TEST_PLAN.md#后端分层覆盖率)。2026-12-26 已完成 P0-09 的[日志与异常验证](TEST_PLAN.md#日志与异常安全验收)，含 TC-SEC-001 和 TC-LOG-001～010。下表保留尚缺证据或实现的项目。
 
 **P0.6-07 补验顺序（已设计，未运行）**　先核对 06-A/B/C 的实现和测试证据，再按[真实环境验收流程](TEST_PLAN.md#真实环境验收流程)执行。逐项附上[运行记录](TEST_PLAN.md#真实环境验收记录模板)，覆盖异常、恢复及清理。旧的离线 SQL、构建或 CI 记录仅保留其原有证明范围。
 
@@ -384,7 +384,7 @@ P0-12 的 PR 和主分支 CI 均已通过，范围见 [TEST_PLAN §8.3](TEST_PLA
 | P0-04 真实 PG 迁移 | 仅有离线 SQL 记录 | P0.6-07 按 [TC-DB-011~012](TEST_PLAN.md#数据库隔离验收) 核对实际目标，在 C 模式独立空库依次执行 `./scripts/migrate.sh upgrade head`、`./scripts/migrate.sh downgrade base`、再次升级，记录各步版本、失败处理和回收结果 |
 | 集成测试 3 条 | 历史运行跳过或排除 | 按 [TC-ENV-001~003](TEST_PLAN.md#环境与代理用例) 核实实际目标、三条测试节点和运行结果，再从独立 HTTP 客户端访问 8000。进程内测试无法证明真实端口可用 |
 | 前端开发服务器与代理 | 已验证构建，代理未实测 | 按 [TC-ENV-004~005](TEST_PLAN.md#环境与代理用例) 在 5173 严格绑定端口，对照直连和代理的 P0 404、请求 ID 与后端日志，验证后端不可达及恢复 |
-| P0-09 日志处理 | [现有处理器](../backend/app/core/logging.py) 已对现有操作过滤字段，异常原文不进入渲染器。HTTP 请求 ID、独立追踪、500 日志关联、[过滤故障处理](TEST_PLAN.md#过滤失败验证)和[输出失败与标准日志](TEST_PLAN.md#日志输出验证)已通过进程内测试。四进程配置故障和启停已验 | 按 [ADR-007](adr/ADR-007-safe-logging-and-errors.md) 实施，06-B 剩 TC-LOG-010 实际 HTTP 验证 |
+| 部署环境日志复核 | [现有处理器](../backend/app/core/logging.py) 已对现有操作过滤字段，异常原文不进入渲染器。HTTP 请求 ID、独立追踪、500 日志关联、[过滤故障处理](TEST_PLAN.md#过滤失败验证)和[输出失败与标准日志](TEST_PLAN.md#日志输出验证)已通过进程内测试。四进程启停和 [HTTP 输出](TEST_PLAN.md#http-输出验证)已验 | 按 [ADR-007](adr/ADR-007-safe-logging-and-errors.md) 在 07 核对驱动及代理日志 |
 | 探针真实故障 | [TC-LOG-006](TEST_PLAN.md#就绪探针单元验证) 已验证未初始化和合成驱动异常下的固定详情、逐项状态与 503 | 07 用真实依赖补验 TC-LOG-011 的故障、超时、输出与恢复 |
 | 开发脚本 | [dev.sh](../scripts/dev.sh) 通过子串排除状态，查询失败可能被吞掉，等待耗尽仍打印就绪，输出包含固定连接串 | 06-C 验证 TC-DEV-001~010，修复假成功和输出问题，07 复验真实服务 |
 | 配置与已有卷 | [示例](../.env.example)的两处密码占位值相同，删卷提示有误。backend 仍接收整份环境文件并复用初始化身份 | 06-A 按[角色分工](adr/ADR-006-test-database-isolation.md#测试库分权)核验，06-C 分离注入并校正旧卷说明，07 验实际身份与数据保留 |
@@ -398,6 +398,7 @@ P0-12 的 PR 和主分支 CI 均已通过，范围见 [TEST_PLAN §8.3](TEST_PLA
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-26 | V1.26 | P0-09 已验，保留部署环境日志复核 |
 | 2026-12-24 | V1.25 | 补记 TC-LOG-009，P0-09 仍待实际 HTTP 验证 |
 | 2026-12-24 | V1.24 | 补记 TC-LOG-008，独立进程与 Uvicorn 另验 |
 | 2026-12-22 | V1.23 | 记录日志和接口详情过滤故障单测，输出不可写另验 |

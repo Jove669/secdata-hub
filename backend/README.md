@@ -1,8 +1,8 @@
 # backend —— 管理 API
 
-> 文档版本：V1.35
+> 文档版本：V1.36
 > 文档状态：部分实现
-> 最后更新：2026-12-24
+> 最后更新：2026-12-26
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
 
 已实现 FastAPI 探针、异步数据库和 Redis 基础配置及 Alembic 空基线。`/api/v1` 暂无业务路由，P1 起逐步实现。
@@ -76,7 +76,9 @@ tests/                 # unit / integration / e2e
 - `GET /healthz` 只确认 FastAPI 能响应。[`GET /readyz`](app/api/health.py) 还要检查 PostgreSQL 和 Redis，两者都正常才返回 200，任一不可用返回 503。每项 `detail` 仅为 `ok` 或 `unavailable`。已通过[合成故障单测](../docs/TEST_PLAN.md#就绪探针单元验证)，真实故障留到 07。
 - [标准日志与输出故障](../docs/TEST_PLAN.md#日志输出验证)已在进程内验证。初始化会接管根日志和现有 httpx、httpcore 日志器，普通请求在 DEBUG 只显示固定类别。用 `app.core.logging.log_output_failures()` 读取进程内累计次数。短写、刷新失败或异步移交失败只计数，不重放。
 - [启停验证](../docs/TEST_PLAN.md#独立进程启停验证)覆盖 Uvicorn 直接加载 `app.main:app`。出现 `backend: startup_failed` 时，先检查环境值、文件编码与日志级别。若已进入启动阶段，再检查数据库和 Redis 地址格式。关闭失败显示 `backend: shutdown_failed`。排查时不要粘贴原始配置。成功启动不证明依赖可达，仍要检查 `/readyz`。
-- 待验 Uvicorn 实际 HTTP 访问与错误日志、驱动及重载父进程。禁止原始异常、SQL 及参数或调试页。运行日志失败不改变业务结果，必需审计失败遵守 ADR-005。验收见 [TC-LOG](../docs/TEST_PLAN.md#日志与异常安全验收)。
+- [HTTP 输出验证](../docs/TEST_PLAN.md#http-输出验证)覆盖 Uvicorn 的 httptools 与 h11。默认 INFO 下，`http_response_started` 表示开始发送响应。看到 200 时仍要按请求编号和追踪编号查找 `api_response_interrupted`。解析失败可能只有 `http_invalid_request`，此时没有应用请求编号。
+- 保持默认的生命周期与访问日志开启。出现 `http_logging_unavailable` 时检查是否误传 `--lifespan off`，恢复正常启动后再复验。`--no-access-log` 会让访问记录缺失。
+- 部署端口、代理、驱动及重载父进程待验。禁止原始异常、SQL 及参数或调试页。运行日志失败不改变业务结果，必需审计失败遵守 ADR-005。验收见 [TC-LOG](../docs/TEST_PLAN.md#日志与异常安全验收)。
 
 ## 数据库测试（已验证独立实例分权）
 
@@ -110,6 +112,7 @@ tests/                 # unit / integration / e2e
 
 ## 变更记录
 
+- 2026-12-26 · V1.36 · 登记 HTTP 排障提示和配置限制。
 - 2026-12-24 · V1.35 · 登记启停失败的安全提示、排查顺序和验证范围。
 - 2026-12-24 · V1.34 · 记录输出失败计数的读取方式和标准日志保护。
 - 2026-12-22 · V1.33 · 记录允许的校验错误详情和过滤失败时的处理。

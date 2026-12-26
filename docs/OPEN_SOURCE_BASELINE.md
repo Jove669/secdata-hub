@@ -1,8 +1,8 @@
 # 开源门面与初期规范化：实施方案与落地状态
 
-> 文档版本：V1.11
+> 文档版本：V1.12
 > 文档状态：部分实现
-> 最后更新：2026-12-24
+> 最后更新：2026-12-26
 > 上级索引：[INDEX.md](INDEX.md)　｜　定位：[PROJECT_CHARTER.md](PROJECT_CHARTER.md)　｜　版本记录：[CHANGELOG.md](../CHANGELOG.md) 0.2.0
 
 本文解决一个问题：**项目要在明年 3 月收工时能直接作为公开仓库展示，现在缺哪些"门面"和"规矩"，哪些必须现在补、哪些可以等模块开发时再补。**
@@ -108,7 +108,7 @@ remote: - 4 of 4 required status checks are expected.
 | 文件 | 作用 |
 |---|---|
 | `LICENSE` | MIT |
-| [README.md](../README.md) | 标出应用日志已验证的[输入边界](TEST_PLAN.md#日志输入边界验证)，链接[独立进程启停实测](TEST_PLAN.md#独立进程启停验证)，区分实际 HTTP 与代理待验范围 |
+| [README.md](../README.md) | 标出应用日志已验证的[输入边界](TEST_PLAN.md#日志输入边界验证)，链接[独立进程启停实测](TEST_PLAN.md#独立进程启停验证)，区分已验的 [HTTP 日志](TEST_PLAN.md#http-输出验证)与待验的部署端口和代理 |
 | `CONTRIBUTING.md` | 环境、门禁、提交、PR 要求、会被拒的 PR 类型 |
 | `SECURITY.md` | 漏洞范围/非范围、私下报告、响应预期、安全基线 |
 | `CODE_OF_CONDUCT.md` | 期望/禁止行为、处理流程（改编自 Contributor Covenant 2.1） |
@@ -180,6 +180,7 @@ python -c "import tomllib;d=tomllib.load(open('pyproject.toml','rb'));print(d['p
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-26 | V1.12 | 同步 HTTP 日志验证与复验说明 |
 | 2026-12-24 | V1.11 | 同步四进程启停的验证和复验入口 |
 | 2026-12-24 | V1.10 | 同步教学规范，保留协作分工和验证要求 |
 | 2026-12-22 | V1.9 | 同步 README 的日志单测范围和贡献指南复验入口，CI 范围不变 |
