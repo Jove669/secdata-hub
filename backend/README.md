@@ -1,6 +1,6 @@
 # backend —— 管理 API
 
-> 文档版本：V1.36
+> 文档版本：V1.37
 > 文档状态：部分实现
 > 最后更新：2026-12-26
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
@@ -80,6 +80,12 @@ tests/                 # unit / integration / e2e
 - 保持默认的生命周期与访问日志开启。出现 `http_logging_unavailable` 时检查是否误传 `--lifespan off`，恢复正常启动后再复验。`--no-access-log` 会让访问记录缺失。
 - 部署端口、代理、驱动及重载父进程待验。禁止原始异常、SQL 及参数或调试页。运行日志失败不改变业务结果，必需审计失败遵守 ADR-005。验收见 [TC-LOG](../docs/TEST_PLAN.md#日志与异常安全验收)。
 
+## 数据库凭证
+
+[应用配置](app/core/config.py)使用 `APP_DB_USER`、`APP_DB_PASSWORD`、`APP_DB_NAME` 和 `APP_DB_HOST`。不带密码时可以创建引擎，实际建连会在驱动执行前停止。仅独立进程可用单独的 `DATABASE_URL` 替代整组字段，连接使用 postgresql+asyncpg，明确角色、主机和库名，不带查询参数。旧版含初始化字段的开发文件须按[配置说明](../README.md#快速开始)拆分。应用不接受继承的 PGUSER、PGPASSWORD、PGPASSFILE 和迁移凭证。
+
+[在线迁移](migrations/env.py)只使用独立的 `MIGRATION_DATABASE_URL`，读取失败、连接失败或迁移异常只报告固定失败原因。对照核验目标、身份及修订后再决定如何恢复，不盲目重试。角色名检查不能替代实际权限复核。见[受控验证](../docs/TEST_PLAN.md#开发凭证验证)。
+
 ## 数据库测试（已验证独立实例分权）
 
 三条[只读探活](tests/integration/test_dependencies.py)先经过 [probe_settings](tests/conftest.py)，由 [load_probe_settings](tests/probe_target.py) 比对本次清单和独立登记。未启用时跳过，开启后缺少任一目标、身份不符或配置冲突时在初始化前失败。格式与命令见 [TEST_PLAN §8.1](../docs/TEST_PLAN.md#81-后端pytest)。
@@ -112,6 +118,7 @@ tests/                 # unit / integration / e2e
 
 ## 变更记录
 
+- 2026-12-26 · V1.37 · 区分应用与迁移配置、禁止隐式密码回退。
 - 2026-12-26 · V1.36 · 登记 HTTP 排障提示和配置限制。
 - 2026-12-24 · V1.35 · 登记启停失败的安全提示、排查顺序和验证范围。
 - 2026-12-24 · V1.34 · 记录输出失败计数的读取方式和标准日志保护。

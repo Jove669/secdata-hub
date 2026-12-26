@@ -1,8 +1,8 @@
 # scripts —— 开发与运维脚本
 
-> 文档版本：V1.5
+> 文档版本：V1.6
 > 文档状态：部分实现
-> 最后更新：2026-12-16
+> 最后更新：2026-12-26
 > 上级索引：[README](../README.md)
 
 已有开发启动、迁移、质量检查脚本和种子数据占位入口。实际验收进度见 [开发计划](../docs/DEVELOPMENT_PLAN.md)。
@@ -12,7 +12,8 @@
 | 目录/脚本 | 用途 | 阶段 |
 |---|---|---|
 | `dev.sh` | 现有脚本启动 PostgreSQL、Redis，`--with-api` 额外启动 backend。健康判断及超时退出待整改，见下文 | P0 |
-| `migrate.sh` | 检查 `.env` 和 Alembic，转交迁移参数。使用独立空库验证的步骤见 [P0_BASELINE §6](../docs/P0_BASELINE.md) | P0 |
+| `check_dev_config.py` | 从标准输入读取 Compose JSON，核对各服务收到的配置。禁止把输入保存为文件或写入日志 | P0 |
+| `migrate.sh` | 检查 Alembic 与参数，移除继承的应用和初始化身份，在线迁移单独读取 `MIGRATION_DATABASE_URL`。使用独立空库验证的步骤见 [P0_BASELINE §6](../docs/P0_BASELINE.md) | P0 |
 | `seed.py` | 目前仅 `--dry-run` 展示计划，P1-02 实现角色、权限、首个平台管理员初始化 | P0–P1 |
 | `check.sh` | 本地隐私扫描、后端规范与单测、前端类型与格式检查。`--full` 包含前端构建，留意缺少依赖时的跳过提示 | P0.5 |
 | `e2e/` | 端到端测试驱动（对应 `TC-E2E-*`） | P8 |
@@ -26,9 +27,9 @@
 - 密码与凭证不得硬编码。开发脚本按开发配置运行，隔离测试按[凭证交付](../deploy/README.md#测试环境的凭证交付)分别注入，禁止从开发 `.env` 回退取值。
 - 任何会删除数据的脚本，执行前必须打印将要删除的对象并要求显式确认参数（如 `--yes`）。
 
-## 开发启动契约（目标设计，尚未实现）
+## 开发启动契约（部分实现）
 
-[ADR-008](../docs/adr/ADR-008-development-startup.md) 规定状态判断和时间预算。当前 [dev.sh](dev.sh) 在缺失配置时自动复制模板，忽略未知参数，健康筛选会把 `unhealthy` 一并排除，查询失败与超时也可能落到成功提示。它还会打印固定连接串。**当前不要把脚本输出或退出码当作就绪证据，也不要分享原始输出。** 暂按[根目录手动流程](../README.md#快速开始)复查。
+[ADR-008](../docs/adr/ADR-008-development-startup.md) 规定启动顺序和预算。先按[快速开始](../README.md#快速开始)安装项目并准备根目录的 `.env` 与 `.env.postgres`。脚本已有[受控配置验证](../docs/TEST_PLAN.md#开发凭证验证)，缺失文件不再复制模板。展开的 Compose JSON 只传给 [check_dev_config.py](check_dev_config.py)，校验失败退出 4。仍需验证 Docker 能力、归属和就绪。当前会忽略未知参数、误判 `unhealthy` 或吞掉查询故障。**不要把脚本输出或退出码当作就绪证据。**
 
 | 目标调用方式 | 通过标准 | 成功后下一步 |
 |---|---|---|
@@ -37,7 +38,7 @@
 
 ### 退出码契约
 
-仅适用于未来的 `dev.sh`，不改 `migrate.sh`、`check.sh` 和子进程的原有约定。下表是验收预期。
+仅适用于 `dev.sh`，不改 `migrate.sh`、`check.sh` 和子进程的原有约定。下表是验收预期，当前进度见 TEST_PLAN §3.11。
 
 | 退出码 | 原因 | 如何处理 |
 |---|---|---|
@@ -57,13 +58,13 @@
 ### 跨平台入口
 
 - Linux Bash 是标准路径。Windows 推荐在已接入 Docker 的 WSL2 发行版中从仓库根目录执行，保持脚本 LF 行尾。确认所用 Docker 上下文和工作区一致。
-- 原生 PowerShell 不直接执行 Bash 脚本。可按根目录说明执行等价的 Docker 和 Python 命令，逐条检查 `$LASTEXITCODE`。迁移前确认目标，再用 `python -m alembic upgrade head`。手动路径不会提供上述脚本退出码。 首次准备配置时先用 `Test-Path -LiteralPath .env` 确认目标不存在，再用 `Copy-Item -LiteralPath .env.example -Destination .env`。Docker 命令逐条执行，前端在独立终端进入 `frontend` 后分步执行 `npm install` 和 `npm run dev`。
+- 原生 PowerShell 不直接执行 Bash。手动执行 Docker 和 Python 命令须逐条检查 `$LASTEXITCODE`。在根目录分别确认 `.env` 和 `.env.postgres` 不存在后才从 `.env.example` 和 `deploy/.env.example` 复制，已有文件按[旧卷说明](../deploy/README.md#测试环境的凭证交付)核对。迁移只对核准的独立子进程传入专用凭证，勿持久导出。手动路径不提供脚本退出码。
 - Git Bash 路径转换、PowerShell 手动路径和 WSL2 需要分别记录实测结果。当前不提供第二套启动脚本。受控脚本测试与真实环境验收见 [TC-DEV](../docs/TEST_PLAN.md#开发启动验收)。
 
 ## P0 真实验收与检查范围
 
 1. 按[验收流程](../docs/TEST_PLAN.md#真实环境验收流程)在独立环境先验证配置与两种启动模式。对照容器状态和真实 HTTP，逐次记录耗时与退出码。
-2. `migrate.sh` 只检查 `.env`、Alembic 和参数后转交命令。即使 `.env` 存在，测试也须显式为独立迁移进程指定 `DATABASE_URL`。按[独立迁移验证](../docs/TEST_PLAN.md#独立迁移验证)检查实际连接，每一步确认修订与对象。C 库配置不得传给应用进程或留给下次探活。
+2. `migrate.sh` 不读取开发文件，在线迁移仅给独立进程提供 `MIGRATION_DATABASE_URL`。离线 `python -m alembic upgrade head --sql` 不需要凭证。按[独立迁移验证](../docs/TEST_PLAN.md#独立迁移验证)检查实际连接，每一步确认修订与对象。C 库配置不得传给应用进程或留给下次探活。
 3. 阶段收尾执行 `./scripts/check.sh --full`，核对每项输出。当前后端仅运行 `pytest -m unit`。缺前端依赖会跳过检查，缺本地自定义隐私名单会告警。工作区的 `git grep` 仅覆盖已跟踪文件，另核实拟交付的未跟踪文件和完整历史扫描范围。保存脱敏结果，未覆盖项单独补查。
 4. 退出码 0 仍须结合 `WARN`、`SKIP` 与[实际执行记录](../docs/TEST_PLAN.md#真实环境验收记录模板)判断。集成、Compose、迁移、代理和故障恢复分别验收。
 
@@ -79,6 +80,7 @@
 
 ## 变更记录
 
+- 2026-12-26 · V1.6 · 同步启动配置预检和在线迁移的独立凭证来源。
 - 2026-12-16 · V1.5 · 区分开发配置与隔离迁移凭证。
 - 2026-12-16 · V1.4 · DEC-029 登记隔离处置、清理与延期复核。
 - 2026-12-14 · V1.3 · DEC-021 补充保留期维护与授权边界。

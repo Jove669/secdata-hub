@@ -10,8 +10,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# 依赖层单独缓存：先拷依赖声明，再拷源码
-COPY pyproject.toml ./
+# 打包声明引用了说明和许可证。构建输入由仓库根目录的 .dockerignore 限定。
+COPY pyproject.toml README.md LICENSE ./
 COPY backend ./backend
 COPY collector ./collector
 COPY processor ./processor

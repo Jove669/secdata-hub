@@ -1,6 +1,6 @@
 # 贡献指南
 
-> 文档版本：V1.9
+> 文档版本：V1.10
 > 文档状态：部分实现
 > 最后更新：2026-12-26
 > 上级索引：[文档地图](docs/INDEX.md)
@@ -25,20 +25,15 @@
 ```bash
 # 前置：Python >= 3.11、Node >= 20、Docker（可选，用于 Compose 环境）
 
-cp .env.example .env
 python -m pip install -e ".[dev]"        # 四进程共用的分发包
 python -m pytest -q -m unit              # 明确选择单元测试
 
 cd frontend && npm ci                    # 前端依赖（用 ci 而非 install，保证与 lock 一致）
 ```
 
-开发环境的 PostgreSQL 与 Redis（需要 Docker）
+从根目录运行 `python -m pytest -q -m unit backend/tests/unit/test_dev_credentials.py -W error` 可复验[配置预检](docs/TEST_PLAN.md#开发凭证验证)。这组单测需要 Bash，Windows 使用 Git for Windows 的 Git Bash。无需真实配置、Docker 或数据库。
 
-```bash
-docker compose -f deploy/docker-compose.yml up -d postgres redis
-./scripts/migrate.sh upgrade head
-# 集成测试另用独立环境，禁止直接复用上述开发实例
-```
+启动开发服务前按[快速开始](README.md#快速开始)分别准备应用和初始化配置，保留已有文件和卷。在线迁移只向核准的独立进程提供专用凭证。集成测试另用隔离环境，禁止直接复用开发实例。
 
 单独复验[应用日志输入边界](docs/TEST_PLAN.md#日志输入边界验证)可运行 `python -m pytest -q -m unit backend/tests/unit/test_safe_logging.py`。测试只使用合成数据，无需连接数据库。
 
@@ -100,7 +95,7 @@ docs(p0): 补充 P0 交付说明与未验证清单
 
 - 一个提交只做一件事，不把格式化、重构、功能混在一起
 - 提交信息里**不要写"修复了一些问题"**这种无法检索的描述
-- 不提交 `.env`、密钥、数据库 dump、`node_modules`
+- 不提交 `.env`、`.env.postgres`、密钥、数据库 dump、`node_modules`
 - 提交前确认 `git status` 里没有意外文件
 - 按[每轮备份](docs/CONVENTIONS.md#43-每轮备份)检查后独立提交，推送有权限的工作分支并核验远端提交号。PR 合入仍需审查和 CI 通过。
 
@@ -141,6 +136,7 @@ PR 模板会要求你勾选这几项，逐条都真实：
 
 ## 变更记录
 
+- 2026-12-26 · V1.10 · 分开受控单测与真实启动，避免覆盖本地配置。
 - 2026-12-26 · V1.9 · 补充真实 HTTP 协议日志的复验入口。
 - 2026-12-24 · V1.8 · 补充隔离验证四进程启停的命令。
 - 2026-12-24 · V1.7 · 更新导读的教学方式与源码注释边界。

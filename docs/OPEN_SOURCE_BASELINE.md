@@ -1,6 +1,6 @@
 # 开源门面与初期规范化：实施方案与落地状态
 
-> 文档版本：V1.12
+> 文档版本：V1.13
 > 文档状态：部分实现
 > 最后更新：2026-12-26
 > 上级索引：[INDEX.md](INDEX.md)　｜　定位：[PROJECT_CHARTER.md](PROJECT_CHARTER.md)　｜　版本记录：[CHANGELOG.md](../CHANGELOG.md) 0.2.0
@@ -125,7 +125,7 @@ remote: - 4 of 4 required status checks are expected.
 - `pyproject.toml` 补 `license` / `readme` / `authors` / `keywords` / `classifiers` / `urls`，版本升至 0.2.0
 - `frontend/package.json` 补 `license` 与 `engines.node`
 - `docker-compose.yml` 的 `POSTGRES_PASSWORD` 改为**必填**（`${VAR:?提示}`），未设置直接报错，不再静默使用弱口令
-- `.env.example` 默认值改为 `change_me_before_first_run` 并注明必填
+- 历史模板使用 `change_me_before_first_run`。现改为[两份模板](../README.md#1-配置)且密码留空。开发启动前须分别设置，旧占位值无法通过[受控预检](TEST_PLAN.md#开发凭证验证)。在线迁移另用进程环境。
 - `.gitignore` 补 `*.pem` / `*.key` / `secrets/` / `.hypothesis/` 等
 - `scripts/*.sh` 补执行位（`100755`），Linux/macOS 可直接 `./scripts/check.sh`
 - 空目录补 `.gitkeep`（`deploy/prometheus`、`deploy/grafana`、`collector/syslog` 等），使 clone 后结构与文档一致
@@ -172,7 +172,7 @@ python -c "import tomllib;d=tomllib.load(open('pyproject.toml','rb'));print(d['p
 | 项 | 原因 | 何时验证 |
 |---|---|---|
 | 仓库 topics | C1 尚未补齐 | 按 §1 清单核对 |
-| `docker compose config` 对必填变量的报错行为 | 本机无 Docker | 装 Docker 后跑一次 `docker compose -f deploy/docker-compose.yml config`（不设 `POSTGRES_PASSWORD` 时应报错） |
+| `docker compose config` 对必填变量的报错行为 | 本机无 Docker | 在隔离目录用两份合成配置按[快速开始](../README.md#3-依赖服务需要-docker)仅运行静默配置检查，缺 `POSTGRES_PASSWORD` 时应失败，补齐后应成功。禁止展示展开结果 |
 | Push protection | C4 尚未单独核验，分支保护已有 §1.1 的验证记录 | 在仓库后台单独确认 |
 | 覆盖率 | [本地分层报告](TEST_PLAN.md#后端分层覆盖率)已验，CI 未设阈值 | P5 后收集基线，P8-01 定门槛 |
 
@@ -180,6 +180,7 @@ python -c "import tomllib;d=tomllib.load(open('pyproject.toml','rb'));print(d['p
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-26 | V1.13 | 同步开发配置切换及受控测试入口，CI 范围不变 |
 | 2026-12-26 | V1.12 | 同步 HTTP 日志验证与复验说明 |
 | 2026-12-24 | V1.11 | 同步四进程启停的验证和复验入口 |
 | 2026-12-24 | V1.10 | 同步教学规范，保留协作分工和验证要求 |

@@ -1,0 +1,15 @@
+# Compose 的 build.context 是仓库根目录。只发送打包元数据和四个运行包。
+**
+!pyproject.toml
+!README.md
+!LICENSE
+!backend/app/**/*.py
+!collector/**/*.py
+!processor/**/*.py
+!dispatcher/**/*.py
+**/tests/**
+**/.venv/**
+**/__pycache__/**
+**/.git/**
+**/node_modules/**
+**/.env*

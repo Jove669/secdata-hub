@@ -21,6 +21,14 @@ from app.core.config import Settings, get_settings
 from tests.probe_target import load_probe_settings
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    # 测试模块收集时就可能导入 app.main，等普通 fixture 开始再隔离已太晚。
+    patch = pytest.MonkeyPatch()
+    patch.setitem(Settings.model_config, "env_file", None)
+    config.add_cleanup(patch.undo)
+    config.add_cleanup(get_settings.cache_clear)
+
+
 @pytest.fixture(autouse=True)
 def _reset_settings_cache() -> Iterator[None]:
     """每个用例前后清空 Settings 单例，防止 .env 或 monkeypatch 泄漏。"""

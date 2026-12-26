@@ -1,6 +1,6 @@
 # SecData Hub
 
-> 文档版本：V1.20
+> 文档版本：V1.21
 > 文档状态：部分实现
 > 最后更新：2026-12-26
 > 上级索引：[文档地图](docs/INDEX.md)
@@ -69,7 +69,7 @@ secdata-hub/
 ├── AGENTS.md                  # AI 编码工具入口：规则、约束、文档同步义务
 ├── pyproject.toml             # 单分发包：四进程依赖 + ruff/pytest 配置
 ├── alembic.ini                # 迁移配置（纯 ASCII，URL 来自环境变量）
-├── .env.example               # 环境变量样例（P0 读取 / P1 预留 两段）
+├── .env.example               # 应用配置模板，初始化模板见 deploy/.env.example
 ├── .github/
 │   ├── workflows/ci.yml       # 后端矩阵 + 前端三检查
 │   ├── ISSUE_TEMPLATE/        # Bug / Feature 模板
@@ -133,9 +133,12 @@ cd secdata-hub
 
 ```bash
 test -f .env || cp .env.example .env
+test -f .env.postgres || cp deploy/.env.example .env.postgres
 ```
 
-[示例](.env.example)中的 PostgreSQL 初始化密码与宿主机连接串密码使用相同占位值，运行前须替换。核对宿主环境覆盖、URL 特殊字符及数据库归属。已有卷不会因更改初始化变量自动改密，切勿据此删卷。禁止提交或粘贴真实连接串。
+根目录的 [`.env` 模板](.env.example)只给应用使用。填写 `APP_DB_USER`、`APP_DB_PASSWORD` 和 `APP_DB_NAME`。[`.env.postgres` 模板](deploy/.env.example)中的初始化账号和密码只交给 PostgreSQL。两份密码都要填写，使用不同的强随机值。推荐只使用字母、数字、短横线和下划线生成长随机值，避免环境文件插值。不要在终端导出这些变量。
+
+**旧配置须先拆分。** 保留原文件的受保护备份，核对旧卷的实际初始化角色、库名和已有权限。原 `POSTGRES_USER` 和 `POSTGRES_PASSWORD` 迁到 `.env.postgres`，原 `POSTGRES_DB` 对应 `APP_DB_NAME`。将旧应用文件里的初始化项和 `DATABASE_URL` 移出，另配低权限应用身份。旧卷不会自动改密。缺角色、目标不明或无法核实旧凭证时停止，保留数据，见[凭证交付](deploy/README.md#测试环境的凭证交付)。
 
 ### 2. 后端
 
@@ -147,17 +150,28 @@ python -m pytest -q -m unit           # 仅运行单元测试
 ### 3. 依赖服务（需要 Docker）
 
 ```bash
-docker compose --env-file .env -f deploy/docker-compose.yml config --quiet
-docker compose --env-file .env -f deploy/docker-compose.yml up -d postgres redis
-docker compose --env-file .env -f deploy/docker-compose.yml ps --all postgres redis
+(
+  set -eo pipefail
+  compose=(docker compose --env-file .env --env-file .env.postgres -f deploy/docker-compose.yml)
+  "${compose[@]}" config --quiet 2>/dev/null
+  "${compose[@]}" config --format json 2>/dev/null | python scripts/check_dev_config.py 2>/dev/null
+  "${compose[@]}" up -d postgres redis >/dev/null 2>&1
+  "${compose[@]}" ps --all postgres redis
+)
 ```
+
+整段在 Bash 子进程中运行。静默配置检查、管道任一端或启动命令失败都会中止。失败时先检查退出状态、工具版本、配置和资源归属，不要打印展开结果。需要复查状态时单独运行 `docker compose --env-file .env --env-file .env.postgres -f deploy/docker-compose.yml ps --all postgres redis`。
 
 确认两项各有一个容器且均在运行、健康值为 `healthy`。初始化中可重复最后一条查询，按设计最多等待 90 秒。缺项、查询失败、异常或超时立即停止。`up -d` 返回成功不能证明依赖就绪。
 
-迁移前确认目标是允许迁移的开发库，单独为迁移进程提供并核对迁移身份。启动 API 前另核对应用身份。当前脚本不会自动分权。隔离测试须按[凭证交付设计](deploy/README.md#测试环境的凭证交付)准备，当前容器模式复用初始化账号，不能作为分权通过的证据。
+先核对[新卷与旧卷的准备步骤](deploy/README.md#测试环境的凭证交付)。初始化只会准备初始身份与库，应用和迁移角色需另行准备和核验。开发启动不会自动建角色、改密或迁移。在线迁移前仅向独立进程注入 `MIGRATION_DATABASE_URL`，不得写进两份配置或直接粘贴在命令行。以下为 Bash 的一次性隐藏输入示例，未验证目标时不要执行。
 
 ```bash
-./scripts/migrate.sh upgrade head     # P0 只有空基线
+(
+  read -r -s -p '输入已核验的迁移连接串 ' MIGRATION_DATABASE_URL || exit 1
+  export MIGRATION_DATABASE_URL
+  ./scripts/migrate.sh upgrade head
+)
 ```
 
 三条集成探活须单独核实隔离环境，按[后端测试说明](docs/TEST_PLAN.md#81-后端pytest)提供登记文件和本次运行清单。只设置 `SECDATA_INTEGRATION=1` 会在建连前报错。
@@ -179,7 +193,7 @@ cd frontend && npm install && npm run dev
 
 ### 5. 容器启动 backend（可选，待整改）
 
-当前 `./scripts/dev.sh --with-api` 会请求启动依赖和 backend。现有脚本可能误报成功并打印固定连接串，构建上下文排除规则也待修正。先查看[镜像构建边界](deploy/README.md#backend-镜像构建边界)，避免在含真实凭证的工作区构建。不要与宿主机 API 同时占用 8000。前端仍单独启动。
+确认依赖、角色和卷归属后才使用 `./scripts/dev.sh --with-api`。脚本已有[凭证预检](docs/TEST_PLAN.md#开发凭证验证)，仍可能误报健康，资源归属和超时处理待补。先查看[镜像构建边界](deploy/README.md#backend-镜像构建边界)，目前仅在无真实凭证的隔离副本验证构建。不要与宿主机 API 同时占用 8000。前端仍单独启动。
 
 两种 API 启动方式都应检查 [本机就绪探针](http://127.0.0.1:8000/readyz)。须返回 200、`status=ready` 且两项依赖的 `ok` 均为真。容器方式还要核对三个目标均在运行且健康。请勿分享原始探针错误详情。完整目标行为见 [ADR-008](docs/adr/ADR-008-development-startup.md)。
 
@@ -288,6 +302,7 @@ cd frontend && npm install && npm run dev
 
 ## 变更记录
 
+- 2026-12-26 · V1.21 · 分开应用、初始化和迁移凭证，补充已有配置切换与旧卷保护。
 - 2026-12-26 · V1.20 · 区分 HTTP 协议日志与实际部署端口的验证范围。
 - 2026-12-24 · V1.19 · 标明独立进程启停的验证范围。
 - 2026-12-22 · V1.18 · 区分已验证的应用日志与待验的其他出口。

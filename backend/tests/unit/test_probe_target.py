@@ -7,7 +7,7 @@ import pytest
 from redis.asyncio.connection import parse_url
 from sqlalchemy.engine import make_url
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from tests.probe_target import load_probe_settings
 
 pytestmark = pytest.mark.unit
@@ -76,6 +76,8 @@ def test_explicit_target_ignores_dotenv_and_cache(files, monkeypatch, tmp_path):
     work = tmp_path / "backend"
     work.mkdir()
     monkeypatch.chdir(work)
+    # 本例需要真实的两层配置来源，只在切入本例临时目录后打开。
+    monkeypatch.setitem(Settings.model_config, "env_file", (".env", "../.env"))
     (tmp_path / ".env").write_text("DATABASE_URL=development", encoding="utf-8")
     (work / ".env").write_text("REDIS_URL=development", encoding="utf-8")
     assert get_settings().database_url == get_settings().redis_url == "development"

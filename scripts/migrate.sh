@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Alembic 迁移封装。统一从仓库根目录执行，连接串来自环境变量 DATABASE_URL。
+# Alembic 迁移封装。在线仅向独立进程注入 MIGRATION_DATABASE_URL。
 # 用法：
 #   ./scripts/migrate.sh upgrade head
 #   ./scripts/migrate.sh downgrade base
@@ -9,10 +9,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-if [[ ! -f .env ]]; then
-  echo "[migrate] 缺少 .env，请先 cp .env.example .env 并填写 DATABASE_URL" >&2
-  exit 1
-fi
+# 只清除脚本及其子进程继承的其他数据库身份，不修改调用者的环境。
+unset DATABASE_URL APP_DB_USER APP_DB_PASSWORD APP_DB_NAME APP_DB_HOST
+unset POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB PGUSER PGPASSWORD PGPASSFILE
 
 if ! command -v alembic >/dev/null 2>&1; then
   echo "[migrate] 未找到 alembic，请先：python -m pip install -e '.[dev]'" >&2

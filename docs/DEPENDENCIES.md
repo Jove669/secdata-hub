@@ -1,6 +1,6 @@
 # 依赖清单
 
-> 文档版本：V1.29
+> 文档版本：V1.30
 > 文档状态：部分实现
 > 最后更新：2026-12-26
 > 上级索引：[INDEX.md](INDEX.md)　｜　规则来源：[AGENTS.md](../AGENTS.md) §2.1
@@ -28,7 +28,7 @@
 | fastapi | 管理 API 框架 | P0 | ✅ 已引入 | 实测 0.136.1 |
 | uvicorn | ASGI 服务器 | P0 | ✅ 已引入 | `[standard]` 附加 watchfiles 等。已验生命周期与 HTTP/1.1 输出，协议实现随现有依赖安装 |
 | pydantic | 请求/响应校验 | P0 | ✅ 已引入 | 实测 2.13.4 |
-| pydantic-settings | 环境变量配置 | P0 | ✅ 已引入 | `extra="ignore"` |
+| pydantic-settings | 环境变量配置 | P0 | ✅ 已引入 | 应用读取分项配置或独立 URL，在线迁移只读进程环境，启动预检单独比对文件值 |
 | sqlalchemy | ORM（异步） | P0 | ✅ 已引入 | 实测 2.0.49；不混用第二套 ORM |
 | alembic | 数据库迁移 | P0 | ✅ 已引入 | 唯一迁移工具 |
 | asyncpg | PostgreSQL 异步驱动 | P0 | ✅ 已引入 | 实测 0.32.0 |
@@ -69,7 +69,7 @@
 | Playwright Chromium 二进制 | E2E 浏览器 | P1 | ✅ 已确认 | 约 150 MB；CI 需缓存 |
 | PostgreSQL 16 | 主数据库 | P0 | 16.16 本机分权已验，Compose 待验 | TC-DB-002～010 使用同版本系列自带的 initdb、pg_ctl 与 postgres。部署镜像 `postgres:16-alpine`，仅绑 127.0.0.1 |
 | Redis 7 | Streams / 缓存 | P0 | 计划中（compose 已定义） | 镜像 `redis:7-alpine`，`appendonly yes` |
-| Docker Engine 与 Docker Compose 插件 | 开发环境启动、状态查询和构建 | P0 | 已有编排，待实测 | 需可用的 Docker CLI、目标守护进程、Compose 配置静默校验及逐服务结构化状态查询。验收时记录版本与能力 |
+| Docker Engine 与 Docker Compose 插件 | 开发环境启动、状态查询和构建 | P0 | 已有编排，待实测 | 需可用的 Docker CLI、目标守护进程、Compose 多个 `--env-file`、`config --quiet`、`config --format json`及逐服务结构化状态查询。验收时记录版本与能力 |
 | Bash | 执行现有开发脚本 | P0 | 脚本已提供，兼容性待验 | Linux 为标准路径，Windows 推荐 WSL2。原生 PowerShell 走手动命令，Git Bash 另验 |
 | Prometheus + Grafana | 指标与看板 | P7 | 计划中 | 镜像进 `deploy/` |
 
@@ -89,7 +89,7 @@
 
 按 [ADR-006](adr/ADR-006-test-database-isolation.md) 和 [TC-DB 验收表](TEST_PLAN.md#数据库隔离验收) 分工。Pytest 与 pytest-asyncio 管理用例、异步资源与清理。SQLAlchemy 2 与 asyncpg 支持 A 的保存点和 B 的独立事务。Alembic 负责阶段迁移及 C 的版本往返。pytest-cov 单独报告覆盖率。应用账号不承担临时库创建与回收，缺少受控测试环境时记录阻塞。探活目标校验使用 Python 3.11 标准库 `tomllib` 与已有依赖，模式 A 已用 SQLAlchemy 2 的 `AsyncSession`、`NullPool` 和现有 FastAPI、httpx 验证回滚、主动提交、保存点恢复与越界保护，模式 B 复用现有 SQLAlchemy 会话与 asyncpg，已验证独立事务提交与回滚、主键竞争、锁等待超时和双进程隔离。回收测试复用 asyncpg 和标准库，验证占用、断连与应用子进程中断。
 
-P0.6-06-A 按[测试库分权](adr/ADR-006-test-database-isolation.md#测试库分权)使用 PostgreSQL 自带的角色、授权和系统目录复核权限。06-C 分离进程配置，07 在真实环境复验。测试分层与依赖不变。
+P0.6-06-A 按[测试库分权](adr/ADR-006-test-database-isolation.md#测试库分权)使用 PostgreSQL 自带的角色、授权和系统目录复核权限。06-C 已分离进程配置并受控验证，07 在真实环境复验。测试分层与依赖不变。
 
 依赖未就绪时记录阻塞原因和负责阶段。到期的集成测试被跳过、未收集或只跑了单元测试，均不能作为该阶段通过证据。Vitest、Playwright 的职责及浏览器验收要求保持不变。
 
@@ -117,6 +117,7 @@ P0.6-06-A 按[测试库分权](adr/ADR-006-test-database-isolation.md#测试库�
 
 | 日期 | 变更 | 决策 |
 |---|---|---|
+| 2026-12-26 | 使用现有 pydantic-settings、SQLAlchemy 与 Bash 验证凭证分离，补记 Compose 能力，无依赖增减 | [受控验证](TEST_PLAN.md#开发凭证验证) |
 | 2026-12-26 | 使用现有 Uvicorn 的 httptools 与 h11 两条 HTTP 解析路径，无依赖增减 | [实测](TEST_PLAN.md#http-输出验证) |
 | 2026-12-24 | 复用 Uvicorn、structlog 和 Python 标准库验证四个进程的启停，无依赖增减 | [实测](TEST_PLAN.md#独立进程启停验证) |
 | 2026-12-24 | 复用 structlog、标准 logging、asyncio 和 httpx 验证运行日志输出失败，无依赖增减 | [实测](TEST_PLAN.md#日志输出验证) |

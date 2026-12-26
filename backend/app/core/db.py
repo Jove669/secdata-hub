@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -35,8 +35,15 @@ def init_engine(settings: Settings) -> AsyncEngine:
             max_overflow=settings.db_pool_max_overflow,
             pool_pre_ping=True,
         )
+        # 创建引擎时尚未连接。无密码仍可运行离线检查，但不能让驱动回退到个人密码文件。
+        if not _engine.url.password:
+            event.listen(_engine.sync_engine, "do_connect", _reject_missing_password)
         _session_factory = async_sessionmaker(_engine, expire_on_commit=False, class_=AsyncSession)
     return _engine
+
+
+def _reject_missing_password(*_args: object) -> None:
+    raise RuntimeError("缺少应用数据库密码")
 
 
 def get_engine() -> AsyncEngine:
