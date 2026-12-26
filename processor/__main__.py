@@ -10,20 +10,20 @@ from __future__ import annotations
 import argparse
 import sys
 
-from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
+from app.core.startup import ServiceParser, startup_settings
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="processor", description="SecData Hub 解析标准化进程")
+    parser = ServiceParser(prog="processor", description="SecData Hub 解析标准化进程")
     parser.add_argument("--once", action="store_true", help="启动后立即退出（P0 冒烟）")
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    settings = get_settings()
-    configure_logging(settings.log_level, settings.log_format, service="processor")
+    with startup_settings("processor") as settings:
+        configure_logging(settings.log_level, settings.log_format, service="processor")
     log = get_logger("processor")
 
     log.info(

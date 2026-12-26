@@ -1,6 +1,6 @@
 # 贡献指南
 
-> 文档版本：V1.7
+> 文档版本：V1.8
 > 文档状态：部分实现
 > 最后更新：2026-12-24
 > 上级索引：[文档地图](docs/INDEX.md)
@@ -41,6 +41,8 @@ docker compose -f deploy/docker-compose.yml up -d postgres redis
 ```
 
 单独复验[应用日志输入边界](docs/TEST_PLAN.md#日志输入边界验证)可运行 `python -m pytest -q -m unit backend/tests/unit/test_safe_logging.py`。测试只使用合成数据，无需连接数据库。
+
+[四进程启停测试](docs/TEST_PLAN.md#独立进程启停验证)使用当前环境中已可编辑安装的项目包。执行 `python -m pytest -q -m unit backend/tests/unit/test_process_startup.py -W error`，无需启动外部服务。排查失败时只使用合成配置。
 
 [独立 PostgreSQL 测试](docs/TEST_PLAN.md#81-后端pytest)可直接使用可信的本机 PostgreSQL 16 二进制目录。显式开启集成测试并传入 `--pg-bin`，由夹具创建和回收临时实例，无需 Docker 或常驻数据库服务。
 
@@ -137,6 +139,7 @@ PR 模板会要求你勾选这几项，逐条都真实：
 
 ## 变更记录
 
+- 2026-12-24 · V1.8 · 补充隔离验证四进程启停的命令。
 - 2026-12-24 · V1.7 · 更新导读的教学方式与源码注释边界。
 - 2026-12-22 · V1.6 · 补充运行日志单元测试的复验入口。
 - 2026-12-22 · V1.5 · 说明主代理负责源码导读与关键逻辑注释。

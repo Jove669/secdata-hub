@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from threading import BoundedSemaphore, Lock, local
-from typing import Any
+from typing import Any, Literal
 
 import structlog
 
@@ -317,3 +317,11 @@ def configure_logging(level: str = "INFO", fmt: str = "console", service: str = 
 
 def get_logger(name: str | None = None) -> Any:
     return structlog.get_logger(name)
+
+
+async def log_backend_lifecycle(operation: Literal["backend_started", "backend_stopped"]) -> None:
+    try:
+        await get_logger().ainfo(operation)
+    except Exception:
+        # 线程池可能在写入前就拒绝任务。普通日志丢失不能阻止启停，取消仍向上传播。
+        _count_failure()

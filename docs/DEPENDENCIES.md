@@ -1,6 +1,6 @@
 # 依赖清单
 
-> 文档版本：V1.27
+> 文档版本：V1.28
 > 文档状态：部分实现
 > 最后更新：2026-12-24
 > 上级索引：[INDEX.md](INDEX.md)　｜　规则来源：[AGENTS.md](../AGENTS.md) §2.1
@@ -26,14 +26,14 @@
 |---|---|---|---|---|
 | setuptools ≥75 | 构建后端（`package-dir` 映射四包） | P0 | ✅ 已引入 | `DEC-012`；单分发包 |
 | fastapi | 管理 API 框架 | P0 | ✅ 已引入 | 实测 0.136.1 |
-| uvicorn | ASGI 服务器 | P0 | ✅ 已引入 | `[standard]` 附加 watchfiles 等 |
+| uvicorn | ASGI 服务器 | P0 | ✅ 已引入 | `[standard]` 附加 watchfiles 等。已验生命周期，HTTP 出口待验 |
 | pydantic | 请求/响应校验 | P0 | ✅ 已引入 | 实测 2.13.4 |
 | pydantic-settings | 环境变量配置 | P0 | ✅ 已引入 | `extra="ignore"` |
 | sqlalchemy | ORM（异步） | P0 | ✅ 已引入 | 实测 2.0.49；不混用第二套 ORM |
 | alembic | 数据库迁移 | P0 | ✅ 已引入 | 唯一迁移工具 |
 | asyncpg | PostgreSQL 异步驱动 | P0 | ✅ 已引入 | 实测 0.32.0 |
 | redis（redis-py） | Redis 客户端（P0 仅探活） | P0 | ✅ 已引入 | 消息队列用法 P3/P5；封装在 `app/core/redis_client.py` |
-| structlog | 结构化日志 | P0 | ✅ 已引入 | JSON 和控制台共用字段过滤，已验证现有操作和写入故障。独立进程待验 |
+| structlog | 结构化日志 | P0 | ✅ 已引入 | JSON 和控制台共用字段过滤，已验证现有操作和写入故障及四进程启停 |
 | argon2-cffi | 密码哈希（argon2id） | P1 | 计划中 | `DEC-006` 配套 |
 | pyjwt | Access Token 签发/校验 | P1 | 计划中 | 只签 access；refresh 用随机串 |
 | cryptography | 下游凭证对称加密 | P6 | 计划中 | 密钥来自环境变量 |
@@ -117,6 +117,7 @@ P0.6-06-A 按[测试库分权](adr/ADR-006-test-database-isolation.md#测试库�
 
 | 日期 | 变更 | 决策 |
 |---|---|---|
+| 2026-12-24 | 复用 Uvicorn、structlog 和 Python 标准库验证四个进程的启停，无依赖增减 | [实测](TEST_PLAN.md#独立进程启停验证) |
 | 2026-12-24 | 复用 structlog、标准 logging、asyncio 和 httpx 验证运行日志输出失败，无依赖增减 | [实测](TEST_PLAN.md#日志输出验证) |
 | 2026-12-22 | 使用现有 structlog 和 Python 标准库验证字段过滤，无依赖增减 | [实测](TEST_PLAN.md#日志字段过滤验证) |
 | 2026-12-20 | P0-05 用现有 pytest-cov 7.1.0 和 coverage.py 7.18.0 验证四个模块，无依赖增减 | [实测](TEST_PLAN.md#后端分层覆盖率) |

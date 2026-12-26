@@ -1,11 +1,13 @@
 # processor —— 解析与标准化进程
 
-> 文档版本：V1.6
+> 文档版本：V1.7
 > 文档状态：部分实现
-> 最后更新：2026-12-16
+> 最后更新：2026-12-24
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §4.3 §7](../docs/ARCHITECTURE.md)　｜　笔记：[002 Streams](../docs/learning-notes/002-redis-streams-reliability.md)、[003 模板版本化](../docs/learning-notes/003-parser-template-versioning.md)
 
 `python -m processor --once` 可验证进程入口。解析计划在 P4 实现，消费与恢复计划在 P5 实现。
+
+[独立进程验证](../docs/TEST_PLAN.md#独立进程启停验证)覆盖 JSON 和控制台。默认 INFO 下，带 `--once` 记录启动和退出，省略时记录启动和未实现警告，两者均退出 0。配置读取失败只报 `processor: startup_failed` 并退出 1，未知参数只报 `processor: invalid_arguments` 并退出 2。
 
 ## V1 目标职责
 
@@ -44,7 +46,7 @@ tests/         unit + integration
 - [DEC-028](../docs/ARCHITECTURE.md#模板发布事务) 由管理面校验发布。Processor 对模板及版本只有读权限。`superseded` 仍可按合法历史绑定加载，缓存未命中也不改用最新版本。
 - **时间不伪造**：`@timestamp` 缺失时才用 `received_at` 兜底，并标 `event_time_source`。
 - **原值追溯**　成功标准化的未映射字段进入 `event_data`。失败输入留在原始记录，不复制到隔离错误或运行日志。
-- **运行日志（待实现）**　按 [ADR-007](../docs/adr/ADR-007-safe-logging-and-errors.md) 通过 `raw_event_id` 和 `event_id` 关联已有记录。每次处理或重试生成独立追踪 ID。仅记录固定阶段、错误码和允许的标识，禁止记录样例、解析片段或异常原文。隔离字段另按 DATA_MODEL 的安全说明和原因码保存。日志故障不改变 ACK 或重试规则。P4、P5 分步验证 TC-LOG-015。
+- **解析运行日志（待实现）**　按 [ADR-007](../docs/adr/ADR-007-safe-logging-and-errors.md) 通过 `raw_event_id` 和 `event_id` 关联已有记录。每次处理或重试生成独立追踪 ID。仅记录固定阶段、错误码和允许的标识，禁止记录样例、解析片段或异常原文。隔离字段另按 DATA_MODEL 的安全说明和原因码保存。日志故障不改变 ACK 或重试规则。P4、P5 分步验证 TC-LOG-015。
 
 ## 隔离与恢复边界
 
@@ -52,6 +54,7 @@ tests/         unit + integration
 
 ## 变更记录
 
+- 2026-12-24 · V1.7 · 记录进程启停、配置失败与参数错误的实测边界。
 - 2026-12-16 · V1.6 · DEC-029 区分隔离终态和死信恢复。
 - 2026-12-16 · V1.5 · DEC-028 明确只读历史规则与缓存要求。
 - 2026-12-16 · V1.4 · DEC-027 明确选版时机和异常处理。

@@ -22,10 +22,14 @@ from app.api.health import router as ops_router
 from app.api.v1 import api_v1_router
 from app.core.config import get_settings
 from app.core.db import dispose_engine, init_engine
-from app.core.logging import configure_logging, get_logger, trace_context, valid_request_id
+from app.core.logging import (
+    configure_logging,
+    log_backend_lifecycle,
+    trace_context,
+    valid_request_id,
+)
 from app.core.redis_client import dispose_redis, init_redis
-
-log = get_logger(__name__)
+from app.core.startup import startup_settings
 
 
 def _resolve_request_id(request: Request) -> str:
@@ -46,27 +50,37 @@ def _resolve_request_id(request: Request) -> str:
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     configure_logging(settings.log_level, settings.log_format, service="backend")
-    init_engine(settings)
-    init_redis(settings)
-    log.info(
-        "backend_started",
-        env=settings.app_env,
-        version=__version__,
-        host=settings.api_host,
-        port=settings.api_port,
-    )
     try:
+        init_engine(settings)
+        init_redis(settings)
+        await log_backend_lifecycle("backend_started")
         yield
     finally:
-        await dispose_redis()
-        await dispose_engine()
-        log.info("backend_stopped")
+        # Redis 初始化或关闭失败时，已创建的引擎仍需回收。
+        try:
+            await dispose_redis()
+        finally:
+            await dispose_engine()
+    await log_backend_lifecycle("backend_stopped")
+
+
+async def _send_lifespan(send: Any, message: dict[str, Any]) -> None:
+    # Starlette 已把异常堆栈写进消息，Uvicorn 会原样打印。只保留失败信号和固定原因。
+    kind = message["type"]
+    if kind == "lifespan.startup.failed":
+        message = {"type": kind, "message": "backend: startup_failed"}
+    elif kind == "lifespan.shutdown.failed":
+        message = {"type": kind, "message": "backend: shutdown_failed"}
+    await send(message)
 
 
 class _TracedFastAPI(FastAPI):
     """在框架异常处理和响应发送外层绑定编号，直到整个 HTTP 调用结束。"""
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] == "lifespan":
+            await super().__call__(scope, receive, lambda message: _send_lifespan(send, message))
+            return
         if scope["type"] != "http":
             await super().__call__(scope, receive, send)
             return
@@ -118,4 +132,6 @@ def create_app() -> FastAPI:
     return app
 
 
-app = create_app()
+# Uvicorn 导入模块时就会读取配置，此时还没有进入 lifespan。
+with startup_settings("backend"):
+    app = create_app()
