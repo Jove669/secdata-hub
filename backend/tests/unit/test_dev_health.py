@@ -48,7 +48,7 @@ BUSY = {
     "http": 503,
     "body": json.dumps({"status": "not_ready", "dependencies": {"postgres": DOWN, "redis": OK}}),
 }
-UP = "up -d --no-build --pull never --no-recreate"
+UP = "up --no-start --no-build --pull never --no-recreate"
 PREPARE = ["config --format json", "pull --policy missing postgres redis", f"{UP} postgres redis"]
 API_PREPARE = [
     *PREPARE,

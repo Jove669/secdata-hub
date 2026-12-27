@@ -36,6 +36,7 @@ def fake_run(command, *, cwd, env, stdin, stdout, stderr, timeout, check):
         assert "${SDH_PROBE_IMAGE:?}:${SDH_PROBE_TAG:?}" in (cwd / "probe.yml").read_text()
         stage, data = {
             ("config", "--quiet"): ("quiet", b""),
+            ("config", "--hash=*"): ("hash", b"probe " + b"a" * 64),
             ("config", "--format", "json"): (
                 "json",
                 b'{"services":{"probe":{"image":"probe:local"}}}',

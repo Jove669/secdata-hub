@@ -60,6 +60,9 @@ def check_compose(directory: Path) -> None:
         raise ValueError from None
     if image != "probe:local":
         raise ValueError
+    digest = probe(directory, *project, "config", "--hash=*").split()
+    if len(digest) != 2 or digest[0] != b"probe" or len(digest[1]) != 64:
+        raise ValueError
     # 随机项目没有容器。只验证命令接受所需参数，实际服务字段由启动后的状态检查核对。
     output = probe(directory, *project, "ps", "--all", "--no-trunc", "--format", "json", "probe")
     if output and json.loads(output) != []:
@@ -86,6 +89,8 @@ def main() -> int:
     ) as exc:
         # 不转发 Docker 错误、配置、上下文地址或异常正文。
         status = exc.returncode if isinstance(exc, subprocess.CalledProcessError) else "invalid"
+        if status in (-2, 130):
+            return 130
         if isinstance(exc, subprocess.TimeoutExpired):
             status = "timeout"
         elapsed = monotonic() - started

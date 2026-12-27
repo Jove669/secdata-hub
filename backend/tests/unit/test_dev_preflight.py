@@ -92,14 +92,15 @@ def test_invalid_args_stop_before_tools(tmp_path, args):
         ("bad_json", 3, "compose_capability status=invalid", 4),
         ("bad_shape", 3, "compose_capability status=invalid", 4),
         ("wrong_image", 3, "compose_capability status=invalid", 4),
-        ("ps", 3, "compose_capability status=19", 5),
-        ("bad_ps", 3, "compose_capability status=invalid", 5),
+        ("hash", 3, "compose_capability status=19", 5),
+        ("ps", 3, "compose_capability status=19", 6),
+        ("bad_ps", 3, "compose_capability status=invalid", 6),
     ],
 )
 def test_preflight_stops_at_first_failure(tmp_path, case, code, reason, count):
     result, calls = run_script(tmp_path, case)
     assert result.returncode == code and reason in result.stderr
-    assert calls == ["daemon", "plugin", "quiet", "json", "ps"][:count]
+    assert calls == ["daemon", "plugin", "quiet", "json", "hash", "ps"][:count]
 
 
 @pytest.mark.parametrize(
@@ -108,4 +109,4 @@ def test_preflight_stops_at_first_failure(tmp_path, case, code, reason, count):
 def test_supported_tools_reach_missing_config(tmp_path, case, args):
     result, calls = run_script(tmp_path, case, *args)
     assert result.returncode == 4 and "配置缺失" in result.stderr
-    assert calls == ["daemon", "plugin", "quiet", "json", "ps"]
+    assert calls == ["daemon", "plugin", "quiet", "json", "hash", "ps"]

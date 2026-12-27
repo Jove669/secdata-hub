@@ -1,6 +1,6 @@
 # 依赖清单
 
-> 文档版本：V1.33
+> 文档版本：V1.34
 > 文档状态：部分实现
 > 最后更新：2026-12-27
 > 上级索引：[INDEX.md](INDEX.md)　｜　规则来源：[AGENTS.md](../AGENTS.md) §2.1
@@ -69,7 +69,7 @@
 | Playwright Chromium 二进制 | E2E 浏览器 | P1 | ✅ 已确认 | 约 150 MB；CI 需缓存 |
 | PostgreSQL 16 | 主数据库 | P0 | 16.16 本机分权已验，Compose 待验 | TC-DB-002～010 使用同版本系列自带的 initdb、pg_ctl 与 postgres。部署镜像 `postgres:16-alpine`，仅绑 127.0.0.1 |
 | Redis 7 | Streams / 缓存 | P0 | 计划中（compose 已定义） | 镜像 `redis:7-alpine`，`appendonly yes` |
-| Docker Engine 与 Docker Compose 插件 | 开发环境启动、状态查询和构建 | P0 | 已受控验证启动与就绪判断，实际环境待验 | 需可用的 Docker CLI、目标守护进程、Compose 多个 `--env-file`、`config --quiet`、`config --format json` 及 `ps --all --no-trunc --format json`、按需拉取与构建、禁重建启动、按容器 ID 执行 `docker exec -i`。后端镜像须能执行 Python 标准库探测程序。验收时记录版本与能力 |
+| Docker Engine 与 Docker Compose 插件 | 开发环境启动、状态查询和构建 | P0 | 已受控验证启动、归属、就绪与恢复，实际环境待验 | 需可用的 Docker CLI、目标守护进程、Compose 多个 `--env-file`、`config --quiet`、`config --format json` 及 `ps --all --no-trunc --format json`、按需拉取与构建、`config --hash=*`、`up --no-start --no-recreate`、资源标签与 inspect、按完整 ID 启动、按容器 ID 执行 `docker exec -i`。后端镜像须能执行 Python 标准库探测程序。验收时记录版本与能力 |
 | Bash | 执行现有开发脚本 | P0 | 脚本已提供，兼容性待验 | Linux 为标准路径，Windows 推荐 WSL2。原生 PowerShell 走手动命令，Git Bash 另验 |
 | Prometheus + Grafana | 指标与看板 | P7 | 计划中 | 镜像进 `deploy/` |
 
@@ -117,6 +117,7 @@ P0.6-06-A 按[测试库分权](adr/ADR-006-test-database-isolation.md#测试库�
 
 | 日期 | 变更 | 决策 |
 |---|---|---|
+| 2026-12-27 | 沿用现有 Docker CLI、Compose 和 Python 标准库，核对工作区和存储归属，未增加依赖 | [资源与中断验证](TEST_PLAN.md#资源与中断验证) |
 | 2026-12-27 | 使用现有 Compose、Docker CLI 与 Python 标准库校验启动顺序、时限和容器内 HTTP 就绪，无新增依赖 | [启动验证](TEST_PLAN.md#分阶段启动验证) |
 | 2026-12-27 | Python 标准库解析 Compose JSON 数组或逐行输出，用单调时钟限制健康等待，无依赖增减 | [容器健康验证](TEST_PLAN.md#容器健康验证) |
 | 2026-12-27 | 使用 Python 标准库、Bash 与已有 Pytest 验证工具故障，不新增依赖 | [预检记录](TEST_PLAN.md#启动预检验证) |

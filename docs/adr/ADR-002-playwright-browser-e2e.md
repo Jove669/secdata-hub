@@ -1,6 +1,11 @@
 # ADR-002 浏览器端 E2E 测试采用 Playwright（V1 优先 Chromium）
 
-> 状态：**已接受（Accepted）**
+> 文档版本：V1.1
+> 文档状态：设计草案（未实现）
+> 最后更新：2026-12-27
+> 上级索引：[INDEX.md](../INDEX.md)
+
+> 决策状态：**已接受（Accepted）**
 > 决策编号：`DEC-011`（登记于 [ARCHITECTURE.md](../ARCHITECTURE.md) §11.2）
 > 决策日期：2026-12-08
 > 影响阶段：P1（认证并发用例首次使用）、P8（CI 与回归）
@@ -68,7 +73,7 @@
 
 ## 4. 运行方式
 
-> 包管理器暂按 `npm` 书写（Vite 默认）。若 P0 改为 pnpm/yarn，命令随之调整，本文档同步更新。
+> 按 DEC-012 使用 `npm`。下列步骤供浏览器测试落地后使用。
 
 ### 4.1 首次安装（本地）
 
@@ -90,7 +95,7 @@ npx playwright test --headed                 # 观察模式，排查并发时序
 npx playwright show-report                   # 打开 HTML 报告
 ```
 
-前置：后端与依赖需已启动（`docker compose up -d`），前端 dev server 由 Playwright 的 `webServer` 配置托管（P1-21 落地）。
+前置：在隔离环境按[快速开始](../../README.md#3-依赖服务需要-docker)启动依赖、核验角色，再运行 `./scripts/dev.sh --with-api`。前端 dev server 由 Playwright 的 `webServer` 配置托管（P1-21 落地）。
 
 ### 4.3 CI 运行
 
@@ -122,7 +127,7 @@ npx playwright show-report                   # 打开 HTML 报告
 1. **只覆盖 Chromium**：Safari 与 Firefox 的真实并发与降级行为未验证。若客户环境明确使用其中某一种，需在 P8 增加对应 project。
 2. **非安全上下文（HTTP）不在 E2E 覆盖范围**：Playwright 默认以 `localhost` 运行，属于 secure context，因此**测不到"HTTP 部署下 Web Locks 缺失"的真实场景**，该场景只能靠 §5 第 2 条的人工注入验证。
 3. **CI 资源**：浏览器安装与 E2E 并行度会显著拉长流水线，需在整个 V1 周期内控制 E2E 用例数量（只覆盖关键路径，不做穷举）。
-4. **包管理器未定**：命令以 npm 为准，P0 若变更需回头同步本文档与 TEST_PLAN。
+4. **环境依赖**：启动脚本的受控验证不能代替真实浏览器和前端代理验收。
 
 ---
 
@@ -130,4 +135,5 @@ npx playwright show-report                   # 打开 HTML 报告
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-27 | V1.1 | 同步开发启动入口及 npm 选择，区分已接受的决策与待实现的测试 |
 | 2026-12-08 | V1.0 | 首次建立：确认 Playwright 为正式依赖，V1 只要求 Chromium；明确"同一 context 多 page"写法；确立 Mock 不得替代 A5/A6；给出本地/CI/安装方式与已知限制 |

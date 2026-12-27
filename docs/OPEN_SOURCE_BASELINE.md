@@ -1,6 +1,6 @@
 # 开源门面与初期规范化：实施方案与落地状态
 
-> 文档版本：V1.16
+> 文档版本：V1.17
 > 文档状态：部分实现
 > 最后更新：2026-12-27
 > 上级索引：[INDEX.md](INDEX.md)　｜　定位：[PROJECT_CHARTER.md](PROJECT_CHARTER.md)　｜　版本记录：[CHANGELOG.md](../CHANGELOG.md) 0.2.0
@@ -109,7 +109,7 @@ remote: - 4 of 4 required status checks are expected.
 |---|---|
 | `LICENSE` | MIT |
 | [README.md](../README.md) | 标出应用日志已验证的[输入边界](TEST_PLAN.md#日志输入边界验证)，链接[独立进程启停实测](TEST_PLAN.md#独立进程启停验证)，区分已验的 [HTTP 日志](TEST_PLAN.md#http-输出验证)与待验的部署端口和代理 |
-| `CONTRIBUTING.md` | 环境、[启动预检复验](TEST_PLAN.md#启动预检验证)、[容器健康复验](TEST_PLAN.md#容器健康验证)、[分阶段启动验证](TEST_PLAN.md#分阶段启动验证)、门禁、提交、PR 要求、会被拒的 PR 类型 |
+| `CONTRIBUTING.md` | 环境、[启动预检复验](TEST_PLAN.md#启动预检验证)、[容器健康复验](TEST_PLAN.md#容器健康验证)、[分阶段启动验证](TEST_PLAN.md#分阶段启动验证)、[资源与中断验证](TEST_PLAN.md#资源与中断验证)、门禁、提交、PR 要求、会被拒的 PR 类型 |
 | `SECURITY.md` | 漏洞范围/非范围、私下报告、响应预期、安全基线 |
 | `CODE_OF_CONDUCT.md` | 期望/禁止行为、处理流程（改编自 Contributor Covenant 2.1） |
 | `CHANGELOG.md` | 0.1.0（P0）/ 0.2.0（门面）/ Unreleased |
@@ -172,7 +172,7 @@ python -c "import tomllib;d=tomllib.load(open('pyproject.toml','rb'));print(d['p
 | 项 | 原因 | 何时验证 |
 |---|---|---|
 | 仓库 topics | C1 尚未补齐 | 按 §1 清单核对 |
-| `docker compose config` 对必填变量的报错行为 | 本机无 Docker | 在隔离目录用两份合成配置按[快速开始](../README.md#3-依赖服务需要-docker)仅运行静默配置检查，缺 `POSTGRES_PASSWORD` 时应失败，补齐后应成功。禁止展示展开结果 |
+| `docker compose config` 对必填变量的报错行为 | 本机无 Docker | 在隔离目录用两份合成配置按[部署说明](../deploy/README.md#开发环境故障恢复)仅运行静默配置检查，缺 `POSTGRES_PASSWORD` 时应失败，补齐后应成功。禁止展示展开结果 |
 | Push protection | C4 尚未单独核验，分支保护已有 §1.1 的验证记录 | 在仓库后台单独确认 |
 | 覆盖率 | [本地分层报告](TEST_PLAN.md#后端分层覆盖率)已验，CI 未设阈值 | P5 后收集基线，P8-01 定门槛 |
 
@@ -180,6 +180,7 @@ python -c "import tomllib;d=tomllib.load(open('pyproject.toml','rb'));print(d['p
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-27 | V1.17 | 使用受保护的启动入口，更新故障报告示例、静默校验及归属测试。 |
 | 2026-12-27 | V1.16 | 同步分阶段启动受控回归入口，CI 不变 |
 | 2026-12-27 | V1.15 | 同步容器健康验证入口，CI 范围不变 |
 | 2026-12-27 | V1.14 | 登记启动预检的本地复验入口，真实 Docker 仍待验 |

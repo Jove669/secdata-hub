@@ -12,6 +12,7 @@ fi
 
 # 未分类错误只给阶段和状态，不输出命令原文、参数或工作区路径。
 stage=workspace
+trap 'echo "[dev] stage=$stage reason=interrupted 请复查后台资源后重试" >&2; exit 130' INT
 trap 'echo "[dev] stage=$stage reason=internal_error status=$? 请核对项目目录与 Python 环境" >&2; exit 1' ERR
 script_dir=$(dirname -- "$0" 2>/dev/null)
 # CDPATH 可能把相对路径解析到另一个项目，导致后续检查与启动都选错工作区。
@@ -27,6 +28,7 @@ if python scripts/check_dev_tools.py >&2 2>/dev/null; then
   stage=config
 else
   status=$?
+  if (( status == 130 )); then exit 130; fi
   # 只有检查器明确识别出的工具故障才返回 3，其他异常不能误报为 Docker 未安装。
   if (( status == 3 )); then
     exit 3
@@ -58,7 +60,7 @@ PY
 else
   status=$?
   case "$status" in
-    4|5|6|7|130) printf '%s\n' "$report" >&2; exit "$status" ;;
+    4|5|6|7|8|130) printf '%s\n' "$report" >&2; exit "$status" ;;
     *) echo "[dev] stage=start reason=internal_error 请核对启动脚本与 Python 环境" >&2; exit 1 ;;
   esac
 fi

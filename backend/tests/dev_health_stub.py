@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 clock = 0.0
 deadline = 0.0
+owned = {}
 prefix = [
     "docker",
     "compose",
@@ -68,7 +69,14 @@ def probe(step):
 
 def command(args, *, stdout, stderr, check, timeout, stdin=None, input=None, env=None):
     global clock, deadline
-    assert check and stderr == subprocess.DEVNULL
+    assert check
+    if args[:2] == ["docker", "start"]:
+        assert stderr == subprocess.PIPE and stdout == stdin == subprocess.DEVNULL
+        assert timeout == deadline - clock > 0 and len(args) == 3
+        name = next(k for k, v in owned.items() if v == (args[2], "created"))
+        owned[name] = (args[2], "running")
+        return subprocess.CompletedProcess(args, 0)
+    assert stderr == (subprocess.PIPE if env else subprocess.DEVNULL)
     if args[:2] == ["docker", "exec"]:
         assert args == ["docker", "exec", "-i", "b" * 64, "python", "-I", "-S", "-"]
         assert input == Path("scripts/probe_dev_ready.py").read_bytes()
@@ -106,6 +114,9 @@ def command(args, *, stdout, stderr, check, timeout, stdin=None, input=None, env
             if op == "up":
                 assert timeout == 90
                 deadline = clock + 90
+                for name in ("backend",) if "--no-deps" in options else ("postgres", "redis"):
+                    assert name not in owned
+                    owned[name] = ("b" * 64 if name == "backend" else f"sample-{name}", "created")
             step = commands.get(op + ":" + options[-1], {})
             data = b'{"services":{}}'
     clock += step.get("elapsed", 0)
@@ -124,6 +135,10 @@ def start(with_api):
     plan = json.loads(scenario.read_text(encoding="utf8")) if scenario.exists() else {}
     steps, commands = plan.get("steps", []), plan.get("commands", {})
     with (
+        # 001～008 的场景固定为干净工作区。独立归属用例运行真实检查器。
+        patch.object(launcher, "pin_target"),
+        patch.object(launcher, "service_hashes", return_value={}),
+        patch.object(launcher, "inventory", side_effect=lambda *args: (owned.copy(), {})),
         patch("subprocess.run", command),
         patch("time.monotonic", lambda: clock),
         patch("time.sleep", sleep),

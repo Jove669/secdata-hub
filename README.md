@@ -1,6 +1,6 @@
 # SecData Hub
 
-> 文档版本：V1.24
+> 文档版本：V1.25
 > 文档状态：部分实现
 > 最后更新：2026-12-27
 > 上级索引：[文档地图](docs/INDEX.md)
@@ -15,7 +15,7 @@
 
 > **English**: A multi-tenant security-log ingestion and normalization platform built as a **portfolio project** — demonstrating engineering process (requirement breakdown, module boundaries, reliability, testing, documentation) rather than commercial readiness. Asynchronous FastAPI + PostgreSQL + Redis Streams, four cooperating processes, single-machine Docker Compose deployment.
 
-> **当前处于 P0.6 基线整改，P1 业务开发尚未开始。**
+> **当前处于 P0.6 基线整改（6/7），下一步是真实环境验收，P1 业务开发尚未开始。**
 > 已交付后端探针、异步 DB/Redis 基础设施、Alembic 空基线、前端骨架和三个数据面进程入口。已核实 [PR 与主分支基础 CI 均通过](docs/TEST_PLAN.md#83-ci)。
 > [测试库隔离](docs/TEST_PLAN.md#数据库隔离验收)已部分实现，独立 PostgreSQL 实例已验证分权、回滚和跨连接提交。现有应用日志已通过[字段筛选](docs/TEST_PLAN.md#日志字段过滤验证)和[输入边界](docs/TEST_PLAN.md#日志输入边界验证)单测。[四个进程的启停与配置故障](docs/TEST_PLAN.md#独立进程启停验证)和 [Uvicorn HTTP 日志](docs/TEST_PLAN.md#http-输出验证)已验，代理日志待验。启动脚本已受控验证容器健康和 API 就绪判断，真实启动待验，见[快速开始](#快速开始)。
 > [P0 真实环境验收](docs/TEST_PLAN.md#真实环境验收流程)已完成设计。Compose 起栈、真实 PostgreSQL 迁移、三条集成测试、实际 HTTP 端口、Vite 代理与故障恢复均待实测。
@@ -150,19 +150,12 @@ python -m pytest -q -m unit           # 仅运行单元测试
 ### 3. 依赖服务（需要 Docker）
 
 ```bash
-(
-  set -eo pipefail
-  compose=(docker compose --env-file .env --env-file .env.postgres -f deploy/docker-compose.yml)
-  "${compose[@]}" config --quiet 2>/dev/null
-  "${compose[@]}" config --format json 2>/dev/null | python scripts/check_dev_config.py 2>/dev/null
-  "${compose[@]}" up -d postgres redis >/dev/null 2>&1
-  "${compose[@]}" ps --all postgres redis
-)
+./scripts/dev.sh
 ```
 
-整段在 Bash 子进程中运行。静默配置检查、管道任一端或启动命令失败都会中止。失败时先检查退出状态、工具版本、配置和资源归属，不要打印展开结果。需要复查状态时单独运行 `docker compose --env-file .env --env-file .env.postgres -f deploy/docker-compose.yml ps --all postgres redis`。
+先确认使用授权的本地 Docker 和独立工作区。脚本在子进程里自动设置 `SDH_WORKSPACE`，用当前目录的摘要给容器、网络和卷加标签。不要自行填写、导出该变量或直接运行 Compose 启动命令。旧卷无标记、换目录或端口冲突时返回 8，按[故障恢复](deploy/README.md#开发环境故障恢复)核对，禁止删卷重试。
 
-确认两项各有一个容器且均在运行、健康值为 `healthy`。初始化中可重复最后一条查询，按设计最多等待 90 秒。缺项、查询失败、异常或超时立即停止。`up -d` 返回成功不能证明依赖就绪。
+返回 0 表示两项各有一个目标容器且均在运行、健康值为 `healthy`。中断返回 130，先确认后台操作已结束，再用原命令重试。只核对状态可运行 `docker container ls --all --filter label=com.docker.compose.project=secdata-hub --format '{{.Names}} {{.Status}}'`。这条命令不能证明归属或应用就绪。
 
 先核对[新卷与旧卷的准备步骤](deploy/README.md#测试环境的凭证交付)。初始化只会准备初始身份与库，应用和迁移角色需另行准备和核验。开发启动不会自动建角色、改密或迁移。在线迁移前仅向独立进程注入 `MIGRATION_DATABASE_URL`，不得写进两份配置或直接粘贴在命令行。以下为 Bash 的一次性隐藏输入示例，未验证目标时不要执行。
 
@@ -193,7 +186,7 @@ cd frontend && npm install && npm run dev
 
 ### 5. 容器启动 backend（可选，待整改）
 
-确认依赖、角色和卷归属后才使用 `./scripts/dev.sh --with-api`。脚本已受控验证[参数与工具](docs/TEST_PLAN.md#启动预检验证)和[凭证预检](docs/TEST_PLAN.md#开发凭证验证)，以及[容器健康复查](docs/TEST_PLAN.md#容器健康验证)。[分阶段启动](docs/TEST_PLAN.md#分阶段启动验证)先等待依赖健康，再构建并启动 backend，在容器内检查 `/readyz`。两个阶段各 90 秒，镜像准备单独计时。仍需手动确认工作区与资源归属，独立验证宿主端口和代理。先查看[镜像构建边界](deploy/README.md#backend-镜像构建边界)，构建仍待使用隔离副本实测。不要与宿主机 API 同时占用 8000。前端仍单独启动。
+确认依赖、角色和卷归属后才使用 `./scripts/dev.sh --with-api`。脚本已受控验证[参数与工具](docs/TEST_PLAN.md#启动预检验证)和[凭证预检](docs/TEST_PLAN.md#开发凭证验证)，以及[容器健康复查](docs/TEST_PLAN.md#容器健康验证)。[分阶段启动](docs/TEST_PLAN.md#分阶段启动验证)先等待依赖健康，再按需构建并启动 backend，在容器内检查 `/readyz`。两个阶段各 90 秒，镜像准备单独计时。[资源核验与中断重试](docs/TEST_PLAN.md#资源与中断验证)已受控通过。仍需实测 Docker 兼容性，独立验证宿主端口和代理。先查看[镜像构建边界](deploy/README.md#backend-镜像构建边界)，构建仍待使用隔离副本实测。不要与宿主机 API 同时占用 8000。前端仍单独启动。
 
 两种 API 启动方式都应检查 [本机就绪探针](http://127.0.0.1:8000/readyz)。须返回 200、`status=ready` 且两项依赖的 `ok` 均为真。容器方式还要核对三个目标均在运行且健康。请勿分享原始探针错误详情。完整目标行为见 [ADR-008](docs/adr/ADR-008-development-startup.md)。
 
@@ -302,6 +295,7 @@ cd frontend && npm install && npm run dev
 
 ## 变更记录
 
+- 2026-12-27 · V1.25 · 统一开发启动入口，说明工作区标签、旧卷保护与中断重试。
 - 2026-12-27 · V1.24 · 登记容器内就绪探测、阶段限时与真实部署限制。
 - 2026-12-27 · V1.23 · 更新开发启动时容器健康检查的验证范围。
 - 2026-12-27 · V1.22 · 补充启动参数和工具检查的验证范围。

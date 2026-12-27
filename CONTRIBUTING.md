@@ -1,6 +1,6 @@
 # 贡献指南
 
-> 文档版本：V1.13
+> 文档版本：V1.14
 > 文档状态：部分实现
 > 最后更新：2026-12-27
 > 上级索引：[文档地图](docs/INDEX.md)
@@ -31,7 +31,7 @@ python -m pytest -q -m unit              # 明确选择单元测试
 cd frontend && npm ci                    # 前端依赖（用 ci 而非 install，保证与 lock 一致）
 ```
 
-从根目录运行 `python -m pytest -q -m unit backend/tests/unit/test_dev_preflight.py backend/tests/unit/test_dev_credentials.py backend/tests/unit/test_dev_health.py -W error` 可复验[参数和工具](docs/TEST_PLAN.md#启动预检验证)、[配置预检](docs/TEST_PLAN.md#开发凭证验证)、[容器健康判断](docs/TEST_PLAN.md#容器健康验证)与[分阶段启动和 API 就绪](docs/TEST_PLAN.md#分阶段启动验证)。这组单测需要 Bash，Windows 使用 Git for Windows 的 Git Bash。无需真实配置、Docker 或数据库。
+从根目录运行 `python -m pytest -q -m unit backend/tests/unit/test_dev_preflight.py backend/tests/unit/test_dev_credentials.py backend/tests/unit/test_dev_health.py backend/tests/unit/test_dev_resources.py -W error` 可复验[参数和工具](docs/TEST_PLAN.md#启动预检验证)、[配置预检](docs/TEST_PLAN.md#开发凭证验证)、[容器健康判断](docs/TEST_PLAN.md#容器健康验证)与[分阶段启动和 API 就绪](docs/TEST_PLAN.md#分阶段启动验证)、[资源归属与中断重试](docs/TEST_PLAN.md#资源与中断验证)。这组单测需要 Bash，Windows 使用 Git for Windows 的 Git Bash。无需真实配置、Docker 或数据库。
 
 启动开发服务前按[快速开始](README.md#快速开始)分别准备应用和初始化配置，保留已有文件和卷。在线迁移只向核准的独立进程提供专用凭证。集成测试另用隔离环境，禁止直接复用开发实例。
 
@@ -136,6 +136,7 @@ PR 模板会要求你勾选这几项，逐条都真实：
 
 ## 变更记录
 
+- 2026-12-27 · V1.14 · 加入资源归属、冲突和中断重试复验命令。
 - 2026-12-27 · V1.13 · 补记开发启动回归命令覆盖的就绪和时限判断。
 - 2026-12-27 · V1.12 · 补充容器健康判断的受控回归命令。
 - 2026-12-27 · V1.11 · 更新启动预检与凭证回归命令。

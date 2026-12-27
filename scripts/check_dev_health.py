@@ -116,6 +116,8 @@ def api_ready(container_id: str, deadline: float) -> bool:
         return False
     except (subprocess.CalledProcessError, OSError) as exc:
         status = exc.returncode if isinstance(exc, subprocess.CalledProcessError) else "unavailable"
+        if status in (-2, 130):
+            raise KeyboardInterrupt from None
         raise HealthError(f"probe_failed status={status}", "backend") from None
     remaining(deadline)
     marker = result.stdout.strip()
@@ -140,6 +142,8 @@ def wait_healthy(
         )
         containers, waiting = snapshot(result.stdout, targets)
         remaining(deadline)
+        if "backend" in targets and not re.fullmatch(r"[0-9a-f]{64}", containers["backend"]):
+            raise HealthError("invalid_id", "backend")
         # 进入 API 阶段时可以新增 backend，已通过检查的数据库容器不能被替换。
         if previous is not None and not previous.items() <= containers.items():
             raise HealthError("container_changed")

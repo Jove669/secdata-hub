@@ -1,7 +1,7 @@
 # SecData Hub 本地开发栈（P0）
 #
 # 用法（在仓库根目录）：
-#   docker compose --env-file .env --env-file .env.postgres -f deploy/docker-compose.yml config --quiet
+#   ./scripts/dev.sh  # 自动注入工作区标签，禁止用未标记的手动启动替代
 # 首次只启动 postgres 和 redis，核实卷和应用角色后再启动 backend，见 deploy/README.md。
 #
 # 端口暴露原则（ARCHITECTURE §10）：PG / Redis 只绑 127.0.0.1，不对外网开放。
@@ -9,8 +9,12 @@
 
 name: secdata-hub
 
+x-workspace: &workspace
+  io.secdata.workspace: ${SDH_WORKSPACE:?请从 scripts/dev.sh 启动}
+
 services:
   postgres:
+    labels: *workspace
     image: postgres:16-alpine
     container_name: secdata-postgres
     restart: unless-stopped
@@ -32,6 +36,7 @@ services:
       start_period: 10s
 
   redis:
+    labels: *workspace
     image: redis:7-alpine
     container_name: secdata-redis
     restart: unless-stopped
@@ -48,6 +53,7 @@ services:
       retries: 10
 
   backend:
+    labels: *workspace
     build:
       context: ..
       dockerfile: deploy/Dockerfile.backend
@@ -91,4 +97,10 @@ services:
 
 volumes:
   postgres-data:
+    labels: *workspace
   redis-data:
+    labels: *workspace
+
+networks:
+  default:
+    labels: *workspace
