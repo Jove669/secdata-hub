@@ -1,11 +1,13 @@
 # backend —— 管理 API
 
-> 文档版本：V1.37
+> 文档版本：V1.38
 > 文档状态：部分实现
-> 最后更新：2026-12-26
+> 最后更新：2026-12-27
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
 
 已实现 FastAPI 探针、异步数据库和 Redis 基础配置及 Alembic 空基线。`/api/v1` 暂无业务路由，P1 起逐步实现。
+
+[下一轮从 P1-01 开始](../docs/DEVELOPMENT_PLAN.md#下一轮开发交接)。先按 DATA_MODEL §1、§3.1、§4.1 实现用户、租户与增量迁移。保留 `0001` 空基线。在线验证先完成独立空库和迁移连接的身份核验，分别检查迁移往返、约束拒绝和资源回收。
 
 ## V1 目标职责
 
@@ -108,6 +110,8 @@ tests/                 # unit / integration / e2e
 
 ### P0 真实服务验收（待运行）
 
+P8 开头按[分版本验证](../docs/TEST_PLAN.md#分版本验证)恢复本节，业务功能的真实依赖测试仍随各任务进行。
+
 [现有 HTTP 客户端](tests/conftest.py) 使用 `ASGITransport`，不监听端口，也不触发 lifespan。第三条探活自行初始化数据库与 Redis。按 [TC-ENV-002~003](../docs/TEST_PLAN.md#环境与代理用例) 先查三条测试的执行节点，再用独立网络客户端访问 8000 上的 `/healthz` 与 `/readyz`。另按 TC-LOG-011 验证依赖失效、超时、恢复及安全输出。
 
 迁移按[独立迁移验证](../docs/TEST_PLAN.md#独立迁移验证)单独使用 C 库和专用身份。探活前重新核对应用实际目标，禁止沿用迁移身份。Redis 只读探活无需清库。
@@ -118,6 +122,7 @@ tests/                 # unit / integration / e2e
 
 ## 变更记录
 
+- 2026-12-27 · V1.38 · 同步 P1-01 首批模型和部署补验安排。
 - 2026-12-26 · V1.37 · 区分应用与迁移配置、禁止隐式密码回退。
 - 2026-12-26 · V1.36 · 登记 HTTP 排障提示和配置限制。
 - 2026-12-24 · V1.35 · 登记启停失败的安全提示、排查顺序和验证范围。

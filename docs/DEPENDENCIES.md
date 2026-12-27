@@ -1,6 +1,6 @@
 # 依赖清单
 
-> 文档版本：V1.34
+> 文档版本：V1.35
 > 文档状态：部分实现
 > 最后更新：2026-12-27
 > 上级索引：[INDEX.md](INDEX.md)　｜　规则来源：[AGENTS.md](../AGENTS.md) §2.1
@@ -97,7 +97,7 @@ P0.6-06-A 按[测试库分权](adr/ADR-006-test-database-isolation.md#测试库�
 
 [DEC-019 / ADR-008](adr/ADR-008-development-startup.md) 将开发脚本的受控进程测试和真实 Compose 验收分开。前者可用已有 Pytest 驱动脚本并控制输入，后者必须核对真实容器、存储、镜像和 HTTP 观察结果。未增加第三方库或额外脚本运行器。
 
-[P0.6-07](TEST_PLAN.md#真实环境验收流程) 使用现有 Pytest 验证三条探活。真实 HTTP 可用不带 `ASGITransport` 的 httpx，分别直连 backend 与访问 Vite 开发代理。Node 和 npm 按前端锁文件准备环境。只读 Redis 探活不清库。Compose、迁移与回收分别核对真实资源。P0 的代理验证不涉及浏览器交互，P1-21 起仍须用 Playwright 验证浏览器行为。
+[P0.6-07](TEST_PLAN.md#真实环境验收流程) 在 P8 开头恢复，使用现有 Pytest 验证三条探活。真实 HTTP 可用不带 `ASGITransport` 的 httpx，分别直连 backend 与访问 Vite 开发代理。Node 和 npm 按前端锁文件准备环境。只读 Redis 探活不清库。Compose、迁移与回收分别核对真实资源。P0 的代理验证不涉及浏览器交互，P1-21 起仍须用 Playwright 验证浏览器行为。
 
 [DEC-020](ARCHITECTURE.md#调度与业务领取) 复用 PostgreSQL 行锁、条件更新与事务，Redis 7 的消费组、`XAUTOCLAIM` 和 `XACK`。Pytest 单元测试覆盖状态与时间边界。[故障矩阵](TEST_PLAN.md#原始日志故障矩阵)使用隔离的真实 PostgreSQL、Redis 与独立进程，跨连接提交与回滚按模式 B 核验。尚未实施，未增加运行器或外部调度服务。
 
@@ -117,6 +117,7 @@ P0.6-06-A 按[测试库分权](adr/ADR-006-test-database-isolation.md#测试库�
 
 | 日期 | 变更 | 决策 |
 |---|---|---|
+| 2026-12-27 | 后置整套部署验收，保留功能所需的真实依赖与原测试分工。未增加云平台或本机虚拟化依赖 | [分版本验证](TEST_PLAN.md#分版本验证) |
 | 2026-12-27 | 沿用现有 Docker CLI、Compose 和 Python 标准库，核对工作区和存储归属，未增加依赖 | [资源与中断验证](TEST_PLAN.md#资源与中断验证) |
 | 2026-12-27 | 使用现有 Compose、Docker CLI 与 Python 标准库校验启动顺序、时限和容器内 HTTP 就绪，无新增依赖 | [启动验证](TEST_PLAN.md#分阶段启动验证) |
 | 2026-12-27 | Python 标准库解析 Compose JSON 数组或逐行输出，用单调时钟限制健康等待，无依赖增减 | [容器健康验证](TEST_PLAN.md#容器健康验证) |

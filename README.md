@@ -1,6 +1,6 @@
 # SecData Hub
 
-> 文档版本：V1.25
+> 文档版本：V1.26
 > 文档状态：部分实现
 > 最后更新：2026-12-27
 > 上级索引：[文档地图](docs/INDEX.md)
@@ -15,7 +15,7 @@
 
 > **English**: A multi-tenant security-log ingestion and normalization platform built as a **portfolio project** — demonstrating engineering process (requirement breakdown, module boundaries, reliability, testing, documentation) rather than commercial readiness. Asynchronous FastAPI + PostgreSQL + Redis Streams, four cooperating processes, single-machine Docker Compose deployment.
 
-> **当前处于 P0.6 基线整改（6/7），下一步是真实环境验收，P1 业务开发尚未开始。**
+> **下一步是 [P1-01 用户与租户表](docs/DEVELOPMENT_PLAN.md#下一轮开发交接)，业务代码尚未开始。** P0.6 保持 6/7，完整部署与平台验收安排在 P8 开头。
 > 已交付后端探针、异步 DB/Redis 基础设施、Alembic 空基线、前端骨架和三个数据面进程入口。已核实 [PR 与主分支基础 CI 均通过](docs/TEST_PLAN.md#83-ci)。
 > [测试库隔离](docs/TEST_PLAN.md#数据库隔离验收)已部分实现，独立 PostgreSQL 实例已验证分权、回滚和跨连接提交。现有应用日志已通过[字段筛选](docs/TEST_PLAN.md#日志字段过滤验证)和[输入边界](docs/TEST_PLAN.md#日志输入边界验证)单测。[四个进程的启停与配置故障](docs/TEST_PLAN.md#独立进程启停验证)和 [Uvicorn HTTP 日志](docs/TEST_PLAN.md#http-输出验证)已验，代理日志待验。启动脚本已受控验证容器健康和 API 就绪判断，真实启动待验，见[快速开始](#快速开始)。
 > [P0 真实环境验收](docs/TEST_PLAN.md#真实环境验收流程)已完成设计。Compose 起栈、真实 PostgreSQL 迁移、三条集成测试、实际 HTTP 端口、Vite 代理与故障恢复均待实测。
@@ -121,6 +121,7 @@ secdata-hub/
 
 - Python ≥ 3.11（本次在 3.13 上验证）
 - Node ≥ 20（本次在 22 上验证）
+- 本地编码和单元测试可先按第 2 节进行。首批模型的在线迁移与约束测试使用核准的独立 PostgreSQL，不要求先启动整套 Compose。真实服务启动步骤供需要联调时使用。
 - 依赖服务需要 Docker 与支持 `docker compose` 的 Compose 插件。下列示例从仓库根目录执行，使用 Bash。Windows 推荐 WSL2，原生 PowerShell 见[脚本说明](scripts/README.md#跨平台入口)。
 - 只在独立开发环境操作。确认 Docker 上下文、已有同名资源和端口属于本工作区。当前 Compose 使用固定容器名，多个副本可能互相冲突。首次起栈未实测，任何一步失败都应停止并按[部署说明](deploy/README.md#开发环境故障恢复)核对。
 
@@ -295,6 +296,7 @@ cd frontend && npm install && npm run dev
 
 ## 变更记录
 
+- 2026-12-27 · V1.26 · 更新开发入口，明确业务编码与完整部署验收的先后顺序。
 - 2026-12-27 · V1.25 · 统一开发启动入口，说明工作区标签、旧卷保护与中断重试。
 - 2026-12-27 · V1.24 · 登记容器内就绪探测、阶段限时与真实部署限制。
 - 2026-12-27 · V1.23 · 更新开发启动时容器健康检查的验证范围。
