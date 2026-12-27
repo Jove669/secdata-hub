@@ -1,8 +1,8 @@
 # 依赖清单
 
-> 文档版本：V1.30
+> 文档版本：V1.31
 > 文档状态：部分实现
-> 最后更新：2026-12-26
+> 最后更新：2026-12-27
 > 上级索引：[INDEX.md](INDEX.md)　｜　规则来源：[AGENTS.md](../AGENTS.md) §2.1
 
 本文件是**第三方依赖的唯一登记处**。任何 `package.json` / `pyproject.toml` / `requirements.txt` 里的依赖，必须在此有对应行。**未登记即视为未获批**，代码审查可直接打回。
@@ -69,7 +69,7 @@
 | Playwright Chromium 二进制 | E2E 浏览器 | P1 | ✅ 已确认 | 约 150 MB；CI 需缓存 |
 | PostgreSQL 16 | 主数据库 | P0 | 16.16 本机分权已验，Compose 待验 | TC-DB-002～010 使用同版本系列自带的 initdb、pg_ctl 与 postgres。部署镜像 `postgres:16-alpine`，仅绑 127.0.0.1 |
 | Redis 7 | Streams / 缓存 | P0 | 计划中（compose 已定义） | 镜像 `redis:7-alpine`，`appendonly yes` |
-| Docker Engine 与 Docker Compose 插件 | 开发环境启动、状态查询和构建 | P0 | 已有编排，待实测 | 需可用的 Docker CLI、目标守护进程、Compose 多个 `--env-file`、`config --quiet`、`config --format json`及逐服务结构化状态查询。验收时记录版本与能力 |
+| Docker Engine 与 Docker Compose 插件 | 开发环境启动、状态查询和构建 | P0 | 已受控验证工具检查，实际环境待验 | 需可用的 Docker CLI、目标守护进程、Compose 多个 `--env-file`、`config --quiet`、`config --format json` 及逐服务结构化状态查询。验收时记录版本与能力 |
 | Bash | 执行现有开发脚本 | P0 | 脚本已提供，兼容性待验 | Linux 为标准路径，Windows 推荐 WSL2。原生 PowerShell 走手动命令，Git Bash 另验 |
 | Prometheus + Grafana | 指标与看板 | P7 | 计划中 | 镜像进 `deploy/` |
 
@@ -117,6 +117,7 @@ P0.6-06-A 按[测试库分权](adr/ADR-006-test-database-isolation.md#测试库�
 
 | 日期 | 变更 | 决策 |
 |---|---|---|
+| 2026-12-27 | 使用 Python 标准库、Bash 与已有 Pytest 验证工具故障，不新增依赖 | [预检记录](TEST_PLAN.md#启动预检验证) |
 | 2026-12-26 | 使用现有 pydantic-settings、SQLAlchemy 与 Bash 验证凭证分离，补记 Compose 能力，无依赖增减 | [受控验证](TEST_PLAN.md#开发凭证验证) |
 | 2026-12-26 | 使用现有 Uvicorn 的 httptools 与 h11 两条 HTTP 解析路径，无依赖增减 | [实测](TEST_PLAN.md#http-输出验证) |
 | 2026-12-24 | 复用 Uvicorn、structlog 和 Python 标准库验证四个进程的启停，无依赖增减 | [实测](TEST_PLAN.md#独立进程启停验证) |

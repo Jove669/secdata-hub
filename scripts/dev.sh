@@ -4,16 +4,40 @@
 #       ./scripts/dev.sh --with-api # 依赖 + backend
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+# 先检查数量，再检查内容。只看第一个参数会把重复选项或多余输入当成合法请求。
+if (( $# > 1 )) || { (( $# == 1 )) && [[ "$1" != --with-api ]]; }; then
+  echo "[dev] stage=args reason=invalid_arguments 用法：./scripts/dev.sh 或 ./scripts/dev.sh --with-api" >&2
+  exit 2
+fi
+
+# 未分类错误只给阶段和状态，不输出命令原文、参数或工作区路径。
+stage=workspace
+trap 'echo "[dev] stage=$stage reason=internal_error status=$? 请核对项目目录与 Python 环境" >&2; exit 1' ERR
+script_dir=$(dirname -- "$0" 2>/dev/null)
+# CDPATH 可能把相对路径解析到另一个项目，导致后续检查与启动都选错工作区。
+CDPATH= cd -- "$script_dir/.." 2>/dev/null
+
+stage=tools
+if ! command -v docker >/dev/null 2>&1; then
+  echo "[dev] stage=tools reason=docker_missing 请检查 Docker CLI 和 PATH" >&2
+  exit 3
+fi
+# 只转发检查器主动生成的提示，解释器原始错误可能含本地路径。
+if python scripts/check_dev_tools.py >&2 2>/dev/null; then
+  stage=config
+else
+  status=$?
+  # 只有检查器明确识别出的工具故障才返回 3，其他异常不能误报为 Docker 未安装。
+  if (( status == 3 )); then
+    exit 3
+  fi
+  echo "[dev] stage=tools reason=internal_error status=$status 请核对 Python 环境和预检脚本" >&2
+  exit 1
+fi
 
 if [[ ! -f .env || ! -f .env.postgres ]]; then
   echo "[dev] 配置缺失，请分别准备应用和初始化配置，保留已有数据卷" >&2
   exit 4
-fi
-
-if ! command -v docker >/dev/null 2>&1; then
-  echo "[dev] 未找到 docker，无法启动依赖。请安装 Docker Desktop 后重试。" >&2
-  exit 3
 fi
 
 compose=(docker compose --env-file .env --env-file .env.postgres -f deploy/docker-compose.yml)
@@ -28,12 +52,14 @@ if [[ "${1:-}" == "--with-api" ]]; then
   SERVICES="postgres redis backend"
 fi
 
+stage=start
 echo "[dev] 启动: ${SERVICES}"
 if ! "${compose[@]}" up -d ${SERVICES} >/dev/null 2>&1; then
   echo "[dev] 服务启动失败，已保留现有资源" >&2
   exit 5
 fi
 
+stage=health
 echo "[dev] 等待健康检查通过..."
 for _ in $(seq 1 30); do
   unhealthy=$("${compose[@]}" ps --format '{{.Service}} {{.Health}}' 2>/dev/null \

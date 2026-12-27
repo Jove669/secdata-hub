@@ -1,7 +1,6 @@
 """06-C 开发凭证交付。临时配置、受控命令，不启动实际容器或连接数据库。"""
 
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -11,31 +10,13 @@ import pytest
 from sqlalchemy.engine import make_url
 
 from app.core.config import Settings
+from tests.dev_process import bash_path, process_env
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
 APP = {"APP_DB_USER": "reader", "APP_DB_PASSWORD": "sample/app@:%", "APP_DB_NAME": "example"}
 INIT = {"POSTGRES_USER": "owner", "POSTGRES_PASSWORD": "sample/init"}
 MIGRATION = "postgresql+asyncpg://migrator:sample-migration@localhost:1/example"
-
-
-def _env():
-    env = {
-        k: os.environ[k] for k in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "PATH") if k in os.environ
-    }
-    env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env["PATH"]
-    env["PYTHONUTF8"] = "1"
-    return env
-
-
-def _bash():
-    if sys.platform == "win32":
-        # Windows 系统同名命令可能指向 WSL，本组用 Git Bash 运行临时工作区。
-        root = Path(shutil.which("git")).resolve().parents[1]
-        if root.name.lower() in {"mingw64", "mingw32", "ucrt64"}:
-            root = root.parent
-        return root / "bin" / "bash.exe"
-    return "bash"
 
 
 def _write(path, fields):
@@ -133,7 +114,11 @@ def test_dev_script_checks_before_start(tmp_path, case):
     (tmp_path / "scripts").mkdir()
     for script in ("dev.sh", "check_dev_config.py"):
         shutil.copyfile(ROOT / "scripts" / script, tmp_path / "scripts" / script)
-    env = _env()
+    # 这里只验证配置分支。Bash 函数拦不住 Python 子进程，故固定前置工具检查成功。
+    (tmp_path / "scripts" / "check_dev_tools.py").write_text(
+        "raise SystemExit(0)\n", encoding="utf8"
+    )
+    env = process_env()
     services = _services()
     backend = services["backend"]["environment"]
     postgres = services["postgres"]["environment"]
@@ -196,7 +181,7 @@ docker() {
 source scripts/dev.sh
 """
     result = subprocess.run(
-        [_bash(), "-c", command, "scripts/dev.sh"],
+        [bash_path(), "-c", command, "scripts/dev.sh"],
         cwd=tmp_path,
         env=env,
         capture_output=True,
@@ -219,7 +204,7 @@ source scripts/dev.sh
 def test_alembic_only_accepts_explicit_migration_env(tmp_path, role):
     # 截在实际创建引擎之前，验证传给 SQLAlchemy 的身份。绝不发起连接。
     _write(tmp_path / ".env", {"DATABASE_URL": MIGRATION, "MIGRATION_DATABASE_URL": MIGRATION})
-    env = _env()
+    env = process_env()
     env["DATABASE_URL"] = "postgresql+asyncpg://reader:sample@localhost:1/example"
     if role != "none":
         user = {
@@ -280,7 +265,7 @@ def test_migration_wrapper_removes_other_identities(tmp_path):
     (tmp_path / "scripts").mkdir()
     shutil.copyfile(ROOT / "scripts/migrate.sh", tmp_path / "scripts/migrate.sh")
     env = {
-        **_env(),
+        **process_env(),
         **APP,
         **INIT,
         "MIGRATION_DATABASE_URL": MIGRATION,
@@ -299,7 +284,7 @@ def test_migration_wrapper_removes_other_identities(tmp_path):
     stub.chmod(0o700)
     command = 'export PATH="$PWD:$PATH"; exec bash scripts/migrate.sh current'
     result = subprocess.run(
-        [_bash(), "-c", command], cwd=tmp_path, env=env, capture_output=True, timeout=15
+        [bash_path(), "-c", command], cwd=tmp_path, env=env, capture_output=True, timeout=15
     )
     assert result.returncode == 23 and not result.stdout and not result.stderr
 

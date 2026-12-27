@@ -1,8 +1,8 @@
 # SecData Hub
 
-> 文档版本：V1.21
+> 文档版本：V1.22
 > 文档状态：部分实现
-> 最后更新：2026-12-26
+> 最后更新：2026-12-27
 > 上级索引：[文档地图](docs/INDEX.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -193,7 +193,7 @@ cd frontend && npm install && npm run dev
 
 ### 5. 容器启动 backend（可选，待整改）
 
-确认依赖、角色和卷归属后才使用 `./scripts/dev.sh --with-api`。脚本已有[凭证预检](docs/TEST_PLAN.md#开发凭证验证)，仍可能误报健康，资源归属和超时处理待补。先查看[镜像构建边界](deploy/README.md#backend-镜像构建边界)，目前仅在无真实凭证的隔离副本验证构建。不要与宿主机 API 同时占用 8000。前端仍单独启动。
+确认依赖、角色和卷归属后才使用 `./scripts/dev.sh --with-api`。脚本已受控验证[参数与工具](docs/TEST_PLAN.md#启动预检验证)和[凭证预检](docs/TEST_PLAN.md#开发凭证验证)，仍可能误报健康，资源归属和超时处理待补。先查看[镜像构建边界](deploy/README.md#backend-镜像构建边界)，构建仍待使用隔离副本实测。不要与宿主机 API 同时占用 8000。前端仍单独启动。
 
 两种 API 启动方式都应检查 [本机就绪探针](http://127.0.0.1:8000/readyz)。须返回 200、`status=ready` 且两项依赖的 `ok` 均为真。容器方式还要核对三个目标均在运行且健康。请勿分享原始探针错误详情。完整目标行为见 [ADR-008](docs/adr/ADR-008-development-startup.md)。
 
@@ -302,6 +302,7 @@ cd frontend && npm install && npm run dev
 
 ## 变更记录
 
+- 2026-12-27 · V1.22 · 补充启动参数和工具检查的验证范围。
 - 2026-12-26 · V1.21 · 分开应用、初始化和迁移凭证，补充已有配置切换与旧卷保护。
 - 2026-12-26 · V1.20 · 区分 HTTP 协议日志与实际部署端口的验证范围。
 - 2026-12-24 · V1.19 · 标明独立进程启停的验证范围。

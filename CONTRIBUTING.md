@@ -1,8 +1,8 @@
 # 贡献指南
 
-> 文档版本：V1.10
+> 文档版本：V1.11
 > 文档状态：部分实现
-> 最后更新：2026-12-26
+> 最后更新：2026-12-27
 > 上级索引：[文档地图](docs/INDEX.md)
 
 > 这是一个**求职作品集项目**（见 [docs/PROJECT_CHARTER.md](docs/PROJECT_CHARTER.md)），不是商业化产品。
@@ -31,7 +31,7 @@ python -m pytest -q -m unit              # 明确选择单元测试
 cd frontend && npm ci                    # 前端依赖（用 ci 而非 install，保证与 lock 一致）
 ```
 
-从根目录运行 `python -m pytest -q -m unit backend/tests/unit/test_dev_credentials.py -W error` 可复验[配置预检](docs/TEST_PLAN.md#开发凭证验证)。这组单测需要 Bash，Windows 使用 Git for Windows 的 Git Bash。无需真实配置、Docker 或数据库。
+从根目录运行 `python -m pytest -q -m unit backend/tests/unit/test_dev_preflight.py backend/tests/unit/test_dev_credentials.py -W error` 可复验[参数和工具](docs/TEST_PLAN.md#启动预检验证)及[配置预检](docs/TEST_PLAN.md#开发凭证验证)。这组单测需要 Bash，Windows 使用 Git for Windows 的 Git Bash。无需真实配置、Docker 或数据库。
 
 启动开发服务前按[快速开始](README.md#快速开始)分别准备应用和初始化配置，保留已有文件和卷。在线迁移只向核准的独立进程提供专用凭证。集成测试另用隔离环境，禁止直接复用开发实例。
 
@@ -136,6 +136,7 @@ PR 模板会要求你勾选这几项，逐条都真实：
 
 ## 变更记录
 
+- 2026-12-27 · V1.11 · 更新启动预检与凭证回归命令。
 - 2026-12-26 · V1.10 · 分开受控单测与真实启动，避免覆盖本地配置。
 - 2026-12-26 · V1.9 · 补充真实 HTTP 协议日志的复验入口。
 - 2026-12-24 · V1.8 · 补充隔离验证四进程启停的命令。
