@@ -1,6 +1,6 @@
 # SecData Hub 测试规范与验收
 
-> 文档版本：V1.51
+> 文档版本：V1.52
 > 文档状态：部分实现
 > 最后更新：2026-12-27
 > 上级索引：[INDEX.md](INDEX.md)　｜　要求来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 14 章　｜　关键行为：[ARCHITECTURE.md](ARCHITECTURE.md) §5–6
@@ -547,7 +547,7 @@ TC-DB-001 的探活入口已通过单元验证，002–010 已通过隔离实例
 
 #### 真实环境验收流程
 
-**设计已确认，未执行。** P0.6-06 已完成，07 须在同一候选版本复验前置证据。按下表从上到下执行，每个场景单独留证。意外失败时停止依赖该结果的步骤，保留脱敏证据并转入回收。故障用例中预期的失败须按指定分支复核和恢复。以下命令适用于隔离的 Linux Bash 环境，从仓库根目录执行，前端命令除外。
+**已开始，部署阻塞。** 见[第五十轮环境预检](#第五十轮环境预检)。 P0.6-06 已完成，07 须在同一候选版本复验前置证据。按下表从上到下执行，每个场景单独留证。意外失败时停止依赖该结果的步骤，保留脱敏证据并转入回收。故障用例中预期的失败须按指定分支复核和恢复。以下命令适用于隔离的 Linux Bash 环境，从仓库根目录执行，前端命令除外。
 
 | 顺序 | 任务与依据 | 操作与完成条件 |
 |---|---|---|
@@ -1406,7 +1406,7 @@ npx playwright show-report                   # HTML 报告（A5/A6 的证据）
 
 #### 真实环境验收记录模板
 
-以下为空白模板。执行时按[§3.12](#真实环境验收流程)在本节追加记录，每次复测使用新编号并关联原记录。当前没有本轮真实环境执行结果。
+以下为空白模板。执行时按[§3.12](#真实环境验收流程)在本节追加记录，每次复测使用新编号并关联原记录。首次记录见[第五十轮环境预检](#第五十轮环境预检)。
 
 | 运行信息 | 待填写内容 |
 |---|---|
@@ -1429,6 +1429,48 @@ npx playwright show-report                   # HTML 报告（A5/A6 的证据）
 3. 07 需核齐 TC-DB-011~012、TC-DEV-011~018、TC-LOG-011、TC-ENV-001~006。证据齐备后按实际范围回填 [P0 遗留项](P0_BASELINE.md) 和[开发计划](DEVELOPMENT_PLAN.md)，分别核对 P0-04、05、09 与 06、07。未满足的项保持未勾选。
 4. 阶段收尾另按 [AGENTS.md §6](../AGENTS.md) 核对。保存 `./scripts/check.sh --full` 的实际检查范围、退出码、警告与跳过项，核验前端检查与构建、后端规范与单元、工作区和完整历史的隐私与凭证扫描。缺项须补查留证。历史 CI、脚本退出码或单独的探活结果均不足以完成阶段收尾。
 
+#### 第五十轮环境预检
+
+**判定：阻塞。** 2026-12-27（UTC+8），主代理执行，安全运维子代理只读预审。首次 R50-20261227-191844，独立复测 R50B-20261227-192105。两次均为干净候选 `2ea22b80287f733591d9062d50ee05cfaabb7f4d`。只复验[步骤 1](#真实环境验收流程)及独立的离线配置检查。未将平台实测、旧卷安全性、实际部署角色或迁移记为通过。
+
+**环境**　Windows 11 x64 23H2，PowerShell 7.7.0、Git Bash 5.3.20、Python 3.13.9、Pytest 9.2.0、pytest-cov 7.1.0、coverage.py 7.18.0、PostgreSQL 16.16、Node 24.13.0、npm 11.6.2。项目未新增依赖。未使用真实开发配置、既有库或卷。未拉取镜像，未启动 Redis 或项目容器，无镜像、启动与探测耗时。
+
+**候选复验**　沿用[后端分层覆盖率](#后端分层覆盖率)的五个集成文件和二进制路径。仅集成子进程设 `SECDATA_INTEGRATION=1`，把 `TEMP`、`TMP`、`TMPDIR` 指向该次报告目录下独立的 `pgtemp`。每层单独设 `COVERAGE_FILE=<报告目录>/.coverage`，缺行表存为 `term-missing.txt`，本地报告目录为 `tmp/<运行编号>/<层>`，不提交原始产物。
+
+```powershell
+python -m pytest -p no:cacheprovider -q --tb=short -m unit --cov --cov-report=term-missing --cov-report=xml:$report/coverage.xml
+python -m pytest -p no:cacheprovider -q -x --tb=short -m integration backend/tests/integration/test_pg_identity.py backend/tests/integration/test_pg_transaction.py backend/tests/integration/test_pg_commit.py backend/tests/integration/test_pg_parallel.py backend/tests/integration/test_pg_cleanup.py --pg-bin=.venv/pg16-tc002/pgsql/bin --cov --cov-report=term-missing --cov-report=xml:$report/coverage.xml
+```
+
+| 运行与选项 | 预期及结果 | 清理与复测 |
+|---|---|---|
+| R50 · unit | 共 431，388 通过、43 排除、0 跳过，63.87 秒，退出 0。含 TC-DB-001、06-B 日志保护与 06-C 受控脚本分支 | 未启用真实依赖，见本次 unit 报告 |
+| R50 · integration | 首例 setup 的 `pg_ctl start` 返回 1，Pytest 遇首错即停，1 error，1.62 秒，退出 1。未生成可用服务日志，未确定底层原因 | **保留待核验**。该次 pgtemp 下 1 个临时目录，登记 starting、未分配目标。管理进程已退出，复查无 PID 文件、对应端口监听或 postgres 进程。按 [ADR-006](adr/ADR-006-test-database-isolation.md) 由环境负责人独立复核处置，禁止凭目录名清除或重用 |
+| R50B · integration | 沙箱外普通用户、全新路径，同命令选 40，40 通过、0 跳过，49.21 秒，退出 0。覆盖 TC-DB-002～010。原三条联合探活未选入 | 随机回环端口、一次性 SCRAM 实例。初始化、资源管理、迁移与应用分权及错配拒绝由原套件核验。复测 pgtemp 下 0 项，postgres 进程 0。首次目录仍单独登记 |
+
+对两份通过的报告比对 23 份源码、XML 文件名与逐行结果。按 Windows 本机路径调用 `coverage.Coverage.analysis2` 复算缺行，保留跨行语句的归并规则。覆盖率只反映当前采集进程，不推断另外三个进程未经执行。
+
+| 目录 | 可执行行 | 单元缺行 | 单元覆盖率 | 集成缺行 | 集成覆盖率 |
+|---|---:|---:|---:|---:|---:|
+| backend/app | 596 | 69 | 88.42% | 540 | 9.40% |
+| collector | 23 | 23 | 0.00% | 23 | 0.00% |
+| processor | 23 | 23 | 0.00% | 23 | 0.00% |
+| dispatcher | 23 | 23 | 0.00% | 23 | 0.00% |
+| 合计 | 665 | 138 | 79.25% | 609 | 8.42% |
+
+**Windows 本机检查**　以下是独立诊断，未完成 TC-DEV-011、018。只在临时副本中为 `DOCKER_CONFIG` 指定独立目录，`cliPluginsExtraDirs` 指向 Docker 安装包自带的 `resources/cli-plugins`。限定本机命名管道，未接入远程引擎。配置命令前缀沿用[静默检查](../deploy/README.md#测试环境的凭证交付)，只用合成输入。结果仅保留退出码和断言。
+
+| 分支 | 预期与实际结果 | 后续 |
+|---|---|---|
+| WSL 版本 | 原 `wsl.exe --status` 返回 0 却提示缺内核。`wsl.exe --update` 成功，`wsl.exe --version` 返回 0，WSL 3.0.1.0，内核 6.18.40.1-1 | `wsl.exe --list --verbose` 无发行版。系统本次启动参数为 `HYPERVISORLAUNCHTYPE=OFF`，未检测到运行中的虚拟机监控程序。未修改引导或重启 |
+| 本地 CLI | 官方安装包经 winget 校验，Docker Desktop 4.103.0 当前用户安装。`docker --version` 为 29.10.2。空临时配置下插件未发现，指定上述目录后 `docker compose version --short` 为 5.8.1 | 未代接受许可或启动 Desktop。临时配置已移除，正常终端中插件发现仍须复验 |
+| 本机引擎 | `python scripts/check_dev_tools.py` 报 `daemon_unavailable status=1`，退出 3 | 未能查询服务端，未执行创建、构建或启动 |
+| 缺少、留空 | 分别对初始化与应用密码各测两例，`config --quiet` 均返回 1 | 与预期相符，未继续交付 |
+| 占位值 | 两类密码分别测试，静默校验返回 0，`config --format json` 经内存交给 `python scripts/check_dev_config.py`，返回 4 | 校验器无输出 |
+| 合成有效值 | 两个对照均返回 0，校验器无输出。3 个服务、2 个卷和默认网络都有预期标记，`config --hash=*` 通过脚本的 3 项摘要检查 | 副本和临时配置均已移除。未证明真实角色与权限 |
+
+**交接**　保留不改引导项的选择。先复核首轮目录，再在获准的可用 Linux 环境复查候选、资源归属与权限。Windows 监控程序不可用时不启动 WSL2 容器栈。Linux Bash 核心流程、WSL2、PowerShell 手动路径与 Git Bash 路径转换分别待验，07 的 17 项均未整项通过。
+
 #### 思考题与参考答案
 
 1. **为什么三条集成测试都过了，8000 端口仍可能没有服务？** 测试可在进程内直接调用应用，显式初始化依赖。独立客户端才能验证实际监听端口和服务启动后的响应。
@@ -1443,6 +1485,7 @@ npx playwright show-report                   # HTML 报告（A5/A6 的证据）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-27 | V1.52 | 新增第 50 轮候选复验、Windows 环境阻塞及首次临时目录待核验记录。 |
 | 2026-12-27 | V1.51 | 登记 TC-DEV-009、010 和 06 分项核对结果，真实环境仍待验。 |
 | 2026-12-27 | V1.50 | 记录 TC-DEV-004、007、008 验收和受控验证边界 |
 | 2026-12-27 | V1.49 | 登记 TC-DEV-005、006 的容器状态查询和复核证据 |
