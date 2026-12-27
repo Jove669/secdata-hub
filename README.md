@@ -1,6 +1,6 @@
 # SecData Hub
 
-> 文档版本：V1.22
+> 文档版本：V1.23
 > 文档状态：部分实现
 > 最后更新：2026-12-27
 > 上级索引：[文档地图](docs/INDEX.md)
@@ -17,7 +17,7 @@
 
 > **当前处于 P0.6 基线整改，P1 业务开发尚未开始。**
 > 已交付后端探针、异步 DB/Redis 基础设施、Alembic 空基线、前端骨架和三个数据面进程入口。已核实 [PR 与主分支基础 CI 均通过](docs/TEST_PLAN.md#83-ci)。
-> [测试库隔离](docs/TEST_PLAN.md#数据库隔离验收)已部分实现，独立 PostgreSQL 实例已验证分权、回滚和跨连接提交。现有应用日志已通过[字段筛选](docs/TEST_PLAN.md#日志字段过滤验证)和[输入边界](docs/TEST_PLAN.md#日志输入边界验证)单测。[四个进程的启停与配置故障](docs/TEST_PLAN.md#独立进程启停验证)和 [Uvicorn HTTP 日志](docs/TEST_PLAN.md#http-输出验证)已验，代理日志待验。当前启动脚本可能误报就绪，见[快速开始](#快速开始)。
+> [测试库隔离](docs/TEST_PLAN.md#数据库隔离验收)已部分实现，独立 PostgreSQL 实例已验证分权、回滚和跨连接提交。现有应用日志已通过[字段筛选](docs/TEST_PLAN.md#日志字段过滤验证)和[输入边界](docs/TEST_PLAN.md#日志输入边界验证)单测。[四个进程的启停与配置故障](docs/TEST_PLAN.md#独立进程启停验证)和 [Uvicorn HTTP 日志](docs/TEST_PLAN.md#http-输出验证)已验，代理日志待验。启动脚本已受控验证容器健康，尚未自动核验 API 就绪，见[快速开始](#快速开始)。
 > [P0 真实环境验收](docs/TEST_PLAN.md#真实环境验收流程)已完成设计。Compose 起栈、真实 PostgreSQL 迁移、三条集成测试、实际 HTTP 端口、Vite 代理与故障恢复均待实测。
 > 当前进度以 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) §1 为准，P0 细节见 [docs/P0_BASELINE.md](docs/P0_BASELINE.md)。
 
@@ -193,7 +193,7 @@ cd frontend && npm install && npm run dev
 
 ### 5. 容器启动 backend（可选，待整改）
 
-确认依赖、角色和卷归属后才使用 `./scripts/dev.sh --with-api`。脚本已受控验证[参数与工具](docs/TEST_PLAN.md#启动预检验证)和[凭证预检](docs/TEST_PLAN.md#开发凭证验证)，仍可能误报健康，资源归属和超时处理待补。先查看[镜像构建边界](deploy/README.md#backend-镜像构建边界)，构建仍待使用隔离副本实测。不要与宿主机 API 同时占用 8000。前端仍单独启动。
+确认依赖、角色和卷归属后才使用 `./scripts/dev.sh --with-api`。脚本已受控验证[参数与工具](docs/TEST_PLAN.md#启动预检验证)和[凭证预检](docs/TEST_PLAN.md#开发凭证验证)，以及[容器健康复查](docs/TEST_PLAN.md#容器健康验证)。启动前归属检查与完整超时处理待补。必须另行核验 `/readyz`。先查看[镜像构建边界](deploy/README.md#backend-镜像构建边界)，构建仍待使用隔离副本实测。不要与宿主机 API 同时占用 8000。前端仍单独启动。
 
 两种 API 启动方式都应检查 [本机就绪探针](http://127.0.0.1:8000/readyz)。须返回 200、`status=ready` 且两项依赖的 `ok` 均为真。容器方式还要核对三个目标均在运行且健康。请勿分享原始探针错误详情。完整目标行为见 [ADR-008](docs/adr/ADR-008-development-startup.md)。
 
@@ -302,6 +302,7 @@ cd frontend && npm install && npm run dev
 
 ## 变更记录
 
+- 2026-12-27 · V1.23 · 更新开发启动时容器健康检查的验证范围。
 - 2026-12-27 · V1.22 · 补充启动参数和工具检查的验证范围。
 - 2026-12-26 · V1.21 · 分开应用、初始化和迁移凭证，补充已有配置切换与旧卷保护。
 - 2026-12-26 · V1.20 · 区分 HTTP 协议日志与实际部署端口的验证范围。

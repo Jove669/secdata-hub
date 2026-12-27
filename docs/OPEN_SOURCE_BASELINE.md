@@ -1,6 +1,6 @@
 # 开源门面与初期规范化：实施方案与落地状态
 
-> 文档版本：V1.14
+> 文档版本：V1.15
 > 文档状态：部分实现
 > 最后更新：2026-12-27
 > 上级索引：[INDEX.md](INDEX.md)　｜　定位：[PROJECT_CHARTER.md](PROJECT_CHARTER.md)　｜　版本记录：[CHANGELOG.md](../CHANGELOG.md) 0.2.0
@@ -109,7 +109,7 @@ remote: - 4 of 4 required status checks are expected.
 |---|---|
 | `LICENSE` | MIT |
 | [README.md](../README.md) | 标出应用日志已验证的[输入边界](TEST_PLAN.md#日志输入边界验证)，链接[独立进程启停实测](TEST_PLAN.md#独立进程启停验证)，区分已验的 [HTTP 日志](TEST_PLAN.md#http-输出验证)与待验的部署端口和代理 |
-| `CONTRIBUTING.md` | 环境、[启动预检复验](TEST_PLAN.md#启动预检验证)、门禁、提交、PR 要求、会被拒的 PR 类型 |
+| `CONTRIBUTING.md` | 环境、[启动预检复验](TEST_PLAN.md#启动预检验证)、[容器健康复验](TEST_PLAN.md#容器健康验证)、门禁、提交、PR 要求、会被拒的 PR 类型 |
 | `SECURITY.md` | 漏洞范围/非范围、私下报告、响应预期、安全基线 |
 | `CODE_OF_CONDUCT.md` | 期望/禁止行为、处理流程（改编自 Contributor Covenant 2.1） |
 | `CHANGELOG.md` | 0.1.0（P0）/ 0.2.0（门面）/ Unreleased |
@@ -180,6 +180,7 @@ python -c "import tomllib;d=tomllib.load(open('pyproject.toml','rb'));print(d['p
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-27 | V1.15 | 同步容器健康验证入口，CI 范围不变 |
 | 2026-12-27 | V1.14 | 登记启动预检的本地复验入口，真实 Docker 仍待验 |
 | 2026-12-26 | V1.13 | 同步开发配置切换及受控测试入口，CI 范围不变 |
 | 2026-12-26 | V1.12 | 同步 HTTP 日志验证与复验说明 |

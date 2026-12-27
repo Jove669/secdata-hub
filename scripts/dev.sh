@@ -47,29 +47,30 @@ if ! "${compose[@]}" config --format json 2>/dev/null | python scripts/check_dev
   exit 4
 fi
 
-SERVICES="postgres redis"
+services=(postgres redis)
 if [[ "${1:-}" == "--with-api" ]]; then
-  SERVICES="postgres redis backend"
+  services+=(backend)
 fi
 
 stage=start
-echo "[dev] 启动: ${SERVICES}"
-if ! "${compose[@]}" up -d ${SERVICES} >/dev/null 2>&1; then
+echo "[dev] 启动: ${services[*]}"
+if ! "${compose[@]}" up -d "${services[@]}" >/dev/null 2>&1; then
   echo "[dev] 服务启动失败，已保留现有资源" >&2
   exit 5
 fi
 
 stage=health
-echo "[dev] 等待健康检查通过..."
-for _ in $(seq 1 30); do
-  unhealthy=$("${compose[@]}" ps --format '{{.Service}} {{.Health}}' 2>/dev/null \
-    | grep -v "healthy" | grep -v "^$" | wc -l || true)
-  if [[ "${unhealthy}" -eq 0 ]]; then
-    echo "[dev] 全部健康"
-    break
-  fi
-  sleep 2
-done
+echo "[dev] 正在查询容器状态..."
+# 传入与启动一致的目标。查询故障或超时必须原样返回，不能继续打印成功提示。
+if python scripts/check_dev_health.py "${services[@]}" >&2 2>/dev/null; then
+  echo "[dev] 容器健康检查通过: ${services[*]}"
+else
+  status=$?
+  case "$status" in
+    6|7|130) exit "$status" ;;
+    *) echo "[dev] stage=health reason=internal_error 请核对检查脚本与 Python 环境" >&2; exit 1 ;;
+  esac
+fi
 
 echo
 echo "[dev] 启动请求已提交，请单独核对应用身份和服务就绪状态"
