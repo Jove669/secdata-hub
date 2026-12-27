@@ -40,7 +40,7 @@ def fake_run(command, *, cwd, env, stdin, stdout, stderr, timeout, check):
                 "json",
                 b'{"services":{"probe":{"image":"probe:local"}}}',
             ),
-            ("ps", "--all", "--format", "json", "probe"): ("ps", b"[]"),
+            ("ps", "--all", "--no-trunc", "--format", "json", "probe"): ("ps", b"[]"),
         }[tuple(command[10:])]
     with open("calls", "a") as log:
         print(stage, file=log)

@@ -61,7 +61,7 @@ def check_compose(directory: Path) -> None:
     if image != "probe:local":
         raise ValueError
     # 随机项目没有容器。只验证命令接受所需参数，实际服务字段由启动后的状态检查核对。
-    output = probe(directory, *project, "ps", "--all", "--format", "json", "probe")
+    output = probe(directory, *project, "ps", "--all", "--no-trunc", "--format", "json", "probe")
     if output and json.loads(output) != []:
         raise ValueError
 

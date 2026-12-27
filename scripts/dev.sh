@@ -40,43 +40,25 @@ if [[ ! -f .env || ! -f .env.postgres ]]; then
   exit 4
 fi
 
-compose=(docker compose --env-file .env --env-file .env.postgres -f deploy/docker-compose.yml)
-# 展开结果含密码，只允许通过管道交给校验进程。失败前不启动任何服务。
-if ! "${compose[@]}" config --format json 2>/dev/null | python scripts/check_dev_config.py 2>/dev/null; then
-  echo "[dev] 配置校验失败，请核对两份配置、角色与宿主环境" >&2
-  exit 4
-fi
-
-services=(postgres redis)
-if [[ "${1:-}" == "--with-api" ]]; then
-  services+=(backend)
-fi
-
+# 由同一进程给启动命令、查询和复核分配剩余时间。只转发经过筛选的消息。
 stage=start
-echo "[dev] 启动: ${services[*]}"
-if ! "${compose[@]}" up -d "${services[@]}" >/dev/null 2>&1; then
-  echo "[dev] 服务启动失败，已保留现有资源" >&2
-  exit 5
-fi
-
-stage=health
-echo "[dev] 正在查询容器状态..."
-# 传入与启动一致的目标。查询故障或超时必须原样返回，不能继续打印成功提示。
-if python scripts/check_dev_health.py "${services[@]}" >&2 2>/dev/null; then
-  echo "[dev] 容器健康检查通过: ${services[*]}"
+if report=$(python - "$@" 2>/dev/null <<'PY'
+import sys
+sys.path.insert(0, "scripts")
+from start_dev import start
+raise SystemExit(start(sys.argv[1:] == ["--with-api"]))
+PY
+); then
+  printf '%s\n' "$report"
+  if [[ "${1:-}" == "--with-api" ]]; then
+    echo "[dev] 容器健康检查通过: postgres redis backend。API 已就绪"
+  else
+    echo "[dev] 容器健康检查通过: postgres redis"
+  fi
 else
   status=$?
   case "$status" in
-    6|7|130) exit "$status" ;;
-    *) echo "[dev] stage=health reason=internal_error 请核对检查脚本与 Python 环境" >&2; exit 1 ;;
+    4|5|6|7|130) printf '%s\n' "$report" >&2; exit "$status" ;;
+    *) echo "[dev] stage=start reason=internal_error 请核对启动脚本与 Python 环境" >&2; exit 1 ;;
   esac
-fi
-
-echo
-echo "[dev] 启动请求已提交，请单独核对应用身份和服务就绪状态"
-echo
-echo "下一步："
-echo "  核实目标和独立迁移权限后再执行迁移"
-if [[ "${1:-}" != "--with-api" ]]; then
-  echo "  cd backend && uvicorn app.main:app --reload"
 fi

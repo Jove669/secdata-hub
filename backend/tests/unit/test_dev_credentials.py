@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy.engine import make_url
 
 from app.core.config import Settings
-from tests.dev_process import bash_path, process_env
+from tests.dev_process import bash_path, install_startup, process_env
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
@@ -165,19 +165,10 @@ def test_dev_script_checks_before_start(tmp_path, case):
     payload = "sample-invalid" if case == "invalid_json" else json.dumps({"services": services})
     (tmp_path / "config.json").write_text(payload, encoding="utf8")
     env["FAKE_RESULT"] = "1" if case == "config_error" else "0"
-    # 函数只存在于当前 Bash。合法配置也在模拟 up 时停止，不把状态查询算作通过。
+    # 预检通过后由 Python 驱动命令。合法配置到达模拟 up 后仍按原场景失败。
+    install_startup(tmp_path / "scripts")
     command = """
-docker() {
-    [[ "$1 $2 $3 $4 $5" == "compose --env-file .env --env-file .env.postgres" ]] || exit 99
-    [[ "$6 $7" == "-f deploy/docker-compose.yml" ]] || exit 99
-    echo "$8" >> calls
-    echo "sample-stderr" >&2
-    if [[ "$8" == config ]]; then
-        cat config.json
-        return "$FAKE_RESULT"
-    fi
-    return 1
-}
+docker() { echo forbidden >> calls; return 99; }
 source scripts/dev.sh
 """
     result = subprocess.run(
@@ -196,7 +187,7 @@ source scripts/dev.sh
         assert not calls.exists()
     else:
         assert calls.read_text().splitlines() == (
-            ["config", "up"] if case == "valid" else ["config"]
+            ["config", "pull", "up"] if case == "valid" else ["config"]
         )
 
 

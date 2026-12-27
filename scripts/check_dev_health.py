@@ -1,9 +1,10 @@
-"""读取 Compose 状态，等待本次目标容器健康。应用就绪须另验。"""
+"""在本次启动的截止时间内等待容器健康，API 模式额外核验就绪。"""
 
 import json
+import re
 import subprocess
-import sys
 import time
+from pathlib import Path
 
 DEPENDENCIES = ("postgres", "redis")
 COMPOSE = (
@@ -88,67 +89,69 @@ def snapshot(output: bytes, targets: tuple[str, ...]) -> tuple[dict[str, str], b
     return containers, waiting
 
 
-def wait_healthy(targets: tuple[str, ...], deadline: float) -> None:
-    previous = None
+def remaining(deadline: float) -> float:
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise TimeoutError
+    return seconds
+
+
+def api_ready(container_id: str, deadline: float) -> bool:
+    # 禁止把容器名、短 ID 或命令选项传给 exec。目标必须来自本轮健康查询。
+    if not re.fullmatch(r"[0-9a-f]{64}", container_id):
+        raise HealthError("invalid_id", "backend")
+    source = Path(__file__).with_name("probe_dev_ready.py").read_bytes()
+    try:
+        result = subprocess.run(
+            ["docker", "exec", "-i", container_id, "python", "-I", "-S", "-"],
+            input=source,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=min(3, remaining(deadline)),
+        )
+    except subprocess.TimeoutExpired:
+        # 单次探测可以重试，但不能借重试重置整个阶段的时钟。
+        remaining(deadline)
+        return False
+    except (subprocess.CalledProcessError, OSError) as exc:
+        status = exc.returncode if isinstance(exc, subprocess.CalledProcessError) else "unavailable"
+        raise HealthError(f"probe_failed status={status}", "backend") from None
+    remaining(deadline)
+    marker = result.stdout.strip()
+    if marker not in (b"ready", b"retry"):
+        raise HealthError("invalid_response", "backend")
+    return marker == b"ready"
+
+
+def wait_healthy(
+    targets: tuple[str, ...], deadline: float, previous: dict[str, str] | None = None
+) -> dict[str, str]:
     confirming = False
     while True:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise TimeoutError
-        # --all 保留已停止的目标。命令失败时，即使已经输出健康行也不解析。
+        # --all 保留已停止的目标，--no-trunc 保留跨阶段核对和容器内探测所需的完整 ID。
         result = subprocess.run(
-            [*COMPOSE, "ps", "--all", "--format", "json", *targets],
+            [*COMPOSE, "ps", "--all", "--no-trunc", "--format", "json", *targets],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             check=True,
-            timeout=remaining,
+            timeout=remaining(deadline),
         )
         containers, waiting = snapshot(result.stdout, targets)
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise TimeoutError
-        if previous is not None and previous != containers:
+        remaining(deadline)
+        # 进入 API 阶段时可以新增 backend，已通过检查的数据库容器不能被替换。
+        if previous is not None and not previous.items() <= containers.items():
             raise HealthError("container_changed")
         previous = containers
-        # 全部健康后立即复查，避免仅凭前一次快照报告成功。
         if confirming:
             if waiting:
                 raise HealthError("recheck_failed")
-            return
+            return containers
+        if not waiting and "backend" in targets:
+            waiting = not api_ready(containers["backend"], deadline)
         if waiting:
-            time.sleep(min(2, remaining))
+            time.sleep(min(2, remaining(deadline)))
         else:
+            # 就绪响应后再查一次全部容器，避免沿用已经失效的成功结果。
             confirming = True
-
-
-def main(targets: tuple[str, ...]) -> int:
-    if targets not in (DEPENDENCIES, (*DEPENDENCIES, "backend")):
-        return 2
-    started = time.monotonic()
-    service = "all"
-    code = 6
-    try:
-        wait_healthy(targets, started + 90)
-    except (subprocess.TimeoutExpired, TimeoutError):
-        code, reason = 7, "timeout"
-    except subprocess.CalledProcessError as exc:
-        reason = f"query_failed status={exc.returncode}"
-    except OSError:
-        reason = "query_unavailable"
-    except (ValueError, RecursionError):
-        reason = "invalid_json"
-    except HealthError as exc:
-        reason, service = exc.reason, exc.service
-    else:
-        return 0
-    elapsed = time.monotonic() - started
-    print(
-        f"[dev] stage=health service={service} reason={reason} elapsed={elapsed:.1f}s "
-        "请核对目标容器与健康检查，保留现有资源"
-    )
-    return code
-
-
-if __name__ == "__main__":
-    raise SystemExit(main(tuple(sys.argv[1:])))
