@@ -27,7 +27,7 @@ async def check_schema(conn: asyncpg.Connection, target: DatabaseIdentity, expec
                 "alembic_version_pkc": "i",
             }
         )
-        if expected == "0002":
+        if expected in {"0002", "0003"}:
             allowed.update(
                 users="r",
                 tenants="r",
@@ -36,6 +36,16 @@ async def check_schema(conn: asyncpg.Connection, target: DatabaseIdentity, expec
                 uq_users_username="i",
                 uq_users_email="i",
                 uq_tenants_code="i",
+            )
+        if expected == "0003":
+            allowed.update(
+                roles="r",
+                permissions="r",
+                pk_roles="i",
+                pk_permissions="i",
+                uq_roles_code="i",
+                uq_permissions_code="i",
+                uq_permissions_resource_action="i",
             )
         if {r["relname"]: r["relkind"] for r in objects} != allowed or any(
             not r["owned"] for r in objects
@@ -66,12 +76,17 @@ def main() -> None:
 
     config.attributes["verify_connection"] = verify
     if request["interrupt"]:
-        # 只在本进程注入故障，确认第一条业务 DDL 已执行后再中断事务。
+        # 精确命中该次迁移的第一张表，避免在旧版 DDL 上误报新版回滚成功。
+        first_ddl = {
+            ("empty", "upgrade"): "CREATE TABLE users ",
+            ("0002", "downgrade"): "DROP TABLE tenants",
+            ("0002", "upgrade"): "CREATE TABLE roles ",
+            ("0003", "downgrade"): "DROP TABLE permissions",
+        }[request["expected"], request["action"]]
+
         @event.listens_for(Engine, "after_cursor_execute")
         def interrupt(conn, cursor, statement, parameters, context, executemany):
-            if verified and statement.strip().startswith(
-                ("CREATE TABLE users ", "DROP TABLE tenants")
-            ):
+            if verified and statement.strip().startswith(first_ddl):
                 print("ddl_interrupted", flush=True)
                 raise RuntimeError("ddl_interrupted")
 

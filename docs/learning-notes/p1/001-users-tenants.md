@@ -1,13 +1,13 @@
 # P1 认证、租户与权限 / 用户与租户建表
 
-> 文档版本：V1.2
+> 文档版本：V1.3
 > 文档状态：部分实现
 > 最后更新：2026-12-28
 > 上级索引：[学习地图](../README.md)　｜　[开发计划 · P1-01](../../DEVELOPMENT_PLAN.md#p1-认证租户与权限)
 
 假设小林可以切换到甲、乙两家公司。`users` 记录小林这个账号，`tenants` 记录两家公司。小林能进入哪家公司由后续的 `tenant_members` 关联。当前先看怎样把前两张表加进已有数据库。
 
-**本轮只读**　[为什么锁定用户要同时改三个字段](#为什么锁定用户要同时改三个字段)。上次的预习保留在前面，教学代号 B 现在对应 [0002](../../../backend/migrations/versions/0002_users_tenants.py)。
+**本模块重点**　[为什么锁定用户要同时改三个字段](#为什么锁定用户要同时改三个字段)。上次的预习保留在前面，教学代号 B 现在对应 [0002](../../../backend/migrations/versions/0002_users_tenants.py)。
 
 ## 小林和两家公司怎么连起来
 
@@ -65,7 +65,7 @@ def upgrade() -> None:
 
 ## 为什么锁定用户要同时改三个字段
 
-**P1-01 · 数据库 · 已实现，PostgreSQL 16 实测通过**　[用户模型](../../../backend/app/models/user.py#L11-L23) · [0002 迁移](../../../backend/migrations/versions/0002_users_tenants.py) · [真实写入测试](../../../backend/tests/integration/test_pg_migration.py#L134) · [测试记录](../../TEST_PLAN.md#用户与租户迁移验证)
+**P1-01 · 数据库 · 已实现，PostgreSQL 16 实测通过**　[用户模型](../../../backend/app/models/user.py#L11-L23) · [0002 迁移](../../../backend/migrations/versions/0002_users_tenants.py) · [真实写入测试](../../../backend/tests/integration/test_pg_migration.py#L141) · [测试记录](../../TEST_PLAN.md#用户与租户迁移验证)
 
 ### 从登录页想一个问题
 
@@ -152,6 +152,8 @@ sequenceDiagram
 **可选练习**　把这两个组合代入上面的两段 SQL，指出哪条规则来自数据库，哪条需要后端单独保证。
 
 ## 变更记录
+
+- 2026-12-28 · V1.3 · 跟随 0003 的测试文件调整，更新 0002 写入证据的起始行。
 
 - 2026-12-28 · V1.2 · 补账号与成员关系图、第五次密码错误时序图，区分已测约束和待实现的登录流程。
 

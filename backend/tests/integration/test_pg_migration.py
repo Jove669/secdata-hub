@@ -93,9 +93,9 @@ async def _inspect(owner: _Allocation, expected: str, *, exercise_writes: bool =
         db.port, db.target.database, "qa_migrate", {"qa_migrate": secret}, db.target.cluster_name
     ) as conn:
         await check_schema(conn, db.target, expected)
-        if expected == "0002":
+        if expected in {"0002", "0003"}:
             async with conn.transaction(readonly=True):
-                await _columns(conn)
+                await _columns(conn, expected)
             if not exercise_writes:
                 return
             # 使用合成值验证约束，整组写入回滚，第二次升级仍从空表开始。
@@ -103,13 +103,20 @@ async def _inspect(owner: _Allocation, expected: str, *, exercise_writes: bool =
             await transaction.start()
             try:
                 await _writes(conn)
+                if expected == "0003":
+                    await _dictionary_writes(conn)
             finally:
                 await transaction.rollback()
 
 
-async def _columns(conn):
+async def _columns(conn, expected):
     register_models()
-    for table in Base.metadata.tables.values():
+    # 退回 0002 时字典表必须消失，不能让当前 ORM 反过来决定旧版应有哪些表。
+    tables = ["users", "tenants"]
+    if expected == "0003":
+        tables.extend(["roles", "permissions"])
+    for name in tables:
+        table = Base.metadata.tables[name]
         rows = await conn.fetch(
             """
             SELECT attname, format_type(atttypid, atttypmod), attnotnull
@@ -189,13 +196,69 @@ async def _writes(conn):
     """)
 
 
-def test_round_trip(allocation):
+async def _dictionary_writes(conn):
+    # 0003 只建表。下面的记录仅用于测试，随外层事务一起回滚。
+    assert await conn.fetchval("SELECT count(*) FROM roles") == 0
+    assert await conn.fetchval("SELECT count(*) FROM permissions") == 0
+    role = await conn.fetchrow("""
+        INSERT INTO roles(code, name) VALUES ('customer_viewer', 'Viewer')
+        RETURNING id, scope, is_system
+    """)
+    assert isinstance(role["id"], UUID)
+    assert tuple(role)[1:] == ("tenant", False)
+    await conn.execute("""
+        INSERT INTO roles(code, name, scope, is_system)
+        VALUES ('platform_admin', 'Platform Admin', 'platform', true)
+    """)
+    for code, scope, constraint in [
+        ("customer_viewer", "platform", "uq_roles_code"),
+        ("operations_engineer", "global", "ck_roles_scope"),
+    ]:
+        with pytest.raises(asyncpg.IntegrityConstraintViolationError) as caught:
+            async with conn.transaction():
+                await conn.execute(
+                    "INSERT INTO roles(code, name, scope) VALUES ($1, 'Example', $2)", code, scope
+                )
+        assert caught.value.constraint_name == constraint
+        assert caught.value.sqlstate == ("23505" if constraint == "uq_roles_code" else "23514")
+
+    insert = """
+        INSERT INTO permissions(code, resource, action) VALUES ($1, $2, $3) RETURNING id
+    """
+    # 同一资源可以有不同动作，不同资源也可以共用 read。
+    for values in [
+        ("event:read", "event", "read"),
+        ("event:read:all", "event", "read_all"),
+        ("device:read", "device", "read"),
+    ]:
+        assert isinstance(await conn.fetchval(insert, *values), UUID)
+
+    # 反例每次只撞一条唯一约束，防止误把编码重复当作组合唯一生效。
+    for values, constraint in [
+        (("event:read", "device", "write"), "uq_permissions_code"),
+        (("event:view", "event", "read"), "uq_permissions_resource_action"),
+    ]:
+        with pytest.raises(asyncpg.UniqueViolationError) as caught:
+            async with conn.transaction():
+                await conn.fetchval(insert, *values)
+        assert caught.value.constraint_name == constraint
+        assert caught.value.sqlstate == "23505"
+    assert await conn.fetchval("SELECT count(*) FROM permissions") == 3
+
+
+@pytest.mark.parametrize("target", ["0002", "head"])
+def test_round_trip(allocation, target):
     expected = "empty"
+    top = "0003" if target == "head" else "0002"
+    # 保留原两表完整往返，新版额外确认 0003 降级后 0002 的约束仍然有效。
+    steps = [("upgrade", target, top)]
+    if target == "head":
+        steps.append(("downgrade", "0002", "0002"))
     for action, revision, after in [
-        ("upgrade", "head", "0002"),
+        *steps,
         ("downgrade", "0001", "0001"),
         ("downgrade", "base", "base"),
-        ("upgrade", "head", "0002"),
+        ("upgrade", target, top),
     ]:
         _migrate(allocation, expected, action, revision)
         asyncio.run(_inspect(allocation, after, exercise_writes=True))
@@ -210,9 +273,18 @@ def test_upgrade_stops_without_partial_tables(allocation, error):
 
 
 def test_interrupted_downgrade_restores_both_tables(allocation):
-    _migrate(allocation, "empty", "upgrade", "head")
+    _migrate(allocation, "empty", "upgrade", "0002")
     _migrate(allocation, "0002", "downgrade", "0001", error="ddl_interrupted")
     asyncio.run(_inspect(allocation, "0002"))
+
+
+@pytest.mark.parametrize(
+    ("before", "action", "target"), [("0002", "upgrade", "0003"), ("0003", "downgrade", "0002")]
+)
+def test_dictionary_ddl_rolls_back(allocation, before, action, target):
+    _migrate(allocation, "empty", "upgrade", before)
+    _migrate(allocation, before, action, target, error="ddl_interrupted")
+    asyncio.run(_inspect(allocation, before))
 
 
 def test_wrong_revision_stops_before_upgrade(allocation):

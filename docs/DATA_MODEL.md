@@ -1,6 +1,6 @@
 # SecData Hub 数据库详细设计
 
-> 文档版本：V1.16
+> 文档版本：V1.17
 > 文档状态：部分实现
 > 最后更新：2026-12-28
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　实体来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 9 章
@@ -93,6 +93,8 @@ erDiagram
 表级 CHECK `ck_users_lock_state` 保证 `locked` 时 `locked_at IS NOT NULL` 且计数为 5，其余状态 `locked_at IS NULL` 且计数小于 5。认证版本递增与自动锁定由后续服务负责，见 [架构 §5.3、§9.1](ARCHITECTURE.md)。§3.4、§4.2、§9.1 尚未迁移。
 
 ### 3.2 `roles` / `permissions`
+
+两表引入及最后变更为 [0003](../backend/migrations/versions/0003_roles_permissions.py)。两张字典表各用 UUID 主键，作用域由 `ck_roles_scope` 限定。角色和权限的对应关系见 §3.3，租户归属见 §4.2。0003 只建结构，§3.6 的预置数据、映射核验与内置角色保护留给后续任务。
 
 | 表 | 字段 | 类型 | 约束 |
 |---|---|---|---|
@@ -722,6 +724,8 @@ ALTER TABLE device_endpoints
 | `UNIQUE(event_id, destination_id)` | `delivery_records` | 投递记录不重复 |
 | `UNIQUE(delivery_id, attempt_no)` | `delivery_attempts` | 尝试序号唯一 |
 | `uq_delivery_attempts_in_flight` 部分唯一索引（§8.3） | `delivery_attempts` | 每条投递最多一条未结束明细 |
+| `uq_roles_code`、`uq_permissions_code` | `roles`、`permissions` | 两表各自的编码唯一，0003 |
+| `uq_permissions_resource_action` | `permissions` | 同一资源的同一动作只有一个权限码，0003 |
 | `UNIQUE(template_id, version)` | `parser_template_versions` | 版本不重复 |
 | `UNIQUE(template_id) WHERE status = 'published'` | `parser_template_versions` | 每模板最多一个当前发布版本 |
 | `UNIQUE(tenant_id, device_id) WHERE effective_to IS NULL` | `device_parser_bindings` | 每台设备至多一个当前绑定 |
@@ -761,7 +765,7 @@ ALTER TABLE device_endpoints
 | `error_code` | 见下表 | 原始记录 `last_error_code`、隔离区、投递记录 |
 | `user.status` | `active` `disabled` `locked` | `users`，改密标记独立于账户状态 |
 | `refresh_token.revoked_reason` | `rotated` `logout` `password_change` `user_disabled` `account_locked` `reuse_detected` `admin_revoke` | `refresh_tokens` |
-| `role.scope` | `platform` `tenant` | `roles` |
+| `role.scope` | `platform` `tenant`（默认） | `roles`，0003 |
 | `role.code` | `platform_admin` `mssp_admin` `delivery_engineer` `operations_engineer` `customer_viewer` | `roles`（`DEC-009`） |
 
 ### 错误码（稳定标识，前端按码展示文案）
@@ -874,6 +878,7 @@ ALTER TABLE device_endpoints
 
 | 日期 | 版本 | 变更 | 关联迁移 |
 |---|---|---|---|
+| 2026-12-28 | V1.17 | P1-01 增加角色与权限字典、角色作用域及组合唯一约束 | 0003 |
 | 2026-12-28 | V1.16 | P1-01 用户与租户的字段、时间类型、唯一及状态约束落地 | 0002 |
 | 2026-12-16 | V1.15 | DEC-029 收敛隔离处置状态、时间与清理约束 | 无（P5-08、P6-10 待实施） |
 | 2026-12-16 | V1.14 | DEC-028 登记发布者、部分唯一索引、触发器与权限 | 无（P4-01 待实施） |

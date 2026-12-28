@@ -12,6 +12,9 @@ from app.models import Base, register_models
 
 pytestmark = pytest.mark.unit
 
+TABLES_0002 = {"users", "tenants"}
+ADDED_0003 = {"roles", "permissions"}
+
 
 def _offline(revision: str, *, down: bool = False) -> str:
     output = StringIO()
@@ -35,8 +38,9 @@ def test_empty_baseline_and_business_rollback():
 def test_registered_business_tables_and_timestamps():
     register_models()
     register_models()
-    assert set(Base.metadata.tables) == {"users", "tenants"}
-    for table in Base.metadata.tables.values():
+    assert set(Base.metadata.tables) == TABLES_0002 | ADDED_0003
+    for name in TABLES_0002:
+        table = Base.metadata.tables[name]
         times = {"created_at", "updated_at", "deleted_at"}
         if table.name == "users":
             times.update({"locked_at", "last_login_at"})
@@ -45,11 +49,29 @@ def test_registered_business_tables_and_timestamps():
         assert set(table.primary_key.columns.keys()) == {"id"}
 
 
-def test_offline_schema_matches_registered_models():
+def test_dictionary_columns_and_rollback():
     register_models()
-    sql = _offline("0001:0002")
+    roles = Base.metadata.tables["roles"]
+    permissions = Base.metadata.tables["permissions"]
+    assert set(roles.c.keys()) == {"id", "code", "name", "description", "scope", "is_system"}
+    assert set(permissions.c.keys()) == {"id", "code", "resource", "action", "description"}
+    for table in (roles, permissions):
+        assert set(table.primary_key.columns.keys()) == {"id"}
+        assert {col.name for col in table.columns if col.nullable} == {"description"}
+    rollback = _offline("0003:0002", down=True)
+    assert rollback.count("DROP TABLE") == 2
+    assert rollback.index("DROP TABLE permissions") < rollback.index("DROP TABLE roles")
+
+
+@pytest.mark.parametrize(
+    ("revision", "tables"), [("0001:0002", TABLES_0002), ("0002:0003", ADDED_0003)]
+)
+def test_offline_schema_matches_registered_models(revision, tables):
+    register_models()
+    sql = _offline(revision)
     assert sql.count("CREATE TABLE") == 2
-    for table in Base.metadata.tables.values():
+    for name in tables:
+        table = Base.metadata.tables[name]
         ddl = str(CreateTable(table).compile(dialect=postgresql.dialect()))
         # 无需约束声明顺序相同，但每列、默认值、约束名及表达式均须一致。
         actual = sql.split(f"CREATE TABLE {table.name} (")[1].split(");")[0]
