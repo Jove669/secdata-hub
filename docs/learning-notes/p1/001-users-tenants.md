@@ -1,6 +1,6 @@
 # P1 认证、租户与权限 / 用户与租户建表
 
-> 文档版本：V1.1
+> 文档版本：V1.2
 > 文档状态：部分实现
 > 最后更新：2026-12-28
 > 上级索引：[学习地图](../README.md)　｜　[开发计划 · P1-01](../../DEVELOPMENT_PLAN.md#p1-认证租户与权限)
@@ -8,6 +8,22 @@
 假设小林可以切换到甲、乙两家公司。`users` 记录小林这个账号，`tenants` 记录两家公司。小林能进入哪家公司由后续的 `tenant_members` 关联。当前先看怎样把前两张表加进已有数据库。
 
 **本轮只读**　[为什么锁定用户要同时改三个字段](#为什么锁定用户要同时改三个字段)。上次的预习保留在前面，教学代号 B 现在对应 [0002](../../../backend/migrations/versions/0002_users_tenants.py)。
+
+## 小林和两家公司怎么连起来
+
+```mermaid
+flowchart TD
+    user["users · 账号小林<br/>已建表，锁定约束在这里"] --> ma["成员记录 · 小林在甲公司"]
+    user --> mb["成员记录 · 小林在乙公司"]
+    ta["tenants · 甲公司<br/>已建表"] --> ma
+    tb["tenants · 乙公司<br/>同一张表的另一行"] --> mb
+    ma --> ra["甲 · 运维工程师<br/>可以查看事件"]
+    mb --> rb["乙 · 客户查看者<br/>能看报表，不能查事件"]
+    classDef future stroke-dasharray:5 4
+    class ma,mb,ra,rb future
+```
+
+虚线框是[后续设计](../../adr/ADR-003-tenant-authorization-context.md)。这里假设小林在两家公司都是成员，`tenant_members` 用两行分别记录。按[角色权限表](../../DATA_MODEL.md)的设计，他在甲有 `event:read`，在乙没有。切换到乙就不能查事件。两行指向同一账号，所以锁定的是小林这个人，不能靠切换公司避开锁定。
 
 ## 第一张业务表为什么接在 0001 后面
 
@@ -64,6 +80,34 @@ UPDATE users SET status = 'locked', locked_at = now() WHERE username = 'learner'
 
 第一条想把记录改成 `active / 5 / NULL`。如果它能单独提交，进程却在第二条前退出，数据库就会记着“错误次数已到上限，账号仍正常”。即使把两条放进同一个事务，本项目的 PostgreSQL 也会在第一条检查新行时就拒绝它。Vue 可以合并渲染，数据库的这条检查不会等到下次更新。
 
+### 从页面到数据库，哪一步已经测过
+
+```mermaid
+sequenceDiagram
+    participant V as Vue 登录页
+    participant F as FastAPI
+    participant P as PostgreSQL
+    Note over V,P: 登录流程推演，账号已连续输错 4 次
+    V->>F: 第五次提交错误密码
+    F->>P: 锁住用户行，复核账号状态
+    P-->>F: active / 4 / NULL
+    Note over F,P: 以下两种更新的约束结果已在独立库验证
+    alt 教学反例，只改次数
+        F->>P: 写入 active / 5 / NULL
+        P-->>F: 拒绝，错误码 23514
+    else 一次改齐三列
+        F->>P: 写入 locked / 5 / 锁定时间
+        P-->>F: 检查通过，尚未提交
+        Note over F,P: 后续业务待实现，以下假设全部成功
+        F->>P: 同一事务递增认证版本、撤销刷新凭证、写审计
+        F->>P: 提交事务
+        P-->>F: 提交成功
+        F-->>V: 401，本次密码错误
+    end
+```
+
+**看清两种结果**　`23514` 是测试故意写错数据时数据库给出的错误码。`401` 是[登录接口的设计响应](../../API_SPEC.md#21-认证端点)，表示这次密码错误。锁定成功后再尝试登录才返回 `403`。目前测试直接写数据库，没走页面或登录接口。
+
 ### 谁决定这一行能不能写进去
 
 本轮实际调用者是集成测试 `_writes(conn)`。它把 SQL 交给 PostgreSQL，数据库检查**这次更新后的一整行**。合法时，带 `RETURNING` 的更新会把指定列返回给测试。违反检查时，驱动抛出异常。登录接口以后才会调用数据库。
@@ -108,6 +152,8 @@ UPDATE users SET status = 'locked', locked_at = now() WHERE username = 'learner'
 **可选练习**　把这两个组合代入上面的两段 SQL，指出哪条规则来自数据库，哪条需要后端单独保证。
 
 ## 变更记录
+
+- 2026-12-28 · V1.2 · 补账号与成员关系图、第五次密码错误时序图，区分已测约束和待实现的登录流程。
 
 - 2026-12-28 · V1.1 · P1-01 用小林的第五次密码错误解释表级检查与真实写入结果。
 

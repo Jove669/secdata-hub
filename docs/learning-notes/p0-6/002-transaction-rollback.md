@@ -1,11 +1,20 @@
 # P0.6 开发准备 / 请求事务与回滚
 
-> 文档版本：V1.0
+> 文档版本：V1.1
 > 文档状态：部分实现
-> 最后更新：2026-12-27
+> 最后更新：2026-12-28
 > 上级索引：[学习地图](../README.md)　｜　[开发计划 · P0.6-06-A](../../DEVELOPMENT_PLAN.md#p06-基线整改与开发准备)
 
 测试写入了几行数据，下一条测试还能看到吗？这里用模式 A，由测试控制最外层事务，请求在里面使用保存点。
+
+```mermaid
+flowchart TD
+    outer["测试开启外层事务，写入 1"] --> save["请求建立保存点，写入 2"]
+    save --> commit["请求调用 commit，释放保存点"]
+    commit --> view["同一连接可见 0、1、2"]
+    view --> undo["测试回滚外层事务"]
+    undo --> other["换连接复查，只剩原有的 0"]
+```
 
 **按问题选读**　[怎样用 MySQL 经验理解 PostgreSQL 回滚](002-transaction-rollback.md#怎样用-mysql-经验理解-postgresql-回滚) · [调用两次 commit 后谁能看到数据](002-transaction-rollback.md#调用两次-commit-后谁能看到数据) · [捕获异常后，为什么还要回滚](002-transaction-rollback.md#捕获异常后为什么还要回滚) · [为什么回滚后还要换连接检查](002-transaction-rollback.md#为什么回滚后还要换连接检查)
 
@@ -183,5 +192,7 @@
 **可选练习**　找出 B 写完还没提交时两条连接各自读到的值。答案在 `test_pending_writer_disables_database`，B 看到 `[0, 2]`，A 只看到 `[0]`。
 
 ## 变更记录
+
+- 2026-12-28 · V1.1 · 图解模式 A 的两层事务。
 
 - 2026-12-27 · V1.0 · 从原学习目录按模块整理，沿用原课的源码和验证记录。

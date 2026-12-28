@@ -1,11 +1,20 @@
 # P0.6 开发准备 / API 健康检查与请求追踪
 
-> 文档版本：V1.0
+> 文档版本：V1.1
 > 文档状态：部分实现
-> 最后更新：2026-12-27
+> 最后更新：2026-12-28
 > 上级索引：[学习地图](../README.md)　｜　[开发计划 · P0.6-06-B](../../DEVELOPMENT_PLAN.md#p06-基线整改与开发准备)
 
 从 Vue 发出的请求往回查。先判断服务能否接单，再用响应头里的编号找到同一次请求的日志。
+
+```mermaid
+flowchart TD
+    req["按排查目的选择一个接口"] --> live["/healthz · 应用能回话吗"]
+    req --> ready["/readyz · 数据库和 Redis 能用吗"]
+    live --> response["响应头返回请求编号"]
+    ready --> response
+    response --> trace["用编号查这次请求的运行日志"]
+```
 
 **按问题选读**　[为什么有两个健康检查接口](005-request-tracing.md#为什么有两个健康检查接口) · [前端怎么拿到一次请求的编号](005-request-tracing.md#前端怎么拿到一次请求的编号) · [两个请求怎么分清彼此](005-request-tracing.md#两个请求怎么分清彼此)
 
@@ -158,5 +167,7 @@ def trace_context(request_id: str | None = None) -> Iterator[None]:
 **可选练习**　把 B 改为 req-second，写出四条记录的两列编号，再对照[并发用例](../../../backend/tests/unit/test_trace_context.py)里的 pair。
 
 ## 变更记录
+
+- 2026-12-28 · V1.1 · 图解健康检查和请求追踪。
 
 - 2026-12-27 · V1.0 · 从原学习目录按模块整理，沿用原课的源码和验证记录。

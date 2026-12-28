@@ -1,6 +1,6 @@
 # 文档地图与索引
 
-> 文档版本：V1.62
+> 文档版本：V1.63
 > 文档状态：部分实现
 > 最后更新：2026-12-28
 > 上级索引：[README.md](../README.md)　｜　AI 规则：[AGENTS.md](../AGENTS.md)
@@ -37,7 +37,7 @@
 | [ADR-010](adr/ADR-010-device-parser-bindings.md) | 设备绑定历史和重试选版 | [绑定与回滚](API_SPEC.md#绑定与回滚契约) |
 | [ADR-011](adr/ADR-011-published-template-immutability.md) | 模板发布校验、版本保护与权限边界 | [发布契约](API_SPEC.md#模板发布契约) |
 | [ADR-012](adr/ADR-012-quarantine-disposition.md) | 隔离终态、只读范围与授权处置 | [隔离区查询](API_SPEC.md#隔离区查询) |
-| [学习地图](learning-notes/README.md) | 本轮入口、分阶段问题目录、专题索引和导读写法 | 开发与验收状态以开发计划和测试计划为准 |
+| [学习地图](learning-notes/README.md) | 项目入门、开发路线图、本轮入口、模块导读与专题索引 | 开发与验收状态以开发计划和测试计划为准 |
 | [P0.6 导读](learning-notes/README.md#p06-开发准备) | 按模块解释测试环境、请求、日志与开发启动 | 受控测试不代表实际部署通过 |
 | [P1 导读](learning-notes/README.md#p1-认证租户与权限) | 从用户与租户建表开始，按业务模块和任务组织问题 | 预习不能充当实现或验收证据 |
 | [设计专题](learning-notes/README.md#设计专题) | 技术决策的原因、失败场景、限制与演进 | 不抄通用教程 |
@@ -49,7 +49,7 @@
 
 ## 2. 阅读顺序
 
-跟随项目学习时，先看[每轮怎么学](learning-notes/README.md#每轮怎么学)。每轮只读主代理指定的一段，下面的全局路线供首次了解项目时分次查阅。
+第一次看项目，先读[从零重新认识 SecData Hub](learning-notes/README.md#从零重新认识-secdata-hub)。想知道进度，查看[开发路线图](learning-notes/README.md#开发路线图)。跟着开发时，只读[学习地图页首的本轮问题](learning-notes/README.md)，下面的全局路线按需查阅。
 
 ### 2.1 人类新接手（约 40 分钟）
 
@@ -107,7 +107,7 @@ AGENTS.md（规则）
 | CONTRIBUTING.md | V1.15 | 部分实现 | 全局 | 2026-12-27 |
 | CHANGELOG.md | V1.31 | 部分实现 | 全局 | 2026-12-27 |
 | SECURITY.md | V1.14 | 部分实现（报告流程与安全基线） | 全局 | 2026-12-26 |
-| docs/INDEX.md | V1.62 | 部分实现 | 全局 | 2026-12-28 |
+| docs/INDEX.md | V1.63 | 部分实现 | 全局 | 2026-12-28 |
 | PROJECT_CHARTER.md | V1.12 | 部分实现（项目定位生效） | 全局 | 2026-12-16 |
 | CONVENTIONS.md | V1.2 | 部分实现（命名唯一来源） | 全局 | 2026-12-27 |
 | OPEN_SOURCE_BASELINE.md | V1.18 | 部分实现（基础 CI 已通过，后台仍有余项） | 全局 | 2026-12-27 |
@@ -139,18 +139,18 @@ AGENTS.md（规则）
 | deploy/README.md | V1.11 | 部分实现 | P0–P8 | 2026-12-27 |
 | scripts/README.md | V1.10 | 部分实现（受控通过 10/10，实际启动待验） | P0–P8 | 2026-12-27 |
 | sample-data/README.md | V1.1 | 设计草案（未实现） | P3–P8 | 2026-12-14 |
-| learning-notes/README.md | V1.37 | 部分实现（学习地图、29 节导读与 5 篇设计专题，另 4 篇待写） | 全局 | 2026-12-28 |
-| [learning-notes/p0-6/001-test-targets.md](learning-notes/p0-6/001-test-targets.md) | V1.0 | 部分实现（测试环境与数据库连接） | P0.6-06-A | 2026-12-27 |
-| [learning-notes/p0-6/002-transaction-rollback.md](learning-notes/p0-6/002-transaction-rollback.md) | V1.0 | 部分实现（请求事务与回滚） | P0.6-06-A | 2026-12-27 |
-| [learning-notes/p0-6/003-commit-and-concurrency.md](learning-notes/p0-6/003-commit-and-concurrency.md) | V1.0 | 部分实现（真实提交与并发） | P0.6-06-A | 2026-12-27 |
-| [learning-notes/p0-6/004-test-coverage.md](learning-notes/p0-6/004-test-coverage.md) | V1.0 | 部分实现（测试覆盖率） | P0.6-06-A | 2026-12-27 |
-| [learning-notes/p0-6/005-request-tracing.md](learning-notes/p0-6/005-request-tracing.md) | V1.0 | 部分实现（API 健康检查与请求追踪） | P0.6-06-B | 2026-12-27 |
-| [learning-notes/p0-6/006-safe-logging.md](learning-notes/p0-6/006-safe-logging.md) | V1.0 | 部分实现（运行日志与脱敏） | P0.6-06-B | 2026-12-27 |
-| [learning-notes/p0-6/007-api-errors.md](learning-notes/p0-6/007-api-errors.md) | V1.0 | 部分实现（表单校验与错误响应） | P0.6-06-B | 2026-12-27 |
-| [learning-notes/p0-6/008-server-lifecycle.md](learning-notes/p0-6/008-server-lifecycle.md) | V1.0 | 部分实现（服务启停与 HTTP 响应） | P0.6-06-B | 2026-12-27 |
-| [learning-notes/p0-6/009-dev-startup.md](learning-notes/p0-6/009-dev-startup.md) | V1.0 | 部分实现（配置与开发启动） | P0.6-06-C | 2026-12-27 |
-| [learning-notes/p0-6/010-docker-engine.md](learning-notes/p0-6/010-docker-engine.md) | V1.0 | 部分实现（Docker 引擎预检） | P0.6-07 | 2026-12-27 |
-| [learning-notes/p1/001-users-tenants.md](learning-notes/p1/001-users-tenants.md) | V1.1 | 部分实现（用户与租户建表） | P1-01 | 2026-12-28 |
+| learning-notes/README.md | V1.38 | 部分实现（项目入门、路线图、29 节导读与 5 篇设计专题，另 4 篇待写） | 全局 | 2026-12-28 |
+| [learning-notes/p0-6/001-test-targets.md](learning-notes/p0-6/001-test-targets.md) | V1.1 | 部分实现（测试环境与数据库连接） | P0.6-06-A | 2026-12-28 |
+| [learning-notes/p0-6/002-transaction-rollback.md](learning-notes/p0-6/002-transaction-rollback.md) | V1.1 | 部分实现（请求事务与回滚） | P0.6-06-A | 2026-12-28 |
+| [learning-notes/p0-6/003-commit-and-concurrency.md](learning-notes/p0-6/003-commit-and-concurrency.md) | V1.1 | 部分实现（真实提交与并发） | P0.6-06-A | 2026-12-28 |
+| [learning-notes/p0-6/004-test-coverage.md](learning-notes/p0-6/004-test-coverage.md) | V1.1 | 部分实现（测试覆盖率） | P0.6-06-A | 2026-12-28 |
+| [learning-notes/p0-6/005-request-tracing.md](learning-notes/p0-6/005-request-tracing.md) | V1.1 | 部分实现（API 健康检查与请求追踪） | P0.6-06-B | 2026-12-28 |
+| [learning-notes/p0-6/006-safe-logging.md](learning-notes/p0-6/006-safe-logging.md) | V1.1 | 部分实现（运行日志与脱敏） | P0.6-06-B | 2026-12-28 |
+| [learning-notes/p0-6/007-api-errors.md](learning-notes/p0-6/007-api-errors.md) | V1.1 | 部分实现（表单校验与错误响应） | P0.6-06-B | 2026-12-28 |
+| [learning-notes/p0-6/008-server-lifecycle.md](learning-notes/p0-6/008-server-lifecycle.md) | V1.1 | 部分实现（服务启停与 HTTP 响应） | P0.6-06-B | 2026-12-28 |
+| [learning-notes/p0-6/009-dev-startup.md](learning-notes/p0-6/009-dev-startup.md) | V1.1 | 部分实现（配置与开发启动） | P0.6-06-C | 2026-12-28 |
+| [learning-notes/p0-6/010-docker-engine.md](learning-notes/p0-6/010-docker-engine.md) | V1.1 | 部分实现（Docker 引擎预检） | P0.6-07 | 2026-12-28 |
+| [learning-notes/p1/001-users-tenants.md](learning-notes/p1/001-users-tenants.md) | V1.2 | 部分实现（用户与租户建表、成员关系与锁定时序图） | P1-01 | 2026-12-28 |
 | learning-notes/001-asyncio-tcp-framing.md | V1.4 | 设计草案（未实现） | P2、P3、P6 | 2026-12-27 |
 | learning-notes/002-redis-streams-reliability.md | V1.9 | 设计草案（未实现） | P3–P8 | 2026-12-27 |
 | learning-notes/003-parser-template-versioning.md | V1.6 | 设计草案（未实现） | P4、P5 | 2026-12-27 |
@@ -228,6 +228,7 @@ PRODUCT_PLAN.md（产品范围）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-28 | V1.63 | 学习地图加入项目入门和开发路线图，补齐 P0.6、P1 已有模块图解。 |
 | 2026-12-28 | V1.62 | P1-01 完成首批两表及模式 C 的 0002 验证，登记锁定约束导读。 |
 | 2026-12-27 | V1.61 | 登记 P0.6、P1 模块导读与学习交接模板，保留专题编号。 |
 | 2026-12-27 | V1.60 | 登记 P1-01 交接、P8 部署补验时点与第二十八课。 |
