@@ -12,4 +12,4 @@ __all__ = ["Base", "SoftDeleteMixin", "TimestampMixin", "UUIDPrimaryKeyMixin", "
 
 def register_models() -> None:
     """类定义执行时注册到同一份 Base.metadata，重复导入不会重复建表。"""
-    from app.models import permission, role, tenant, user  # noqa: F401
+    from app.models import permission, role, role_permission, tenant, user, user_role  # noqa: F401

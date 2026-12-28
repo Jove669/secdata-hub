@@ -93,7 +93,7 @@ async def _inspect(owner: _Allocation, expected: str, *, exercise_writes: bool =
         db.port, db.target.database, "qa_migrate", {"qa_migrate": secret}, db.target.cluster_name
     ) as conn:
         await check_schema(conn, db.target, expected)
-        if expected in {"0002", "0003"}:
+        if expected in {"0002", "0003", "0004"}:
             async with conn.transaction(readonly=True):
                 await _columns(conn, expected)
             if not exercise_writes:
@@ -103,8 +103,10 @@ async def _inspect(owner: _Allocation, expected: str, *, exercise_writes: bool =
             await transaction.start()
             try:
                 await _writes(conn)
-                if expected == "0003":
+                if expected in {"0003", "0004"}:
                     await _dictionary_writes(conn)
+                if expected == "0004":
+                    await _association_writes(conn)
             finally:
                 await transaction.rollback()
 
@@ -113,8 +115,10 @@ async def _columns(conn, expected):
     register_models()
     # 退回 0002 时字典表必须消失，不能让当前 ORM 反过来决定旧版应有哪些表。
     tables = ["users", "tenants"]
-    if expected == "0003":
+    if expected in {"0003", "0004"}:
         tables.extend(["roles", "permissions"])
+    if expected == "0004":
+        tables.extend(["user_roles", "role_permissions"])
     for name in tables:
         table = Base.metadata.tables[name]
         rows = await conn.fetch(
@@ -246,13 +250,67 @@ async def _dictionary_writes(conn):
     assert await conn.fetchval("SELECT count(*) FROM permissions") == 3
 
 
-@pytest.mark.parametrize("target", ["0002", "head"])
+async def _association_writes(conn):
+    # 只用本次事务的合成账号和刚写入的字典。这里没有调用平台授权接口。
+    assert await conn.fetchval("SELECT count(*) FROM user_roles") == 0
+    assert await conn.fetchval("SELECT count(*) FROM role_permissions") == 0
+    users = await conn.fetch("""
+        INSERT INTO users(username, password_hash, is_platform_admin)
+        VALUES ('admin_a', 'fixture', true), ('admin_b', 'fixture', true) RETURNING id
+    """)
+    admin = await conn.fetchval("SELECT id FROM roles WHERE code='platform_admin'")
+    viewer = await conn.fetchval("SELECT id FROM roles WHERE code='customer_viewer'")
+    event = await conn.fetchval("SELECT id FROM permissions WHERE code='event:read'")
+    device = await conn.fetchval("SELECT id FROM permissions WHERE code='device:read'")
+    assign = "INSERT INTO user_roles(user_id, role_id) VALUES ($1, $2)"
+    grant = "INSERT INTO role_permissions(role_id, permission_id) VALUES ($1, $2)"
+    await conn.executemany(assign, [(row["id"], admin) for row in users])
+    # 平台管理员有两项权限，客户查看者只共享查看设备的权限。
+    await conn.executemany(grant, [(admin, event), (admin, device), (viewer, device)])
+
+    missing = UUID(int=0)
+    user = users[0]["id"]
+    for sql, left, right, constraint in [
+        (assign, user, admin, "pk_user_roles"),
+        (grant, viewer, device, "pk_role_permissions"),
+        (assign, missing, admin, "fk_user_roles_user_id"),
+        (assign, user, missing, "fk_user_roles_role_id"),
+        (grant, missing, event, "fk_role_permissions_role_id"),
+        (grant, viewer, missing, "fk_role_permissions_permission_id"),
+    ]:
+        # 每个反例只破坏一项约束。回滚到保存点后再检查下一对编号。
+        with pytest.raises(asyncpg.IntegrityConstraintViolationError) as caught:
+            async with conn.transaction():
+                await conn.execute(sql, left, right)
+        assert caught.value.constraint_name == constraint
+        assert caught.value.sqlstate == ("23505" if constraint.startswith("pk_") else "23503")
+
+    # 仍被引用的权限不得被静默级联删除。
+    with pytest.raises(asyncpg.ForeignKeyViolationError) as caught:
+        async with conn.transaction():
+            await conn.execute("DELETE FROM permissions WHERE id=$1", device)
+    assert caught.value.constraint_name == "fk_role_permissions_permission_id"
+    assert await conn.fetchval("SELECT count(*) FROM user_roles") == 2
+    rows = await conn.fetch("""
+        SELECT r.code, p.code FROM role_permissions rp
+        JOIN roles r ON r.id=rp.role_id JOIN permissions p ON p.id=rp.permission_id
+    """)
+    assert {tuple(row) for row in rows} == {
+        ("platform_admin", "event:read"),
+        ("platform_admin", "device:read"),
+        ("customer_viewer", "device:read"),
+    }
+
+
+@pytest.mark.parametrize("target", ["0002", "0003", "head"])
 def test_round_trip(allocation, target):
     expected = "empty"
-    top = "0003" if target == "head" else "0002"
-    # 保留原两表完整往返，新版额外确认 0003 降级后 0002 的约束仍然有效。
+    top = "0004" if target == "head" else target
+    # 各版独立从空库开始，逐级回退时检查该版本保留的表和约束。
     steps = [("upgrade", target, top)]
-    if target == "head":
+    if top == "0004":
+        steps.append(("downgrade", "0003", "0003"))
+    if top in {"0003", "0004"}:
         steps.append(("downgrade", "0002", "0002"))
     for action, revision, after in [
         *steps,
@@ -282,6 +340,15 @@ def test_interrupted_downgrade_restores_both_tables(allocation):
     ("before", "action", "target"), [("0002", "upgrade", "0003"), ("0003", "downgrade", "0002")]
 )
 def test_dictionary_ddl_rolls_back(allocation, before, action, target):
+    _migrate(allocation, "empty", "upgrade", before)
+    _migrate(allocation, before, action, target, error="ddl_interrupted")
+    asyncio.run(_inspect(allocation, before))
+
+
+@pytest.mark.parametrize(
+    ("before", "action", "target"), [("0003", "upgrade", "0004"), ("0004", "downgrade", "0003")]
+)
+def test_association_ddl_rolls_back(allocation, before, action, target):
     _migrate(allocation, "empty", "upgrade", before)
     _migrate(allocation, before, action, target, error="ddl_interrupted")
     asyncio.run(_inspect(allocation, before))

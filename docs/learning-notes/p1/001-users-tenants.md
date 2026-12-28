@@ -1,6 +1,6 @@
 # P1 认证、租户与权限 / 用户与租户建表
 
-> 文档版本：V1.3
+> 文档版本：V1.4
 > 文档状态：部分实现
 > 最后更新：2026-12-28
 > 上级索引：[学习地图](../README.md)　｜　[开发计划 · P1-01](../../DEVELOPMENT_PLAN.md#p1-认证租户与权限)
@@ -65,7 +65,7 @@ def upgrade() -> None:
 
 ## 为什么锁定用户要同时改三个字段
 
-**P1-01 · 数据库 · 已实现，PostgreSQL 16 实测通过**　[用户模型](../../../backend/app/models/user.py#L11-L23) · [0002 迁移](../../../backend/migrations/versions/0002_users_tenants.py) · [真实写入测试](../../../backend/tests/integration/test_pg_migration.py#L141) · [测试记录](../../TEST_PLAN.md#用户与租户迁移验证)
+**P1-01 · 数据库 · 已实现，PostgreSQL 16 实测通过**　[用户模型](../../../backend/app/models/user.py#L11-L23) · [0002 迁移](../../../backend/migrations/versions/0002_users_tenants.py) · [真实写入测试](../../../backend/tests/integration/test_pg_migration.py#L145) · [测试记录](../../TEST_PLAN.md#用户与租户迁移验证)
 
 ### 从登录页想一个问题
 
@@ -152,6 +152,8 @@ sequenceDiagram
 **可选练习**　把这两个组合代入上面的两段 SQL，指出哪条规则来自数据库，哪条需要后端单独保证。
 
 ## 变更记录
+
+- 2026-12-28 · V1.4 · 同步迁移测试 `_writes` 的源码位置。
 
 - 2026-12-28 · V1.3 · 跟随 0003 的测试文件调整，更新 0002 写入证据的起始行。
 

@@ -1,6 +1,6 @@
 # SecData Hub 数据库详细设计
 
-> 文档版本：V1.17
+> 文档版本：V1.18
 > 文档状态：部分实现
 > 最后更新：2026-12-28
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　实体来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 9 章
@@ -14,7 +14,7 @@
 | 项 | 约定 | 理由 |
 |---|---|---|
 | 数据库 | PostgreSQL 15+ | 需要 JSONB、部分索引、`FOR UPDATE SKIP LOCKED` |
-| 命名 | 表名复数蛇形（`raw_events`），字段蛇形（`received_at`），索引 `idx_<表>_<列缩写>`，唯一约束 `uq_<表>_<列>`，外键 `fk_<表>_<目标>` | 可读、可批量管理 |
+| 命名 | 表名复数蛇形（`raw_events`），字段蛇形（`received_at`），索引 `idx_<表>_<列缩写>`，唯一约束 `uq_<表>_<列>`，外键 `fk_<表>_<列>` | 以 [CONVENTIONS](CONVENTIONS.md) 为准 |
 | 主键 | `id UUID PRIMARY KEY DEFAULT gen_random_uuid()` | 全局唯一、可跨实例生成；见 §13 决策 `DEC-D1` |
 | 租户 | 租户业务数据带 `tenant_id UUID NOT NULL`，值来自服务端授权上下文。公共模板与平台审计的空值语义分别见 §6、§9 | 复合外键见 §10.1 |
 | 时间 | 一律 `timestamptz`，应用层写 UTC；`created_at` / `updated_at` 默认 `now()` | 避免时区漂移 |
@@ -114,10 +114,12 @@ erDiagram
 
 ### 3.3 `user_roles`（平台级角色） / `role_permissions`
 
+两表引入及最后变更为 [0004](../backend/migrations/versions/0004_role_associations.py)。每行仅含两个非空 UUID，按下表顺序组成联合主键并自动建立唯一索引。四个外键均采用 PostgreSQL 默认的 `NO ACTION`，仍有引用时不能直接删除被引用行。
+
 | 表 | 字段 | 约束 |
 |---|---|---|
-| user_roles | user_id, role_id | PK(user_id, role_id)，双 FK（仅 `roles.scope='platform'` 的角色可挂在此表） |
-| role_permissions | role_id, permission_id | PK(role_id, permission_id)，双 FK |
+| user_roles | user_id, role_id | PK(user_id, role_id)，分别引用 users.id、roles.id。业务只允许平台角色 |
+| role_permissions | role_id, permission_id | PK(role_id, permission_id)，分别引用 roles.id、permissions.id |
 
 写入前校验 `roles.scope`，普通 ID 外键只能保证角色存在。平台角色授予只接受 `platform_admin`，由具备 `user:write` 的平台管理员操作，保留最后管理员保护。角色权限映射由种子初始化，V1 无编辑接口。
 
@@ -878,6 +880,7 @@ ALTER TABLE device_endpoints
 
 | 日期 | 版本 | 变更 | 关联迁移 |
 |---|---|---|---|
+| 2026-12-28 | V1.18 | P1-01 增加两张关联表、联合主键和四个外键。§1 原按目标命名，与 CONVENTIONS 和 ORM 不一致，已确认按本表列名统一 | 0004 |
 | 2026-12-28 | V1.17 | P1-01 增加角色与权限字典、角色作用域及组合唯一约束 | 0003 |
 | 2026-12-28 | V1.16 | P1-01 用户与租户的字段、时间类型、唯一及状态约束落地 | 0002 |
 | 2026-12-16 | V1.15 | DEC-029 收敛隔离处置状态、时间与清理约束 | 无（P5-08、P6-10 待实施） |

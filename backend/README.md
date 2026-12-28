@@ -1,6 +1,6 @@
 # backend —— 管理 API
 
-> 文档版本：V1.40
+> 文档版本：V1.41
 > 文档状态：部分实现
 > 最后更新：2026-12-28
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
@@ -9,7 +9,9 @@
 
 [P1-01](../docs/DEVELOPMENT_PLAN.md#下一轮开发交接) 已在 `0001` 后增加 [0002 用户与租户](migrations/versions/0002_users_tenants.py)。`app.models.register_models()` 注册完整元数据，Alembic 负责改库。直接导入基类仍可验证 P0 空基线。降至 `0001` 会删除两表及其数据。仅在独立空库完成[往返、约束、失败回滚与回收验证](../docs/TEST_PLAN.md#用户与租户迁移验证)。
 
-[0003](migrations/versions/0003_roles_permissions.py) 追加角色与权限字典，退回 `0002` 会丢失两张字典表中的数据。[独立库已验证](../docs/TEST_PLAN.md#角色与权限迁移验证)角色范围、编码及资源动作组合唯一性、升降级和中断回滚。下一步建立平台用户角色与角色权限关系。预置数据、接口判权、登录和自动锁定尚未实现。
+[0003](migrations/versions/0003_roles_permissions.py) 追加角色与权限字典，退回 `0002` 会丢失两张字典表中的数据。[独立库已验证](../docs/TEST_PLAN.md#角色与权限迁移验证)角色范围、编码及资源动作组合唯一性、升降级和中断回滚。
+
+[0004](migrations/versions/0004_role_associations.py) 创建 `user_roles` 和 `role_permissions`。退回 0003 会永久丢失关联数据。独立库已验证[联合主键与外键](../docs/TEST_PLAN.md#角色关联迁移验证)。外键只保证引用存在，后端仍须核验平台角色资格和操作权限。下一步建租户成员表。预置数据、接口判权、登录和自动锁定尚未实现。
 
 ## V1 目标职责
 
@@ -123,6 +125,8 @@ P8 开头按[分版本验证](../docs/TEST_PLAN.md#分版本验证)恢复本节�
 见 [DEVELOPMENT_PLAN](../docs/DEVELOPMENT_PLAN.md) 的 P0-02~P0-05、P1~P7。
 
 ## 变更记录
+
+- 2026-12-28 · V1.41 · 同步关联表约束、授权边界和回退风险。
 
 - 2026-12-28 · V1.40 · 同步 0003 字典表验证和角色关联的实施边界。
 

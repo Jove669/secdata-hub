@@ -14,6 +14,7 @@ pytestmark = pytest.mark.unit
 
 TABLES_0002 = {"users", "tenants"}
 ADDED_0003 = {"roles", "permissions"}
+ADDED_0004 = {"user_roles", "role_permissions"}
 
 
 def _offline(revision: str, *, down: bool = False) -> str:
@@ -38,7 +39,7 @@ def test_empty_baseline_and_business_rollback():
 def test_registered_business_tables_and_timestamps():
     register_models()
     register_models()
-    assert set(Base.metadata.tables) == TABLES_0002 | ADDED_0003
+    assert set(Base.metadata.tables) == TABLES_0002 | ADDED_0003 | ADDED_0004
     for name in TABLES_0002:
         table = Base.metadata.tables[name]
         times = {"created_at", "updated_at", "deleted_at"}
@@ -63,8 +64,25 @@ def test_dictionary_columns_and_rollback():
     assert rollback.index("DROP TABLE permissions") < rollback.index("DROP TABLE roles")
 
 
+def test_association_keys_and_rollback():
+    register_models()
+    for name, references in {
+        "user_roles": {"user_id": "users.id", "role_id": "roles.id"},
+        "role_permissions": {"role_id": "roles.id", "permission_id": "permissions.id"},
+    }.items():
+        table = Base.metadata.tables[name]
+        assert table.c.keys() == table.primary_key.columns.keys() == list(references)
+        assert all(not col.nullable for col in table.columns)
+        assert len(table.foreign_key_constraints) == 2
+        assert {fk.parent.name: fk.target_fullname for fk in table.foreign_keys} == references
+    rollback = _offline("0004:0003", down=True)
+    assert rollback.count("DROP TABLE") == 2
+    assert rollback.index("DROP TABLE role_permissions") < rollback.index("DROP TABLE user_roles")
+
+
 @pytest.mark.parametrize(
-    ("revision", "tables"), [("0001:0002", TABLES_0002), ("0002:0003", ADDED_0003)]
+    ("revision", "tables"),
+    [("0001:0002", TABLES_0002), ("0002:0003", ADDED_0003), ("0003:0004", ADDED_0004)],
 )
 def test_offline_schema_matches_registered_models(revision, tables):
     register_models()

@@ -1,6 +1,6 @@
 # SecData Hub 测试规范与验收
 
-> 文档版本：V1.55
+> 文档版本：V1.56
 > 文档状态：部分实现
 > 最后更新：2026-12-28
 > 上级索引：[INDEX.md](INDEX.md)　｜　要求来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 14 章　｜　关键行为：[ARCHITECTURE.md](ARCHITECTURE.md) §5–6
@@ -478,6 +478,8 @@ TC-DB-001 的探活入口已通过单元验证，002–010 已通过隔离实例
 | TC-DB-015 | P1-01 · PG · C 拒绝与回滚 | 目标 OID、对象清单或修订不符时停止。建表与删表中途分别注入异常，独立核验无部分变更 | ✅ [0002](#用户与租户迁移验证) |
 | TC-DB-016 | P1-01 · 字典表结构与写入 | 角色默认值、作用域及编码唯一，权限编码与资源动作组合分别唯一，核对真实冲突名称 | ✅ [0003](#角色与权限迁移验证) |
 | TC-DB-017 | P1-01 · PG · 字典迁移恢复 | 保留 0002 往返与中断场景，增加 0003 往返、回退后旧表检查和字典升降级各自中断 | ✅ [0003](#角色与权限迁移验证) |
+| TC-DB-018 | P1-01 · 角色关联结构与写入 | 两列联合主键与双外键、共享权限、重复组合、四处独立无效引用、被引用权限删除保护 | ✅ [0004](#角色关联迁移验证) |
+| TC-DB-019 | P1-01 · PG · 关联表迁移恢复 | 保留旧版往返和中断，新增 0004 逐级回退、再次升级与首条业务 DDL 后的双向故障 | ✅ [0004](#角色关联迁移验证) |
 
 **TC-DB-002 分权对照**　按[角色表](adr/ADR-006-test-database-isolation.md#测试库分权)先在已核准的一次性环境证明资源管理身份可创建和回收本次库，迁移身份能管理指定 schema 内的对象，应用身份可读写分配的合成表。用只读权限查询证明应用不能建库、建表、改表或切换到迁移身份，迁移身份不能建库。分开构造直接超权、经角色继承或切换越权、默认授权过宽、库所有者变化的对照。核验失败时不得试写或试删。
 
@@ -858,7 +860,7 @@ python -m pytest -q -m e2e               # 接口级端到端（需全栈，不�
 # 两层独立报告见下文「后端分层覆盖率」
 ```
 
-当前 `pyproject.toml` 仅从 `backend/tests` 收集用例，`addopts` 为 `-ra`。不指定 `-m` 时也会收集集成测试，未启用 `SECDATA_INTEGRATION` 时会跳过 3 条探活和 49 条独立 PostgreSQL 用例。`-m unit` 会将其排除。接口 E2E 是后续阶段的执行命令。
+当前 `pyproject.toml` 仅从 `backend/tests` 收集用例，`addopts` 为 `-ra`。不指定 `-m` 时也会收集集成测试，未启用 `SECDATA_INTEGRATION` 时会跳过 3 条探活和 52 条独立 PostgreSQL 用例。`-m unit` 会将其排除。接口 E2E 是后续阶段的执行命令。
 
 **探活配置**　由隔离环境负责人签发两份独立的 UTF-8 TOML 文件，均放在仓库外。登记只读，运行清单仅本次使用者可读，用后撤销凭证并清理。以下为登记格式示意，示例值不代表已分配资源。
 
@@ -1251,9 +1253,17 @@ $ python -m pytest -q
 
 2026-12-28 第 53 轮，Windows 普通用户、PostgreSQL 16.16。沿用[上轮独立库环境与命令](#用户与租户迁移验证)，运行编号 `r53-864717ef`。独立子代理只读预审和实现后复审均已完成，主代理执行测试。
 
-- **TC-DB-016**　[注册与离线 SQL](../backend/tests/unit/test_users_tenants.py)按版本对照，联跑 test_config.py 共 `13 passed`。[真实写入](../backend/tests/integration/test_pg_migration.py#L199)确认字典初始为空、UUID 自动生成、作用域默认 tenant、系统标记默认 false。平台作用域可写，global 命中 `ck_roles_scope`（23514），角色编码重复命中 `uq_roles_code`（23505）。权限表允许 event/read、event/read_all、device/read 共存。复用原权限码但换成新组合命中 `uq_permissions_code`，新码配已有组合命中 `uq_permissions_resource_action`，均为 23505，表内仍为三条。合成写入最终回滚。
+- **TC-DB-016**　[注册与离线 SQL](../backend/tests/unit/test_users_tenants.py)按版本对照，联跑 test_config.py 共 `13 passed`。[真实写入](../backend/tests/integration/test_pg_migration.py#L203)确认字典初始为空、UUID 自动生成、作用域默认 tenant、系统标记默认 false。平台作用域可写，global 命中 `ck_roles_scope`（23514），角色编码重复命中 `uq_roles_code`（23505）。权限表允许 event/read、event/read_all、device/read 共存。复用原权限码但换成新组合命中 `uq_permissions_code`，新码配已有组合命中 `uq_permissions_resource_action`，均为 23505，表内仍为三条。合成写入最终回滚。
 - **TC-DB-017**　[模式 C](../backend/tests/pg_migration.py)在实际连接核对登记，同步检查精确对象清单、归属及版本行。原 0002 整套往返保留。另验空库 → 0003 → 0002 → 0001 → base → 0003。回到 0002 时重验用户与租户列、约束及写入。另在创建 roles 后、删除 permissions 后分别中断，独立连接确认前者保留 0002 两表、后者保留 0003 四表。每例按登记回收，临时目录剩余 0 项，未发现残留 PostgreSQL 进程。
 - **结果与限制**　六套真实 PostgreSQL 测试 `49 passed in 75.16s`，其中模式 C 9 项。`./scripts/check.sh --full` 通过，`393 passed, 52 deselected`。49 项数据库用例另跑，3 项 PostgreSQL 与 Redis 联合探活待 P8。前端构建仍有超过 500 kB 的产物提示。未验证预置映射、内置角色保护、成员关系或接口判权，TC-AUTH-033 仍待 P1-02。
+
+#### 角色关联迁移验证
+
+2026-12-28 第 54 轮，Windows 普通用户、PostgreSQL 16.16，沿用[独立空库和六套件运行方法](#用户与租户迁移验证)。运行编号 `r54-4bdaf030`。独立子代理已只读预审及复审，测试由主代理运行。
+
+- **TC-DB-018**　[模型与离线 SQL](../backend/tests/unit/test_users_tenants.py)复核仅两列、非空、主键顺序和外键目标，联跑 test_config.py 共 `15 passed`。[合成写入](../backend/tests/integration/test_pg_migration.py#L253-L302)在同一事务中建立两名平台管理员、三条角色权限关系，查询确认两种角色共享查看设备权限。重复关系分别命中 `pk_user_roles`、`pk_role_permissions`（23505）。每次仅换一侧为不存在的 UUID，四次均命中相应外键（23503）。删除被引用的查看设备权限也被拒绝，保存点恢复后两条平台角色关系、三条权限关系仍在。最终回滚全部合成写入。
+- **TC-DB-019**　[迁移验证](../backend/tests/integration/test_pg_migration.py#L306)从独立空库分别验证 0002、0003 和 head。最新链路为空库 → 0004 → 0003 → 0002 → 0001 → base → 0004。按版本核验对象归属、清单、修订行、列及约束。另在建立 user_roles 后中断升级、删除 role_permissions 后中断降级，独立连接分别核实仍在 0003 四表和 0004 六表。核对回收后本轮临时目录剩余 0 项，未发现残留 PostgreSQL 进程。
+- **结果与限制**　六套真实 PostgreSQL 测试 `52 passed in 85.76s`，其中模式 C 12 项。`./scripts/check.sh --full` 通过，`395 passed, 55 deselected`。52 项数据库测试另跑，3 项 PostgreSQL 和 Redis 联合探活待 P8。前端构建仍有超过 500 kB 的产物提示。未验种子、平台角色资格、最后管理员保护、审计和请求判权。
 
 ### 8.2 前端（P1-21 计划，Playwright + Chromium）
 
@@ -1524,6 +1534,7 @@ python -m pytest -p no:cacheprovider -q -x --tb=short -m integration backend/tes
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-28 | V1.56 | 登记角色关联表的约束、往返和故障验证 TC-DB-018～019。 |
 | 2026-12-28 | V1.55 | 登记 TC-DB-016～017，角色与权限表正反例和 0003 往返、中断回滚。 |
 | 2026-12-28 | V1.54 | 记录 P1-01 两表的 TC-DB-013～015 与模式 C 实测，保留 P0 待验项。 |
 | 2026-12-27 | V1.53 | 明确 P0.6-07 在 P8 开头恢复，分开 P0 与当期候选，保留各阶段功能实测。 |
