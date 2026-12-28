@@ -1,9 +1,11 @@
 # SecData Hub
 
-> 文档版本：V1.26
+> 文档版本：V1.27
 > 文档状态：部分实现
 > 最后更新：2026-12-27
 > 上级索引：[文档地图](docs/INDEX.md)
+
+跟项目学习时，从[学习地图](docs/learning-notes/README.md#每轮怎么学)打开本轮导读。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)](pyproject.toml)
@@ -98,7 +100,9 @@ secdata-hub/
 │   │   ├── ADR-010-device-parser-bindings.md     # 设备模板绑定与首次领取
 │   │   ├── ADR-011-published-template-immutability.md  # 已发布模板版本保护
 │   │   └── ADR-012-quarantine-disposition.md      # 隔离终态与授权处置
-│   └── learning-notes/        # 技术学习笔记（每个模块一篇）
+│   └── learning-notes/        # 读 README.md 找本轮问题，根目录编号文件为设计专题
+│       ├── p0-6/              # 测试、API、日志、开发启动和部署预检
+│       ├── p1/                # 认证、租户与权限，从用户和租户建表开始
 │       └── 009-postgresql-indexes-and-partitioning.md  # 复合索引与游标
 ├── backend/                   # 管理 API（模块化单体）
 │   ├── app/{main.py,api,core,models}
@@ -296,6 +300,7 @@ cd frontend && npm install && npm run dev
 
 ## 变更记录
 
+- 2026-12-27 · V1.27 · 增加学习地图和按阶段查找模块导读的入口。
 - 2026-12-27 · V1.26 · 更新开发入口，明确业务编码与完整部署验收的先后顺序。
 - 2026-12-27 · V1.25 · 统一开发启动入口，说明工作区标签、旧卷保护与中断重试。
 - 2026-12-27 · V1.24 · 登记容器内就绪探测、阶段限时与真实部署限制。

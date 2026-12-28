@@ -1,12 +1,14 @@
 # 004 Refresh Token 轮转与撤销
 
-> 文档版本：V1.3
+> 文档版本：V1.4
 > 文档状态：设计草案（未实现）
-> 最后更新：2026-12-24
+> 最后更新：2026-12-27
 > 上级索引：[学习笔记](README.md)
 > 关联代码：计划路径 `backend/app/core/security/tokens.py`、`backend/app/modules/auth/service.py`、`frontend/src/auth/*`
 > 关联文档：[ARCHITECTURE.md](../ARCHITECTURE.md) §9.1 §9.2 §9.5、[DATA_MODEL.md](../DATA_MODEL.md) §3.4、[API_SPEC.md](../API_SPEC.md) §1.7 §2、决策 `DEC-006` `DEC-007` `DEC-010`、[ADR-001](../adr/ADR-001-refresh-single-flight.md)
 > 关联决策：[DEC-016 / ADR-005 账户生命周期与审计](../adr/ADR-005-account-lifecycle-and-audit.md)
+
+**设计专题 · 登录与会话**　从 Vue 收到 401 开始读。P1-19、20 讲浏览器如何协调刷新，P1-05、06 讲后端如何轮转和识别重放。 [按阶段找任务](README.md#业务路线)
 
 **设计推演 · P1 未实现**　先读第一个场景，能解释为什么两个标签页要排队就可以停下。A、B、C 只表示凭证的先后关系，例子里没有真实凭证。
 
@@ -73,6 +75,7 @@
 
 ## 变更记录
 
+- 2026-12-27 · V1.4 · 补充专题对应的开发任务和阅读入口。
 - 2026-12-24 · V1.3 · 以双标签刷新、密码重置和重放为例，区分浏览器协调、账户版本与整族回收。
 - 2026-12-14 · V1.2 · DEC-021 用令牌链说明整族保留的原因。
 - 2026-12-13 · V1.1 · P0.6-05 对齐账户版本、普通登出、受限改密与轮转事务，补充自测与答案。

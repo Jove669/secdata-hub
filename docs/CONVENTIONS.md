@@ -1,8 +1,8 @@
 # 命名与结构约定
 
-> 文档版本：V1.1
+> 文档版本：V1.2
 > 文档状态：部分实现
-> 最后更新：2026-12-16
+> 最后更新：2026-12-27
 > 上级索引：[INDEX.md](INDEX.md)　｜　规则来源：[AGENTS.md](../AGENTS.md) §5
 
 本文件把散落在各处的命名规则集中成一处，避免"每个文件各写一套"。**新增文件前先查这里；与本文件冲突的命名视为缺陷。**
@@ -50,7 +50,8 @@
 | 迁移脚本 | `<4位序号>_<slug>.py` | `0002_add_users.py` |
 | 顶层文档 | `UPPER_SNAKE.md` | `DATA_MODEL.md` |
 | ADR | `ADR-<3位序号>-<kebab>.md` | `ADR-001-refresh-single-flight.md` |
-| 学习笔记 | `<3位序号>-<kebab>.md` | `002-redis-streams-reliability.md` |
+| 学习专题 | `docs/learning-notes/<3位序号>-<kebab>.md`，跨阶段主题保留原编号 | `002-redis-streams-reliability.md` |
+| 阶段导读 | `docs/learning-notes/<阶段>/<3位序号>-<模块>.md`。阶段号小写，小数点写成短横线。序号在阶段目录内递增，同模块按问题分节 | `p0-6/002-transaction-rollback.md`、`p1/001-users-tenants.md` |
 | 脚本 | `kebab-case.sh` / `snake_case.py` | `check.sh`、`seed.py` |
 | Docker/CI | `kebab-case.yml` | `docker-compose.yml`、`ci.yml` |
 
@@ -198,4 +199,5 @@
 
 ## 变更记录
 
+- 2026-12-27 · V1.2 · 区分跨阶段专题编号与阶段内的模块文件名。
 - 2026-12-16 · V1.1 · 增加单任务提交、工作分支备份、远端核验及异常处理。

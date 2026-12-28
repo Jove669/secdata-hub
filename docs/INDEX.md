@@ -1,6 +1,6 @@
 # 文档地图与索引
 
-> 文档版本：V1.60
+> 文档版本：V1.61
 > 文档状态：部分实现
 > 最后更新：2026-12-27
 > 上级索引：[README.md](../README.md)　｜　AI 规则：[AGENTS.md](../AGENTS.md)
@@ -37,7 +37,10 @@
 | [ADR-010](adr/ADR-010-device-parser-bindings.md) | 设备绑定历史和重试选版 | [绑定与回滚](API_SPEC.md#绑定与回滚契约) |
 | [ADR-011](adr/ADR-011-published-template-immutability.md) | 模板发布校验、版本保护与权限边界 | [发布契约](API_SPEC.md#模板发布契约) |
 | [ADR-012](adr/ADR-012-quarantine-disposition.md) | 隔离终态、只读范围与授权处置 | [隔离区查询](API_SPEC.md#隔离区查询) |
-| [learning-notes/](learning-notes/README.md) | 每个技术决策的"为什么 + 失败场景 + 限制 + 演进" | 不抄通用教程，不写与本项目无关的内容 |
+| [学习地图](learning-notes/README.md) | 本轮入口、分阶段问题目录、专题索引和导读写法 | 开发与验收状态以开发计划和测试计划为准 |
+| [P0.6 导读](learning-notes/README.md#p06-开发准备) | 按模块解释测试环境、请求、日志与开发启动 | 受控测试不代表实际部署通过 |
+| [P1 导读](learning-notes/README.md#p1-认证租户与权限) | 从用户与租户建表开始，按业务模块和任务组织问题 | 预习不能充当实现或验收证据 |
+| [设计专题](learning-notes/README.md#设计专题) | 技术决策的原因、失败场景、限制与演进 | 不抄通用教程 |
 | [学习笔记 009](learning-notes/009-postgresql-indexes-and-partitioning.md) | 从 Vue 列表理解复合索引和分区 | 实际执行计划见 TEST_PLAN §6 的验证要求 |
 
 冲突时的优先级与处理方式见 §4。
@@ -75,7 +78,7 @@ AGENTS.md（规则）
 
 | 任务类型 | 必读 |
 |---|---|
-| 协作与教学 | [分工](../AGENTS.md#0-分工与职责) → [学习指导](learning-notes/README.md#每轮怎么学) → [备份](CONVENTIONS.md#43-每轮备份) → [门禁](OPEN_SOURCE_BASELINE.md#4-门禁说明) |
+| 协作与教学 | [分工](../AGENTS.md#0-分工与职责) → [导读写法](learning-notes/README.md#开发会话交接) → [备份](CONVENTIONS.md#43-每轮备份) → [门禁](OPEN_SOURCE_BASELINE.md#4-门禁说明) |
 | 加/改接口 | `API_SPEC.md` → `DATA_MODEL.md`（若有表变动）→ `ARCHITECTURE.md` §3 |
 | 改表结构 | `DATA_MODEL.md` → `ARCHITECTURE.md` §5（若涉及状态）→ 迁移规范 §13 |
 | 动 Collector | [两台设备的例子](learning-notes/001-asyncio-tcp-framing.md#两台设备共用一个出口) → [DEC-024](ARCHITECTURE.md#414-入站端点归属) → [登记契约](API_SPEC.md#41-接入端点管理) → [端点归属验收](TEST_PLAN.md#端点归属验收)。分帧见 ARCHITECTURE §4.1 和 TC-COL-003~007 |
@@ -99,20 +102,20 @@ AGENTS.md（规则）
 
 | 文档 | 版本 | 状态 | 覆盖阶段 | 最后更新 |
 |---|---|---|---|---|
-| README.md | V1.26 | 部分实现（P1 开发准备） | 全局 | 2026-12-27 |
-| AGENTS.md | V2.5 | 部分实现（协作规则生效） | 全局 | 2026-12-24 |
-| CONTRIBUTING.md | V1.14 | 部分实现 | 全局 | 2026-12-27 |
-| CHANGELOG.md | V1.30 | 部分实现 | 全局 | 2026-12-27 |
+| README.md | V1.27 | 部分实现（P1 开发准备） | 全局 | 2026-12-27 |
+| AGENTS.md | V2.6 | 部分实现（协作规则生效） | 全局 | 2026-12-27 |
+| CONTRIBUTING.md | V1.15 | 部分实现 | 全局 | 2026-12-27 |
+| CHANGELOG.md | V1.31 | 部分实现 | 全局 | 2026-12-27 |
 | SECURITY.md | V1.14 | 部分实现（报告流程与安全基线） | 全局 | 2026-12-26 |
-| docs/INDEX.md | V1.60 | 部分实现 | 全局 | 2026-12-27 |
+| docs/INDEX.md | V1.61 | 部分实现 | 全局 | 2026-12-27 |
 | PROJECT_CHARTER.md | V1.12 | 部分实现（项目定位生效） | 全局 | 2026-12-16 |
-| CONVENTIONS.md | V1.1 | 部分实现（命名唯一来源） | 全局 | 2026-12-16 |
-| OPEN_SOURCE_BASELINE.md | V1.17 | 部分实现（基础 CI 已通过，后台仍有余项） | 全局 | 2026-12-27 |
+| CONVENTIONS.md | V1.2 | 部分实现（命名唯一来源） | 全局 | 2026-12-27 |
+| OPEN_SOURCE_BASELINE.md | V1.18 | 部分实现（基础 CI 已通过，后台仍有余项） | 全局 | 2026-12-27 |
 | PRODUCT_PLAN.md | V1.19 | 部分实现（需求基线，§15 已停用） | 全局 | 2026-12-27 |
 | ARCHITECTURE.md | V1.35 | 部分实现（P0 骨架，DEC-029 已登记） | P0–P8 | 2026-12-27 |
 | DATA_MODEL.md | V1.15 | 设计草案（未实现） | P1–P8 | 2026-12-16 |
 | API_SPEC.md | V1.25 | 部分实现（探针、请求追踪、通用错误和校验详情已在进程内验证） | P0–P7 | 2026-12-26 |
-| DEVELOPMENT_PLAN.md | V1.58 | 部分实现（下一项 P1-01，P0.6-07 排至 P8） | P0–P8 | 2026-12-27 |
+| DEVELOPMENT_PLAN.md | V1.59 | 部分实现（下一项 P1-01，P0.6-07 排至 P8） | P0–P8 | 2026-12-27 |
 | TEST_PLAN.md | V1.53 | 部分实现（已有 P0 单测、独立 PostgreSQL 和基础 CI 记录，07 已预检，P8 恢复） | P0–P8 | 2026-12-27 |
 | DEPENDENCIES.md | V1.35 | 部分实现（P0 依赖已引入，P1+ 计划中） | P0–P8 | 2026-12-27 |
 | P0_BASELINE.md | V1.33 | 部分实现（P0-05、09 已验，P0-04 未结） | P0 | 2026-12-27 |
@@ -136,12 +139,23 @@ AGENTS.md（规则）
 | deploy/README.md | V1.11 | 部分实现 | P0–P8 | 2026-12-27 |
 | scripts/README.md | V1.10 | 部分实现（受控通过 10/10，实际启动待验） | P0–P8 | 2026-12-27 |
 | sample-data/README.md | V1.1 | 设计草案（未实现） | P3–P8 | 2026-12-14 |
-| learning-notes/README.md | V1.35 | 部分实现（28 课与 5 篇设计专题，另 4 篇待写） | 全局 | 2026-12-27 |
-| learning-notes/001-asyncio-tcp-framing.md | V1.3 | 设计草案（未实现） | P2、P3、P6 | 2026-12-24 |
-| learning-notes/002-redis-streams-reliability.md | V1.8 | 设计草案（未实现） | P3–P8 | 2026-12-24 |
-| learning-notes/003-parser-template-versioning.md | V1.5 | 设计草案（未实现） | P4、P5 | 2026-12-24 |
-| learning-notes/004-refresh-token-rotation.md | V1.3 | 设计草案（未实现） | P1 | 2026-12-24 |
-| learning-notes/009-postgresql-indexes-and-partitioning.md | V1.1 | 设计草案（未实现） | P3–P8 | 2026-12-24 |
+| learning-notes/README.md | V1.36 | 部分实现（学习地图、28 节导读与 5 篇设计专题，另 4 篇待写） | 全局 | 2026-12-27 |
+| [learning-notes/p0-6/001-test-targets.md](learning-notes/p0-6/001-test-targets.md) | V1.0 | 部分实现（测试环境与数据库连接） | P0.6-06-A | 2026-12-27 |
+| [learning-notes/p0-6/002-transaction-rollback.md](learning-notes/p0-6/002-transaction-rollback.md) | V1.0 | 部分实现（请求事务与回滚） | P0.6-06-A | 2026-12-27 |
+| [learning-notes/p0-6/003-commit-and-concurrency.md](learning-notes/p0-6/003-commit-and-concurrency.md) | V1.0 | 部分实现（真实提交与并发） | P0.6-06-A | 2026-12-27 |
+| [learning-notes/p0-6/004-test-coverage.md](learning-notes/p0-6/004-test-coverage.md) | V1.0 | 部分实现（测试覆盖率） | P0.6-06-A | 2026-12-27 |
+| [learning-notes/p0-6/005-request-tracing.md](learning-notes/p0-6/005-request-tracing.md) | V1.0 | 部分实现（API 健康检查与请求追踪） | P0.6-06-B | 2026-12-27 |
+| [learning-notes/p0-6/006-safe-logging.md](learning-notes/p0-6/006-safe-logging.md) | V1.0 | 部分实现（运行日志与脱敏） | P0.6-06-B | 2026-12-27 |
+| [learning-notes/p0-6/007-api-errors.md](learning-notes/p0-6/007-api-errors.md) | V1.0 | 部分实现（表单校验与错误响应） | P0.6-06-B | 2026-12-27 |
+| [learning-notes/p0-6/008-server-lifecycle.md](learning-notes/p0-6/008-server-lifecycle.md) | V1.0 | 部分实现（服务启停与 HTTP 响应） | P0.6-06-B | 2026-12-27 |
+| [learning-notes/p0-6/009-dev-startup.md](learning-notes/p0-6/009-dev-startup.md) | V1.0 | 部分实现（配置与开发启动） | P0.6-06-C | 2026-12-27 |
+| [learning-notes/p0-6/010-docker-engine.md](learning-notes/p0-6/010-docker-engine.md) | V1.0 | 部分实现（Docker 引擎预检） | P0.6-07 | 2026-12-27 |
+| [learning-notes/p1/001-users-tenants.md](learning-notes/p1/001-users-tenants.md) | V1.0 | 设计草案（未实现）（用户与租户建表） | P1-01 | 2026-12-27 |
+| learning-notes/001-asyncio-tcp-framing.md | V1.4 | 设计草案（未实现） | P2、P3、P6 | 2026-12-27 |
+| learning-notes/002-redis-streams-reliability.md | V1.9 | 设计草案（未实现） | P3–P8 | 2026-12-27 |
+| learning-notes/003-parser-template-versioning.md | V1.6 | 设计草案（未实现） | P4、P5 | 2026-12-27 |
+| learning-notes/004-refresh-token-rotation.md | V1.4 | 设计草案（未实现） | P1 | 2026-12-27 |
+| learning-notes/009-postgresql-indexes-and-partitioning.md | V1.2 | 设计草案（未实现） | P3–P8 | 2026-12-27 |
 
 状态只有三种取值：**设计草案（未实现）** / **部分实现** / **已实现（与代码一致）**。状态必须诚实——代码没有的功能不得标"已实现"。
 
@@ -185,7 +199,8 @@ PRODUCT_PLAN.md（产品范围）
 | `OPEN-0XX` | 待决事项 | 分散在各文档末尾，`DEVELOPMENT_PLAN.md` §2 汇总 | 定稿后 → 转为 `DEC` → 从 `OPEN` 表删除 |
 | `TC-<模块>-<nn>` | 测试用例 | `TEST_PLAN.md` | 编号不复用 |
 | `DR-<nn>` | 故障演练剧本 | `TEST_PLAN.md` §5 | |
-| `NNN-<主题>` | 学习笔记 | `learning-notes/` | 顺序递增 |
+| `NNN-<主题>` | 设计专题 | `learning-notes/` | 按专题编号查找 |
+| `<阶段>/NNN-<模块>` | 阶段导读 | [学习地图](learning-notes/README.md) | 按 [CONVENTIONS §2](CONVENTIONS.md#2-文件与目录命名) 在阶段内编号，小节用任务号和问题定位 |
 
 **已登记的 `OPEN` 项剩余 0 条**　原 11 项均已定稿。[跨模块联合终审](DEVELOPMENT_PLAN.md#跨模块联合终审)列出 17 项建议。第 01 项在独立 PostgreSQL 上通过[分权验证](TEST_PLAN.md#81-后端pytest)，Compose 仍待验。TC-DB-003～006 已验证模式 A 的外层回滚、会话提交、保存点恢复与越界保护。TC-DB-007～009 已验证模式 B 提交、回滚、锁竞争、超时与并行隔离。TC-DB-010 已验证清理归属与应用子进程中断后的回收。[后端分层覆盖率](TEST_PLAN.md#后端分层覆盖率)已验，P0-05 完成。06-B 的[就绪探针](TEST_PLAN.md#就绪探针单元验证)、[请求 ID 校验](TEST_PLAN.md#请求编号验证)、[追踪隔离](TEST_PLAN.md#请求追踪隔离验证)、[日志字段过滤](TEST_PLAN.md#日志字段过滤验证)、[输入边界](TEST_PLAN.md#日志输入边界验证)、[管理接口错误](TEST_PLAN.md#管理接口错误验证)、[过滤失败](TEST_PLAN.md#过滤失败验证)和[输出失败与标准日志](TEST_PLAN.md#日志输出验证)已通过进程内测试。[四进程启停与配置故障](TEST_PLAN.md#独立进程启停验证)和 [Uvicorn HTTP 输出](TEST_PLAN.md#http-输出验证)已验。06-B 通过 11/11 项，P0-09 已完成。06-C [凭证配置预检](TEST_PLAN.md#开发凭证验证)、[参数及工具预检](TEST_PLAN.md#启动预检验证)、[容器健康复核](TEST_PLAN.md#容器健康验证)与[分阶段启动和 API 就绪](TEST_PLAN.md#分阶段启动验证)及[资源与中断验证](TEST_PLAN.md#资源与中断验证)受控通过 10/10。P0.6 进度 6/7，07 已[复验候选版本](TEST_PLAN.md#第五十轮环境预检)，首次临时目录待核验。完整部署与平台实测排至 P8，不阻塞 P1-01。实施与验收进度见[开发计划](DEVELOPMENT_PLAN.md)。
 
@@ -213,6 +228,7 @@ PRODUCT_PLAN.md（产品范围）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-27 | V1.61 | 登记 P0.6、P1 模块导读与学习交接模板，保留专题编号。 |
 | 2026-12-27 | V1.60 | 登记 P1-01 交接、P8 部署补验时点与第二十八课。 |
 | 2026-12-27 | V1.59 | 登记 07 前置复验、部署阻塞和第二十七课。 |
 | 2026-12-27 | V1.58 | 登记 06 受控验收完成、07 前置工作与第二十六课。 |
