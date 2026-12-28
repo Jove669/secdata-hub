@@ -9,6 +9,10 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -74,5 +78,22 @@ def test_metadata_naming_convention_is_complete() -> None:
 
 
 def test_no_business_tables_registered_in_p0() -> None:
-    """P0 不得注册任何业务表；出现即说明越界实现了后续阶段。"""
-    assert list(Base.metadata.tables) == []
+    """在全新解释器中走原来的 P0 导入路径，避免其他测试注册模型后污染基线。"""
+    subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-B",
+            "-c",
+            """
+import sys
+sys.path.insert(0, sys.argv[1])
+from app.core.config import Settings, get_settings
+from app.models import Base
+assert list(Base.metadata.tables) == []
+""",
+            str(Path(__file__).resolve().parents[2]),
+        ],
+        check=True,
+        timeout=15,
+    )

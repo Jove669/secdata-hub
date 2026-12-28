@@ -1,8 +1,8 @@
 # 文档地图与索引
 
-> 文档版本：V1.61
+> 文档版本：V1.62
 > 文档状态：部分实现
-> 最后更新：2026-12-27
+> 最后更新：2026-12-28
 > 上级索引：[README.md](../README.md)　｜　AI 规则：[AGENTS.md](../AGENTS.md)
 
 **这份文件解决的问题**：仓库里有一堆文档时，人和 AI 都会花大量时间猜"该看哪一份、哪一份才是最新的"。这里定义**每份文档的唯一职责**、阅读顺序、以及"改了什么代码要同步哪份文档"。
@@ -72,7 +72,7 @@ AGENTS.md（规则）
 
 每个新会话先核对当前阶段、阻塞和已确认范围，按[当前任务查终审事项](DEVELOPMENT_PLAN.md#按任务查终审事项)。专项内容按 §2.3 选读，协作规则见 [AGENTS.md](../AGENTS.md)。
 
-**下一项**　[按 P1-01 开发交接开始](DEVELOPMENT_PLAN.md#下一轮开发交接)，先做用户和租户表。P0.6-07 保留待验，P8 开头按[分版本验证](TEST_PLAN.md#分版本验证)恢复。
+**下一项**　[继续 P1-01](DEVELOPMENT_PLAN.md#下一轮开发交接)，建角色与权限表。用户和租户已通过[0002 迁移验证](TEST_PLAN.md#用户与租户迁移验证)，导读见[锁定约束](learning-notes/p1/001-users-tenants.md#为什么锁定用户要同时改三个字段)。P0.6-07 保留待验，P8 开头按[分版本验证](TEST_PLAN.md#分版本验证)恢复。
 
 ### 2.3 单任务场景
 
@@ -102,21 +102,21 @@ AGENTS.md（规则）
 
 | 文档 | 版本 | 状态 | 覆盖阶段 | 最后更新 |
 |---|---|---|---|---|
-| README.md | V1.27 | 部分实现（P1 开发准备） | 全局 | 2026-12-27 |
+| README.md | V1.28 | 部分实现（P1 开发中） | 全局 | 2026-12-28 |
 | AGENTS.md | V2.6 | 部分实现（协作规则生效） | 全局 | 2026-12-27 |
 | CONTRIBUTING.md | V1.15 | 部分实现 | 全局 | 2026-12-27 |
 | CHANGELOG.md | V1.31 | 部分实现 | 全局 | 2026-12-27 |
 | SECURITY.md | V1.14 | 部分实现（报告流程与安全基线） | 全局 | 2026-12-26 |
-| docs/INDEX.md | V1.61 | 部分实现 | 全局 | 2026-12-27 |
+| docs/INDEX.md | V1.62 | 部分实现 | 全局 | 2026-12-28 |
 | PROJECT_CHARTER.md | V1.12 | 部分实现（项目定位生效） | 全局 | 2026-12-16 |
 | CONVENTIONS.md | V1.2 | 部分实现（命名唯一来源） | 全局 | 2026-12-27 |
 | OPEN_SOURCE_BASELINE.md | V1.18 | 部分实现（基础 CI 已通过，后台仍有余项） | 全局 | 2026-12-27 |
 | PRODUCT_PLAN.md | V1.19 | 部分实现（需求基线，§15 已停用） | 全局 | 2026-12-27 |
 | ARCHITECTURE.md | V1.35 | 部分实现（P0 骨架，DEC-029 已登记） | P0–P8 | 2026-12-27 |
-| DATA_MODEL.md | V1.15 | 设计草案（未实现） | P1–P8 | 2026-12-16 |
+| DATA_MODEL.md | V1.16 | 部分实现（0002 用户与租户） | P1–P8 | 2026-12-28 |
 | API_SPEC.md | V1.25 | 部分实现（探针、请求追踪、通用错误和校验详情已在进程内验证） | P0–P7 | 2026-12-26 |
-| DEVELOPMENT_PLAN.md | V1.59 | 部分实现（下一项 P1-01，P0.6-07 排至 P8） | P0–P8 | 2026-12-27 |
-| TEST_PLAN.md | V1.53 | 部分实现（已有 P0 单测、独立 PostgreSQL 和基础 CI 记录，07 已预检，P8 恢复） | P0–P8 | 2026-12-27 |
+| DEVELOPMENT_PLAN.md | V1.60 | 部分实现（P1-01 进行中，P0.6-07 排至 P8） | P0–P8 | 2026-12-28 |
+| TEST_PLAN.md | V1.54 | 部分实现（P1-01 首批迁移已验，部署待验） | P0–P8 | 2026-12-28 |
 | DEPENDENCIES.md | V1.35 | 部分实现（P0 依赖已引入，P1+ 计划中） | P0–P8 | 2026-12-27 |
 | P0_BASELINE.md | V1.33 | 部分实现（P0-05、09 已验，P0-04 未结） | P0 | 2026-12-27 |
 | adr/ADR-001 | V1.3 | 设计草案（未实现） | P1、P8 | 2026-12-14 |
@@ -124,14 +124,14 @@ AGENTS.md（规则）
 | adr/ADR-003 | V1.4 | 设计草案（未实现） | P1–P7 | 2026-12-16 |
 | adr/ADR-004 | V1.14 | 部分实现（已验证探针、启停和 HTTP 日志） | P0.6–P8 | 2026-12-27 |
 | adr/ADR-005 | V1.1 | 设计草案（未实现） | P1–P8 | 2026-12-14 |
-| adr/ADR-006 | V1.12 | 部分实现（已验证独立实例分权、模式 A/B、并行隔离与中断回收，模式 C 待验） | P0.6–P8 | 2026-12-26 |
+| adr/ADR-006 | V1.13 | 部分实现（已验证分权、模式 A/B、并行隔离、中断回收及模式 C 的 0002 迁移） | P0.6–P8 | 2026-12-28 |
 | adr/ADR-007 | V1.9 | 部分实现（已验进程内日志、独立启停和 HTTP 输出） | P0.6–P8 | 2026-12-26 |
 | adr/ADR-008 | V1.5 | 部分实现（受控通过 10/10，实际启动待验） | P0.6、P8 | 2026-12-27 |
 | adr/ADR-009 | V1.0 | 设计草案（未实现） | P3–P8 | 2026-12-15 |
 | adr/ADR-010 | V1.2 | 设计草案（未实现） | P4、P5 | 2026-12-16 |
 | adr/ADR-011 | V1.0 | 设计草案（未实现） | P4、P5 | 2026-12-16 |
 | adr/ADR-012 | V1.0 | 设计草案（未实现） | P5–P7 | 2026-12-16 |
-| backend/README.md | V1.38 | 部分实现 | P0–P8 | 2026-12-27 |
+| backend/README.md | V1.39 | 部分实现 | P0–P8 | 2026-12-28 |
 | frontend/README.md | V1.14 | 部分实现 | P0–P7 | 2026-12-27 |
 | collector/README.md | V1.7 | 部分实现 | P0–P8 | 2026-12-24 |
 | processor/README.md | V1.7 | 部分实现 | P0–P8 | 2026-12-24 |
@@ -139,7 +139,7 @@ AGENTS.md（规则）
 | deploy/README.md | V1.11 | 部分实现 | P0–P8 | 2026-12-27 |
 | scripts/README.md | V1.10 | 部分实现（受控通过 10/10，实际启动待验） | P0–P8 | 2026-12-27 |
 | sample-data/README.md | V1.1 | 设计草案（未实现） | P3–P8 | 2026-12-14 |
-| learning-notes/README.md | V1.36 | 部分实现（学习地图、28 节导读与 5 篇设计专题，另 4 篇待写） | 全局 | 2026-12-27 |
+| learning-notes/README.md | V1.37 | 部分实现（学习地图、29 节导读与 5 篇设计专题，另 4 篇待写） | 全局 | 2026-12-28 |
 | [learning-notes/p0-6/001-test-targets.md](learning-notes/p0-6/001-test-targets.md) | V1.0 | 部分实现（测试环境与数据库连接） | P0.6-06-A | 2026-12-27 |
 | [learning-notes/p0-6/002-transaction-rollback.md](learning-notes/p0-6/002-transaction-rollback.md) | V1.0 | 部分实现（请求事务与回滚） | P0.6-06-A | 2026-12-27 |
 | [learning-notes/p0-6/003-commit-and-concurrency.md](learning-notes/p0-6/003-commit-and-concurrency.md) | V1.0 | 部分实现（真实提交与并发） | P0.6-06-A | 2026-12-27 |
@@ -150,7 +150,7 @@ AGENTS.md（规则）
 | [learning-notes/p0-6/008-server-lifecycle.md](learning-notes/p0-6/008-server-lifecycle.md) | V1.0 | 部分实现（服务启停与 HTTP 响应） | P0.6-06-B | 2026-12-27 |
 | [learning-notes/p0-6/009-dev-startup.md](learning-notes/p0-6/009-dev-startup.md) | V1.0 | 部分实现（配置与开发启动） | P0.6-06-C | 2026-12-27 |
 | [learning-notes/p0-6/010-docker-engine.md](learning-notes/p0-6/010-docker-engine.md) | V1.0 | 部分实现（Docker 引擎预检） | P0.6-07 | 2026-12-27 |
-| [learning-notes/p1/001-users-tenants.md](learning-notes/p1/001-users-tenants.md) | V1.0 | 设计草案（未实现）（用户与租户建表） | P1-01 | 2026-12-27 |
+| [learning-notes/p1/001-users-tenants.md](learning-notes/p1/001-users-tenants.md) | V1.1 | 部分实现（用户与租户建表） | P1-01 | 2026-12-28 |
 | learning-notes/001-asyncio-tcp-framing.md | V1.4 | 设计草案（未实现） | P2、P3、P6 | 2026-12-27 |
 | learning-notes/002-redis-streams-reliability.md | V1.9 | 设计草案（未实现） | P3–P8 | 2026-12-27 |
 | learning-notes/003-parser-template-versioning.md | V1.6 | 设计草案（未实现） | P4、P5 | 2026-12-27 |
@@ -228,6 +228,7 @@ PRODUCT_PLAN.md（产品范围）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-28 | V1.62 | P1-01 完成首批两表及模式 C 的 0002 验证，登记锁定约束导读。 |
 | 2026-12-27 | V1.61 | 登记 P0.6、P1 模块导读与学习交接模板，保留专题编号。 |
 | 2026-12-27 | V1.60 | 登记 P1-01 交接、P8 部署补验时点与第二十八课。 |
 | 2026-12-27 | V1.59 | 登记 07 前置复验、部署阻塞和第二十七课。 |

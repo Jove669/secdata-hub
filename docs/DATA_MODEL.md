@@ -1,8 +1,8 @@
 # SecData Hub 数据库详细设计
 
-> 文档版本：V1.15
-> 文档状态：设计草案（未实现）
-> 最后更新：2026-12-16
+> 文档版本：V1.16
+> 文档状态：部分实现
+> 最后更新：2026-12-28
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　实体来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 9 章
 
 本文件是数据库的**唯一详细依据**。任何表结构变更（字段、类型、约束、索引、枚举值）都必须：先改本文件 → 再写 Alembic 迁移 → 迁移版本号回填到本文件对应的表说明。
@@ -71,6 +71,8 @@ erDiagram
 
 ### 3.1 `users`
 
+引入及最后变更为 [0002](../backend/migrations/versions/0002_users_tenants.py)。用户名与邮箱各由唯一约束建立索引，多个空邮箱允许共存。全局身份通过 §4.2 关联租户。
+
 | 字段 | 类型 | 约束 | 说明 |
 |---|---|---|---|
 | id | uuid | PK | |
@@ -88,7 +90,7 @@ erDiagram
 | created_at / updated_at | timestamptz | NOT NULL DEFAULT now() | |
 | deleted_at | timestamptz | NULL | 软删除，不允许物理删除有审计记录的用户 |
 
-表级 CHECK 保证 `locked` 时 `locked_at IS NOT NULL` 且计数为 5，其余状态 `locked_at IS NULL` 且计数小于 5。认证版本校验和状态机见 [架构 §5.3、§9.1](ARCHITECTURE.md)。本节与 §3.4、§4.2、§9.1 的变更属于 P1-01 迁移设计，尚无业务迁移版本。
+表级 CHECK `ck_users_lock_state` 保证 `locked` 时 `locked_at IS NOT NULL` 且计数为 5，其余状态 `locked_at IS NULL` 且计数小于 5。认证版本递增与自动锁定由后续服务负责，见 [架构 §5.3、§9.1](ARCHITECTURE.md)。§3.4、§4.2、§9.1 尚未迁移。
 
 ### 3.2 `roles` / `permissions`
 
@@ -203,6 +205,8 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 ## 4. 租户域
 
 ### 4.1 `tenants`
+
+引入及最后变更为 [0002](../backend/migrations/versions/0002_users_tenants.py)。编码由唯一约束建立索引。两表的 `updated_at` 插入时默认取数据库时间，ORM 更新时生成 `now()`，原生 SQL 更新需显式维护。
 
 | 字段 | 类型 | 约束 | 说明 |
 |---|---|---|---|
@@ -870,6 +874,7 @@ ALTER TABLE device_endpoints
 
 | 日期 | 版本 | 变更 | 关联迁移 |
 |---|---|---|---|
+| 2026-12-28 | V1.16 | P1-01 用户与租户的字段、时间类型、唯一及状态约束落地 | 0002 |
 | 2026-12-16 | V1.15 | DEC-029 收敛隔离处置状态、时间与清理约束 | 无（P5-08、P6-10 待实施） |
 | 2026-12-16 | V1.14 | DEC-028 登记发布者、部分唯一索引、触发器与权限 | 无（P4-01 待实施） |
 | 2026-12-16 | V1.13 | DEC-027 拆出绑定历史与原始行引用 | 无（P4-01 待实施） |

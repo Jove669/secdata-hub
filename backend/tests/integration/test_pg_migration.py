@@ -1,0 +1,222 @@
+"""P1-01 模式 C。仅在一次性空库运行真实迁移，禁止传入已有数据库地址。"""
+
+import asyncio
+import json
+import os
+import subprocess
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import UUID
+
+import asyncpg
+import pytest
+from sqlalchemy import URL
+from sqlalchemy.dialects.postgresql import dialect
+
+from app.models import Base, register_models
+from tests.conftest import requires_integration
+from tests.pg_identity import IdentityError
+from tests.pg_migration import check_schema
+from tests.pg_sandbox import _Allocation, _managed_postgres, _session
+
+pytestmark = [pytest.mark.integration, requires_integration]
+
+
+@pytest.fixture
+def allocation(pg_bin: Path):
+    with _managed_postgres(pg_bin, case="mode_c") as owner:
+        assert not owner.sandbox.passwords
+        yield owner
+    assert owner.state == "released"
+    assert not owner.record.parent.exists()
+
+
+def _registered(owner: _Allocation) -> str:
+    owner._check_record("created")
+    db = owner.sandbox
+    if (
+        owner.created["case"] != "mode_c"
+        or owner.created["port"] != db.port
+        or owner.created["cluster"] != db.target.cluster_name
+        or owner.created["target"] != db.target.model_dump()
+        or not owner.migration_password
+    ):
+        raise IdentityError("migration_registration")
+    return owner.migration_password
+
+
+def _migrate(owner, expected, action, revision, *, error=None):
+    secret = _registered(owner)
+    db = owner.sandbox
+    target = db.target.model_dump()
+    if error == "database_ok":
+        # 只改子进程预期 OID，连接仍指向本轮独占的库。
+        target["database_oid"] += 1
+    url = URL.create(
+        "postgresql+asyncpg", "qa_migrate", secret, "127.0.0.1", db.port, db.target.database
+    )
+    keep = {"SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "PATH", "COMSPEC", "LANG"}
+    env = {k: v for k, v in os.environ.items() if k.upper() in keep}
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])
+    env["MIGRATION_DATABASE_URL"] = url.render_as_string(hide_password=False)
+    request = dict(
+        target=target,
+        expected=expected,
+        action=action,
+        revision=revision,
+        interrupt=error == "ddl_interrupted",
+    )
+    result = subprocess.run(
+        [sys.executable, "-B", "-m", "tests.pg_migration"],
+        input=json.dumps(request).encode(),
+        env=env,
+        capture_output=True,
+        timeout=30,
+    )
+    # 不在断言中展开整个子进程结果，避免意外暴露连接串。
+    if secret.encode() in result.stdout + result.stderr:
+        pytest.fail("迁移输出包含凭证", pytrace=False)
+    if error:
+        assert result.returncode == 1
+        assert result.stderr.strip().endswith(b"[migrate] online_migration_failed")
+        assert result.stdout.strip() == error.encode()
+    else:
+        assert result.returncode == 0
+        assert result.stdout.strip() == b"migrated"
+
+
+async def _inspect(owner: _Allocation, expected: str, *, exercise_writes: bool = False):
+    secret = await asyncio.to_thread(_registered, owner)
+    db = owner.sandbox
+    async with _session(
+        db.port, db.target.database, "qa_migrate", {"qa_migrate": secret}, db.target.cluster_name
+    ) as conn:
+        await check_schema(conn, db.target, expected)
+        if expected == "0002":
+            async with conn.transaction(readonly=True):
+                await _columns(conn)
+            if not exercise_writes:
+                return
+            # 使用合成值验证约束，整组写入回滚，第二次升级仍从空表开始。
+            transaction = conn.transaction()
+            await transaction.start()
+            try:
+                await _writes(conn)
+            finally:
+                await transaction.rollback()
+
+
+async def _columns(conn):
+    register_models()
+    for table in Base.metadata.tables.values():
+        rows = await conn.fetch(
+            """
+            SELECT attname, format_type(atttypid, atttypmod), attnotnull
+            FROM pg_attribute WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped
+        """,
+            table.name,
+        )
+        assert {r[0]: (r[1], r[2]) for r in rows} == {
+            c.name: (
+                c.type.compile(dialect=dialect()).lower().replace("varchar", "character varying"),
+                not c.nullable,
+            )
+            for c in table.columns
+        }
+        names = await conn.fetch(
+            "SELECT conname FROM pg_constraint WHERE conrelid = $1::regclass AND convalidated",
+            table.name,
+        )
+        assert {row[0] for row in names} == {c.name for c in table.constraints}
+
+
+async def _writes(conn):
+    user = await conn.fetchrow("""
+        INSERT INTO users(username, password_hash) VALUES ('learner', 'fixture')
+        RETURNING id, created_at, updated_at, status, failed_login_count, locked_at,
+                  must_change_password, auth_version, is_platform_admin
+    """)
+    tenant = await conn.fetchrow("""
+        INSERT INTO tenants(code, name) VALUES ('lab', 'Lab') RETURNING id, created_at,
+            updated_at, status, timezone
+    """)
+    for row in (user, tenant):
+        assert isinstance(row["id"], UUID)
+        assert row["created_at"] == row["updated_at"]
+        assert row["created_at"].tzinfo == UTC
+    assert tuple(user)[3:] == ("active", 0, None, True, 1, False)
+    assert tuple(tenant)[3:] == ("active", "Asia/Shanghai")
+    await conn.execute("""
+        INSERT INTO users(username, password_hash) VALUES ('second', 'fixture');
+        UPDATE users SET email='a@example.invalid', failed_login_count=4 WHERE username='learner';
+    """)
+    for sql, constraint in [
+        ("UPDATE users SET username='learner' WHERE username='second'", "uq_users_username"),
+        ("UPDATE users SET email='a@example.invalid' WHERE username='second'", "uq_users_email"),
+        ("INSERT INTO tenants(code,name) VALUES ('lab','Other')", "uq_tenants_code"),
+        ("UPDATE tenants SET status='locked'", "ck_tenants_status"),
+        ("UPDATE users SET status='archived'", "ck_users_status"),
+        ("UPDATE users SET auth_version=0", "ck_users_auth_version"),
+        ("UPDATE users SET failed_login_count=-1", "ck_users_failed_login_count"),
+        ("UPDATE users SET failed_login_count=5 WHERE username='learner'", "ck_users_lock_state"),
+        ("UPDATE users SET locked_at=now()", "ck_users_lock_state"),
+        ("UPDATE users SET status='locked', failed_login_count=5", "ck_users_lock_state"),
+        (
+            "UPDATE users SET status='locked', locked_at=now() WHERE username='learner'",
+            "ck_users_lock_state",
+        ),
+    ]:
+        # 每个反例用独立保存点，失败后恢复现场，不能把上一次错误算作本次拒绝。
+        with pytest.raises(asyncpg.IntegrityConstraintViolationError) as caught:
+            async with conn.transaction():
+                await conn.execute(sql)
+        assert caught.value.constraint_name == constraint
+        assert caught.value.sqlstate == ("23505" if constraint.startswith("uq_") else "23514")
+    assert await conn.fetchrow("""
+        SELECT status, failed_login_count, locked_at FROM users WHERE username='learner'
+    """) == ("active", 4, None)
+    locked = await conn.fetchrow("""
+        UPDATE users SET status='locked', failed_login_count=5,
+            locked_at='2026-12-28 16:00:00+08' WHERE username='learner'
+        RETURNING status, failed_login_count, locked_at
+    """)
+    assert locked == ("locked", 5, datetime(2026, 12, 28, 8, tzinfo=UTC))
+    await conn.execute("""
+        UPDATE users SET status='disabled', failed_login_count=0, locked_at=NULL;
+        UPDATE tenants SET status='disabled';
+        UPDATE tenants SET status='archived';
+    """)
+
+
+def test_round_trip(allocation):
+    expected = "empty"
+    for action, revision, after in [
+        ("upgrade", "head", "0002"),
+        ("downgrade", "0001", "0001"),
+        ("downgrade", "base", "base"),
+        ("upgrade", "head", "0002"),
+    ]:
+        _migrate(allocation, expected, action, revision)
+        asyncio.run(_inspect(allocation, after, exercise_writes=True))
+        expected = after
+
+
+@pytest.mark.parametrize("error", ["database_ok", "unexpected_objects", "ddl_interrupted"])
+def test_upgrade_stops_without_partial_tables(allocation, error):
+    expected = "0001" if error == "unexpected_objects" else "empty"
+    _migrate(allocation, expected, "upgrade", "head", error=error)
+    asyncio.run(_inspect(allocation, "empty"))
+
+
+def test_interrupted_downgrade_restores_both_tables(allocation):
+    _migrate(allocation, "empty", "upgrade", "head")
+    _migrate(allocation, "0002", "downgrade", "0001", error="ddl_interrupted")
+    asyncio.run(_inspect(allocation, "0002"))
+
+
+def test_wrong_revision_stops_before_upgrade(allocation):
+    _migrate(allocation, "empty", "upgrade", "0001")
+    # 版本表存在时，base 与 0001 的对象名相同。必须再查版本行。
+    _migrate(allocation, "base", "upgrade", "head", error="unexpected_revision")
+    asyncio.run(_inspect(allocation, "0001"))

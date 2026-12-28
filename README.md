@@ -1,8 +1,8 @@
 # SecData Hub
 
-> 文档版本：V1.27
+> 文档版本：V1.28
 > 文档状态：部分实现
-> 最后更新：2026-12-27
+> 最后更新：2026-12-28
 > 上级索引：[文档地图](docs/INDEX.md)
 
 跟项目学习时，从[学习地图](docs/learning-notes/README.md#每轮怎么学)打开本轮导读。
@@ -17,10 +17,10 @@
 
 > **English**: A multi-tenant security-log ingestion and normalization platform built as a **portfolio project** — demonstrating engineering process (requirement breakdown, module boundaries, reliability, testing, documentation) rather than commercial readiness. Asynchronous FastAPI + PostgreSQL + Redis Streams, four cooperating processes, single-machine Docker Compose deployment.
 
-> **下一步是 [P1-01 用户与租户表](docs/DEVELOPMENT_PLAN.md#下一轮开发交接)，业务代码尚未开始。** P0.6 保持 6/7，完整部署与平台验收安排在 P8 开头。
+> **P1 已开始。** [用户与租户表](docs/TEST_PLAN.md#用户与租户迁移验证)已通过独立 PostgreSQL 16 验证，下一步是[角色与权限表](docs/DEVELOPMENT_PLAN.md#下一轮开发交接)。P0.6 保持 6/7，完整部署与平台验收安排在 P8 开头。
 > 已交付后端探针、异步 DB/Redis 基础设施、Alembic 空基线、前端骨架和三个数据面进程入口。已核实 [PR 与主分支基础 CI 均通过](docs/TEST_PLAN.md#83-ci)。
 > [测试库隔离](docs/TEST_PLAN.md#数据库隔离验收)已部分实现，独立 PostgreSQL 实例已验证分权、回滚和跨连接提交。现有应用日志已通过[字段筛选](docs/TEST_PLAN.md#日志字段过滤验证)和[输入边界](docs/TEST_PLAN.md#日志输入边界验证)单测。[四个进程的启停与配置故障](docs/TEST_PLAN.md#独立进程启停验证)和 [Uvicorn HTTP 日志](docs/TEST_PLAN.md#http-输出验证)已验，代理日志待验。启动脚本已受控验证容器健康和 API 就绪判断，真实启动待验，见[快速开始](#快速开始)。
-> [P0 真实环境验收](docs/TEST_PLAN.md#真实环境验收流程)已完成设计。Compose 起栈、真实 PostgreSQL 迁移、三条集成测试、实际 HTTP 端口、Vite 代理与故障恢复均待实测。
+> [P0 真实环境验收](docs/TEST_PLAN.md#真实环境验收流程)已完成设计。Compose 起栈、P0 历史基线迁移、三条联合探活、实际 HTTP 端口、Vite 代理与故障恢复均待实测。
 > 当前进度以 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) §1 为准，P0 细节见 [docs/P0_BASELINE.md](docs/P0_BASELINE.md)。
 
 ---
@@ -106,7 +106,7 @@ secdata-hub/
 │       └── 009-postgresql-indexes-and-partitioning.md  # 复合索引与游标
 ├── backend/                   # 管理 API（模块化单体）
 │   ├── app/{main.py,api,core,models}
-│   ├── migrations/            # Alembic（0001 空基线）
+│   ├── migrations/            # Alembic（0001 空基线，0002 用户与租户）
 │   └── tests/{unit,integration}
 ├── collector/                 # 接入进程（P0 仅入口）
 ├── processor/                 # 处理进程（P0 仅入口）
@@ -299,6 +299,8 @@ cd frontend && npm install && npm run dev
 | 本地跑门禁 | `./scripts/check.sh`，与 CI 的覆盖差异见 [开源基线 §4](docs/OPEN_SOURCE_BASELINE.md#4-门禁说明) |
 
 ## 变更记录
+
+- 2026-12-28 · V1.28 · 同步 P1 首批业务表与独立迁移验证范围。
 
 - 2026-12-27 · V1.27 · 增加学习地图和按阶段查找模块导读的入口。
 - 2026-12-27 · V1.26 · 更新开发入口，明确业务编码与完整部署验收的先后顺序。

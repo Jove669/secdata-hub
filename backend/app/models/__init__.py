@@ -1,8 +1,4 @@
-"""ORM 模型包。
-
-P0 阶段只导出基类与 Mixin，**没有任何业务表**。
-P1 起按 docs/DATA_MODEL.md 逐表添加，每张表必须与文档字段一致。
-"""
+"""只导入基座时保持 P0 空元数据。需要完整表集合的入口显式注册。"""
 
 from app.models.base import (
     Base,
@@ -11,4 +7,9 @@ from app.models.base import (
     UUIDPrimaryKeyMixin,
 )
 
-__all__ = ["Base", "SoftDeleteMixin", "TimestampMixin", "UUIDPrimaryKeyMixin"]
+__all__ = ["Base", "SoftDeleteMixin", "TimestampMixin", "UUIDPrimaryKeyMixin", "register_models"]
+
+
+def register_models() -> None:
+    """类定义执行时注册到同一份 Base.metadata，重复导入不会重复建表。"""
+    from app.models import tenant, user  # noqa: F401

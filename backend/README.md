@@ -1,13 +1,13 @@
 # backend —— 管理 API
 
-> 文档版本：V1.38
+> 文档版本：V1.39
 > 文档状态：部分实现
-> 最后更新：2026-12-27
+> 最后更新：2026-12-28
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
 
-已实现 FastAPI 探针、异步数据库和 Redis 基础配置及 Alembic 空基线。`/api/v1` 暂无业务路由，P1 起逐步实现。
+已实现 FastAPI 探针、异步数据库与 Redis 基础配置、Alembic 空基线及首批业务表。`/api/v1` 暂无业务路由，P1 起逐步实现。
 
-[下一轮从 P1-01 开始](../docs/DEVELOPMENT_PLAN.md#下一轮开发交接)。先按 DATA_MODEL §1、§3.1、§4.1 实现用户、租户与增量迁移。保留 `0001` 空基线。在线验证先完成独立空库和迁移连接的身份核验，分别检查迁移往返、约束拒绝和资源回收。
+[P1-01](../docs/DEVELOPMENT_PLAN.md#下一轮开发交接) 已在 `0001` 后增加 [0002 用户与租户](migrations/versions/0002_users_tenants.py)。`app.models.register_models()` 注册完整元数据，Alembic 负责改库。直接导入基类仍可验证 P0 空基线。降至 `0001` 会删除两表及其数据。仅在独立空库完成[往返、约束、失败回滚与回收验证](../docs/TEST_PLAN.md#用户与租户迁移验证)。下一步补角色与权限，登录和自动锁定尚未实现。
 
 ## V1 目标职责
 
@@ -121,6 +121,8 @@ P8 开头按[分版本验证](../docs/TEST_PLAN.md#分版本验证)恢复本节�
 见 [DEVELOPMENT_PLAN](../docs/DEVELOPMENT_PLAN.md) 的 P0-02~P0-05、P1~P7。
 
 ## 变更记录
+
+- 2026-12-28 · V1.39 · 记录 P1-01 两表、显式注册入口与回退风险。
 
 - 2026-12-27 · V1.38 · 同步 P1-01 首批模型和部署补验安排。
 - 2026-12-26 · V1.37 · 区分应用与迁移配置、禁止隐式密码回退。

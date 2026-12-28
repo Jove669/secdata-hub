@@ -6,8 +6,6 @@
   （docs/DATA_MODEL.md §13）。
 """
 
-from __future__ import annotations
-
 import asyncio
 from logging.config import fileConfig
 
@@ -18,17 +16,19 @@ from sqlalchemy import pool
 from sqlalchemy.engine import URL, Connection, make_url
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from app.models import Base
+from app.models import Base, register_models
 
 config = context.config
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
+register_models()
 target_metadata = Base.metadata
 
 
 class MigrationSettings(BaseSettings):
+    # Alembic 动态载入本文件，须立即解析 SecretStr，延迟注解会让在线配置无法实例化。
     # 与应用配置隔离，不能从当前目录或上级目录的 .env 自动补齐。
     model_config = SettingsConfigDict(env_file=None, hide_input_in_errors=True)
     migration_database_url: SecretStr
@@ -89,6 +89,11 @@ async def run_migrations_online() -> None:
 
     try:
         async with connectable.connect() as connection:
+            # 模式 C 在即将执行 DDL 的同一连接上核对登记，失败时禁止进入迁移。
+            verify = config.attributes.get("verify_connection")
+            if verify is not None:
+                raw = await connection.get_raw_connection()
+                await verify(raw.driver_connection)
             await connection.run_sync(_do_run_migrations)
     finally:
         await connectable.dispose()

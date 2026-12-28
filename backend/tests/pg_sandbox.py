@@ -30,7 +30,7 @@ _CLIENTS = (
     "qa_schema",
     "qa_cross",
 )
-_Case = Literal["TC-DB-002", "TC-DB-010", "mode_a", "mode_b"]
+_Case = Literal["TC-DB-002", "TC-DB-010", "mode_a", "mode_b", "mode_c"]
 
 
 @dataclass(frozen=True)
@@ -114,7 +114,8 @@ async def _create_target(manager: asyncpg.Connection, cluster: str) -> DatabaseI
     return target
 
 
-async def _prepare(port: int, cluster: str, passwords: dict[str, str], *, check_roles: bool):
+async def _prepare(port: int, cluster: str, passwords: dict[str, str], *, case: _Case):
+    check_roles = case in {"TC-DB-002", "TC-DB-010"}
     control = None
     async with _session(port, "postgres", "qa_init", passwords, cluster) as admin:
         # 角色名来自固定列表，口令由本地随机十六进制生成。禁止从外部传入 SQL。
@@ -156,6 +157,10 @@ async def _prepare(port: int, cluster: str, passwords: dict[str, str], *, check_
     async with _session(port, "qa_run", "qa_manager", passwords, cluster) as owner:
         await verify_identity(owner, target, "qa_manager", "manager")
         await owner.execute("GRANT CREATE ON SCHEMA public TO qa_migrate")
+        if case == "mode_c":
+            # 空库只开放给迁移角色，不预建 sample，也不向应用发放任何身份。
+            await owner.execute("GRANT CONNECT ON DATABASE qa_run TO qa_migrate")
+            return maintenance, Sandbox(target, None, port, {})
         if check_roles:
             await owner.execute("GRANT CREATE ON SCHEMA public TO qa_schema")
             await owner.execute("GRANT TEMP ON DATABASE qa_run TO qa_temp")
@@ -213,6 +218,7 @@ class _Allocation:
     password: str = field(repr=False)
     record: Path
     created: dict
+    migration_password: str | None = field(default=None, repr=False)
     state: str = field(default="created", init=False)
 
     @asynccontextmanager
@@ -321,12 +327,15 @@ def _managed_postgres(bin_dir: Path, *, case: _Case) -> Iterator[_Allocation]:
         "TC-DB-010": "tc010_",
         "mode_a": "mode_a_",
         "mode_b": "mode_b_",
+        "mode_c": "mode_c_",
     }[case]
     cluster = prefix + secrets.token_hex(12)
     root = Path(tempfile.mkdtemp(prefix=cluster + "_"))
     data = root / "data"
     record = root / "allocation.json"
     clients = (*_CLIENTS, "qa_other") if check_roles else ("qa_app",)
+    if case == "mode_c":
+        clients = ()
     passwords = {
         role: secrets.token_hex(24) for role in ("qa_init", "qa_manager", "qa_migrate", *clients)
     }
@@ -368,11 +377,16 @@ def _managed_postgres(bin_dir: Path, *, case: _Case) -> Iterator[_Allocation]:
     allocation = None
     try:
         run(ctl, "-D", data, "-l", root / "server.log", "-w", "-t", "25", "start")
-        maintenance, sandbox = asyncio.run(
-            _prepare(port, cluster, passwords, check_roles=check_roles)
-        )
+        maintenance, sandbox = asyncio.run(_prepare(port, cluster, passwords, case=case))
         created = register("created", sandbox.target)
-        allocation = _Allocation(sandbox, maintenance, passwords["qa_manager"], record, created)
+        allocation = _Allocation(
+            sandbox,
+            maintenance,
+            passwords["qa_manager"],
+            record,
+            created,
+            migration_password=passwords["qa_migrate"] if case == "mode_c" else None,
+        )
         try:
             yield allocation
         finally:
