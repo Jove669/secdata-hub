@@ -1,6 +1,6 @@
 # SecData Hub 数据库详细设计
 
-> 文档版本：V1.19
+> 文档版本：V1.20
 > 文档状态：部分实现
 > 最后更新：2026-12-29
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　实体来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 9 章
@@ -125,7 +125,7 @@ erDiagram
 
 ### 3.4 `refresh_tokens`（`DEC-006` `DEC-007`）
 
-Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮转 + 家族吊销防重放。
+引入及最后变更为 [0006](../backend/migrations/versions/0006_refresh_tokens.py)。本次仅建表，签发、轮转、重放检测与清理待实现。Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮转 + 家族吊销防重放。
 
 | 字段 | 类型 | 约束 | 说明 |
 |---|---|---|---|
@@ -144,11 +144,11 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 | created_at | timestamptz | NOT NULL DEFAULT now() | |
 
 索引：
-- `uq_refresh_tokens_hash (token_hash)` —— 校验时唯一命中路径
+- `uq_refresh_tokens_token_hash (token_hash)` —— 校验时唯一命中路径
 - `idx_refresh_tokens_family (family_id)` —— 整族吊销
 - `idx_refresh_tokens_user_active (user_id, expires_at) WHERE revoked_at IS NULL` —— 改密/禁用时批量撤销
 - `idx_refresh_tokens_expiry (expires_at, family_id)` 仅筛候选，整族到期复核见[清理顺序](#清理顺序)
-- `UNIQUE(id, user_id, family_id)` 作为两条自引用的目标。分别用 `(parent_id, user_id, family_id)` 和 `(replaced_by_id, user_id, family_id)` 引用，采用 `MATCH SIMPLE ON DELETE NO ACTION`，允许链首、链尾空指针。禁止跨用户或跨族引用，禁止级联与自动置空。P1-01 建立，迁移待实施。
+- `UNIQUE(id, user_id, family_id)` 作为两条自引用的目标。分别用 `(parent_id, user_id, family_id)` 和 `(replaced_by_id, user_id, family_id)` 引用，采用 `MATCH SIMPLE ON DELETE NO ACTION`，允许链首、链尾空指针。禁止跨用户或跨族引用，禁止级联与自动置空。0006 以 `uq_refresh_tokens_id_user_id_family_id` 保证目标组合唯一。外键只校验非空引用的归属，不能保证双向指针互逆、无环或每次登录只有一条有效记录。
 
 **规则**：
 
@@ -733,6 +733,7 @@ ALTER TABLE device_endpoints
 | `UNIQUE(template_id, version)` | `parser_template_versions` | 版本不重复 |
 | `UNIQUE(template_id) WHERE status = 'published'` | `parser_template_versions` | 每模板最多一个当前发布版本 |
 | `UNIQUE(tenant_id, device_id) WHERE effective_to IS NULL` | `device_parser_bindings` | 每台设备至多一个当前绑定 |
+| `UNIQUE(id, user_id, family_id)` | `refresh_tokens` | 同用户同族的复合自引用目标（0006） |
 | `UNIQUE(token_hash)` | `refresh_tokens` | 一个 token 只能命中一条记录 |
 | `UNIQUE(path_token_hash)` | `device_endpoints` | 非空摘要唯一，一个有效凭证仅对应一个端点 |
 | `UNIQUE(tenant_id, name)` | `devices` / `output_destinations` | 租户内名称唯一 |
@@ -882,6 +883,7 @@ ALTER TABLE device_endpoints
 
 | 日期 | 版本 | 变更 | 关联迁移 |
 |---|---|---|---|
+| 2026-12-29 | V1.20 | P1-01 刷新令牌与双向引用，按 §1 和 CONVENTIONS §3.3 使用完整列名命名摘要唯一约束 | 0006 |
 | 2026-12-29 | V1.19 | P1-01 租户成员关系、移除信息和有效成员部分唯一索引 | 0005 |
 | 2026-12-28 | V1.18 | P1-01 增加两张关联表、联合主键和四个外键。§1 原按目标命名，与 CONVENTIONS 和 ORM 不一致，已确认按本表列名统一 | 0004 |
 | 2026-12-28 | V1.17 | P1-01 增加角色与权限字典、角色作用域及组合唯一约束 | 0003 |

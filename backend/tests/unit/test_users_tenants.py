@@ -16,6 +16,7 @@ TABLES_0002 = {"users", "tenants"}
 ADDED_0003 = {"roles", "permissions"}
 ADDED_0004 = {"user_roles", "role_permissions"}
 ADDED_0005 = {"tenant_members"}
+ADDED_0006 = {"refresh_tokens"}
 
 
 def _offline(revision: str, *, down: bool = False) -> str:
@@ -40,7 +41,9 @@ def test_empty_baseline_and_business_rollback():
 def test_registered_business_tables_and_timestamps():
     register_models()
     register_models()
-    assert set(Base.metadata.tables) == TABLES_0002 | ADDED_0003 | ADDED_0004 | ADDED_0005
+    assert (
+        set(Base.metadata.tables) == TABLES_0002 | ADDED_0003 | ADDED_0004 | ADDED_0005 | ADDED_0006
+    )
     for name in TABLES_0002:
         table = Base.metadata.tables[name]
         times = {"created_at", "updated_at", "deleted_at"}
@@ -120,6 +123,57 @@ def test_membership_keys_and_partial_index():
     )
 
 
+def test_refresh_chain_keys_indexes_and_rollback():
+    register_models()
+    table = Base.metadata.tables["refresh_tokens"]
+    assert set(table.c.keys()) == {
+        "id",
+        "user_id",
+        "token_hash",
+        "family_id",
+        "parent_id",
+        "issued_at",
+        "expires_at",
+        "revoked_at",
+        "revoked_reason",
+        "replaced_by_id",
+        "user_agent",
+        "ip_address",
+        "created_at",
+    }
+    assert table.primary_key.columns.keys() == ["id"]
+    assert {col.name for col in table.columns if col.nullable} == {
+        "parent_id",
+        "revoked_at",
+        "revoked_reason",
+        "replaced_by_id",
+        "user_agent",
+        "ip_address",
+    }
+    assert all(
+        table.c[name].type.timezone
+        for name in ("issued_at", "expires_at", "revoked_at", "created_at")
+    )
+    sql = _offline("0005:0006")
+    assert "token_hash CHAR(64) NOT NULL" in sql
+    assert "UNIQUE (token_hash)" in sql
+    assert "UNIQUE (id, user_id, family_id)" in sql
+    for pointer in ("parent_id", "replaced_by_id"):
+        assert (
+            f"FOREIGN KEY({pointer}, user_id, family_id) REFERENCES refresh_tokens "
+            "(id, user_id, family_id) MATCH SIMPLE ON DELETE NO ACTION"
+        ) in sql
+    assert len(table.indexes) == sql.count("CREATE INDEX") == 3
+    rollback = _offline("0006:0005", down=True)
+    assert rollback.count("DROP TABLE") == 1
+    for index in table.indexes:
+        ddl = str(CreateIndex(index).compile(dialect=postgresql.dialect()))
+        assert ddl + ";" in sql
+        assert rollback.index(f"DROP INDEX {index.name}") < rollback.index(
+            "DROP TABLE refresh_tokens"
+        )
+
+
 @pytest.mark.parametrize(
     ("revision", "tables"),
     [
@@ -127,6 +181,7 @@ def test_membership_keys_and_partial_index():
         ("0002:0003", ADDED_0003),
         ("0003:0004", ADDED_0004),
         ("0004:0005", ADDED_0005),
+        ("0005:0006", ADDED_0006),
     ],
 )
 def test_offline_schema_matches_registered_models(revision, tables):

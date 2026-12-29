@@ -1,6 +1,6 @@
 # P1 认证、租户与权限 / 用户与租户建表
 
-> 文档版本：V1.5
+> 文档版本：V1.6
 > 文档状态：部分实现
 > 最后更新：2026-12-29
 > 上级索引：[学习地图](../README.md)　｜　[开发计划 · P1-01](../../DEVELOPMENT_PLAN.md#p1-认证租户与权限)
@@ -65,7 +65,7 @@ def upgrade() -> None:
 
 ## 为什么锁定用户要同时改三个字段
 
-**P1-01 · 数据库 · 已实现，PostgreSQL 16 实测通过**　[用户模型](../../../backend/app/models/user.py#L11-L23) · [0002 迁移](../../../backend/migrations/versions/0002_users_tenants.py) · [真实写入测试](../../../backend/tests/integration/test_pg_migration.py#L158) · [测试记录](../../TEST_PLAN.md#用户与租户迁移验证)
+**P1-01 · 数据库 · 已实现，PostgreSQL 16 实测通过**　[用户模型](../../../backend/app/models/user.py#L11-L23) · [0002 迁移](../../../backend/migrations/versions/0002_users_tenants.py) · [真实写入测试](../../../backend/tests/integration/test_pg_migration.py#L209) · [测试记录](../../TEST_PLAN.md#用户与租户迁移验证)
 
 ### 从登录页想一个问题
 
@@ -153,7 +153,7 @@ sequenceDiagram
 
 ## 小林离开甲公司后为什么还能重新加入
 
-**P1-01 · 数据库 · PostgreSQL 16 已实测，成员管理接口待实现**　[0005 迁移](../../../backend/migrations/versions/0005_tenant_members.py#L42-L49) · [成员模型](../../../backend/app/models/tenant_member.py) · [真实写入测试](../../../backend/tests/integration/test_pg_migration.py#L318-L389) · [测试结果](../../TEST_PLAN.md#租户成员迁移验证)
+**P1-01 · 数据库 · PostgreSQL 16 已实测，成员管理接口待实现**　[0005 迁移](../../../backend/migrations/versions/0005_tenant_members.py#L42-L49) · [成员模型](../../../backend/app/models/tenant_member.py) · [真实写入测试](../../../backend/tests/integration/test_pg_migration.py#L369-L440) · [测试结果](../../TEST_PLAN.md#租户成员迁移验证)
 
 ### 一个人可以在两家公司做不同的事
 
@@ -209,7 +209,7 @@ def upgrade() -> None:
 
 ### 沿着测试走一遍
 
-[测试函数 _membership_writes](../../../backend/tests/integration/test_pg_migration.py#L318)用合成数据直接写数据库。插入时传入公司、用户和角色的编号，用 `RETURNING` 取回新编号和时间。下表用甲、乙和小林代替 UUID。
+[测试函数 _membership_writes](../../../backend/tests/integration/test_pg_migration.py#L369)用合成数据直接写数据库。插入时传入公司、用户和角色的编号，用 `RETURNING` 取回新编号和时间。下表用甲、乙和小林代替 UUID。
 
 | 操作 | 结果 | 依据 |
 |---|---|---|
@@ -231,6 +231,8 @@ def upgrade() -> None:
 **可选练习**　给最后三条记录分别标上“历史”或“有效”，再试着写一条只查小林在甲公司当前角色的 SQL。
 
 ## 变更记录
+
+- 2026-12-29 · V1.6 · 跟随 0006 更新真实写入测试位置。
 
 - 2026-12-29 · V1.5 · 第 55 轮补充租户成员表与部分唯一索引的真实写入验证。
 

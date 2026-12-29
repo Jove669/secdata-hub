@@ -1,8 +1,8 @@
 # AGENTS.md — AI 编码工具规则与项目约束
 
-> 文档版本：V2.7
+> 文档版本：V2.8
 > 文档状态：部分实现
-> 最后更新：2026-12-28
+> 最后更新：2026-12-29
 > 上级索引：[docs/INDEX.md](docs/INDEX.md)
 
 本文件适用于仓库内所有 AI 工具。未自动加载时先自行读取。规则持续生效，文档状态反映工程进度。
@@ -120,6 +120,7 @@ PostgreSQL、Redis（Streams）、FastAPI、Vue 3 + TypeScript、SQLAlchemy 2、
 |---|---|---|
 | 新增或修订阶段导读 | [学习地图](docs/learning-notes/README.md)、对应模块导读、[文档索引](docs/INDEX.md) | 同模块按问题分节，更新本轮入口和阶段目录，核实代码与证据链接。新模块按 INDEX §7 登记。全局课号仅供查旧记录 |
 | P1 角色、权限字典和关联表的实现或验证变化 | [角色与权限导读](docs/learning-notes/p1/002-roles-permissions.md) | 同步表关系、已测约束与尚未实现的授权边界 |
+| P1 刷新记录及轮转链的实现或验证变化 | [登录与刷新记录](docs/learning-notes/p1/003-refresh-tokens.md) | 同步同用户同族约束、实测证据与服务层待验边界 |
 | Redis Streams 用法、消费组、ACK、Pending 恢复、补偿扫描机制变化 | `ARCHITECTURE.md` | 改第 6 章对应小节；若改变可靠性语义，同时在 `DEVELOPMENT_PLAN.md` 记决策 |
 | 进程数量、职责边界、进程间通信方式变化 | `ARCHITECTURE.md` + 对应目录 `README.md` | 更新拓扑图与职责表 |
 | 新增/修改表、字段、约束、索引、枚举值 | `DATA_MODEL.md` + Alembic 迁移脚本 | 更新表的字段表、索引表、枚举字典；标注迁移版本号 |
@@ -185,6 +186,8 @@ PostgreSQL、Redis（Streams）、FastAPI、Vue 3 + TypeScript、SQLAlchemy 2、
 - 阶段变更按 §4.3 核验备份。学习笔记补齐真实路径、测试结果和限制，未通过的验收项保留未完成状态。
 
 ## 变更记录
+
+- 2026-12-29 · V2.8 · 登记 P1 登录与刷新记录模块导读。
 
 - 2026-12-28 · V2.7 · 按 INDEX §7 登记 P1 角色与权限模块导读。
 

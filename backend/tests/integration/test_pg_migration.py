@@ -93,7 +93,7 @@ async def _inspect(owner: _Allocation, expected: str, *, exercise_writes: bool =
         db.port, db.target.database, "qa_migrate", {"qa_migrate": secret}, db.target.cluster_name
     ) as conn:
         await check_schema(conn, db.target, expected)
-        if expected in {"0002", "0003", "0004", "0005"}:
+        if expected in {"0002", "0003", "0004", "0005", "0006"}:
             async with conn.transaction(readonly=True):
                 await _columns(conn, expected)
             if not exercise_writes:
@@ -103,12 +103,14 @@ async def _inspect(owner: _Allocation, expected: str, *, exercise_writes: bool =
             await transaction.start()
             try:
                 await _writes(conn)
-                if expected in {"0003", "0004", "0005"}:
+                if expected in {"0003", "0004", "0005", "0006"}:
                     await _dictionary_writes(conn)
-                if expected in {"0004", "0005"}:
+                if expected in {"0004", "0005", "0006"}:
                     await _association_writes(conn)
-                if expected == "0005":
+                if expected in {"0005", "0006"}:
                     await _membership_writes(conn)
+                if expected == "0006":
+                    await _refresh_writes(conn)
             finally:
                 await transaction.rollback()
 
@@ -117,11 +119,11 @@ async def _columns(conn, expected):
     register_models()
     # 退回 0002 时字典表必须消失，不能让当前 ORM 反过来决定旧版应有哪些表。
     tables = ["users", "tenants"]
-    if expected in {"0003", "0004", "0005"}:
+    if expected in {"0003", "0004", "0005", "0006"}:
         tables.extend(["roles", "permissions"])
-    if expected in {"0004", "0005"}:
+    if expected in {"0004", "0005", "0006"}:
         tables.extend(["user_roles", "role_permissions"])
-    if expected == "0005":
+    if expected in {"0005", "0006"}:
         tables.append("tenant_members")
         # 部分唯一索引不在 pg_constraint 中。降级中断后也要复查谓词和索引有效性。
         index = await conn.fetchrow("""
@@ -132,6 +134,9 @@ async def _columns(conn, expected):
                 AND indexrelid='uq_tenant_members_active'::regclass
         """)
         assert index == (True, True, 2, "tenant_id", "user_id", "(removed_at IS NULL)")
+    if expected == "0006":
+        tables.append("refresh_tokens")
+        await _refresh_constraints(conn)
     for name in tables:
         table = Base.metadata.tables[name]
         rows = await conn.fetch(
@@ -143,7 +148,7 @@ async def _columns(conn, expected):
         )
         assert {r[0]: (r[1], r[2]) for r in rows} == {
             c.name: (
-                c.type.compile(dialect=dialect()).lower().replace("varchar", "character varying"),
+                _catalog_type(c.type),
                 not c.nullable,
             )
             for c in table.columns
@@ -153,6 +158,52 @@ async def _columns(conn, expected):
             table.name,
         )
         assert {row[0] for row in names} == {c.name for c in table.constraints}
+
+
+def _catalog_type(column_type):
+    # format_type 使用完整的 SQL 类型名。只替换前缀，保留长度并区分定长和变长。
+    sql = column_type.compile(dialect=dialect()).lower()
+    if sql.startswith("char("):
+        return "character" + sql.removeprefix("char")
+    return sql.replace("varchar", "character varying")
+
+
+async def _refresh_constraints(conn):
+    # 名字相同不代表引用方向、删除策略和索引条件正确。中断恢复后也要核对定义。
+    keys = await conn.fetch("""
+        SELECT conname, confmatchtype::text, confdeltype::text, pg_get_constraintdef(oid)
+        FROM pg_constraint WHERE conrelid='refresh_tokens'::regclass
+            AND confrelid=conrelid AND contype='f' AND convalidated
+    """)
+    assert {tuple(key) for key in keys} == {
+        (
+            f"fk_refresh_tokens_{pointer}",
+            "s",
+            "a",
+            f"FOREIGN KEY ({pointer}, user_id, family_id) "
+            "REFERENCES refresh_tokens(id, user_id, family_id)",
+        )
+        for pointer in ("parent_id", "replaced_by_id")
+    }
+    indexes = await conn.fetch("""
+        SELECT indexrelid::regclass::text, indisunique,
+               ARRAY(SELECT pg_get_indexdef(indexrelid, n, true)
+                     FROM generate_series(1, indnkeyatts) AS n ORDER BY n),
+               pg_get_expr(indpred, indrelid)
+        FROM pg_index WHERE indrelid='refresh_tokens'::regclass AND indisvalid
+    """)
+    assert {name: (unique, columns, predicate) for name, unique, columns, predicate in indexes} == {
+        "pk_refresh_tokens": (True, ["id"], None),
+        "uq_refresh_tokens_token_hash": (True, ["token_hash"], None),
+        "uq_refresh_tokens_id_user_id_family_id": (True, ["id", "user_id", "family_id"], None),
+        "idx_refresh_tokens_family": (False, ["family_id"], None),
+        "idx_refresh_tokens_user_active": (
+            False,
+            ["user_id", "expires_at"],
+            "(revoked_at IS NULL)",
+        ),
+        "idx_refresh_tokens_expiry": (False, ["expires_at", "family_id"], None),
+    }
 
 
 async def _writes(conn):
@@ -388,17 +439,19 @@ async def _membership_writes(conn):
     }
 
 
-@pytest.mark.parametrize("target", ["0002", "0003", "0004", "head"])
+@pytest.mark.parametrize("target", ["0002", "0003", "0004", "0005", "head"])
 def test_round_trip(allocation, target):
     expected = "empty"
-    top = "0005" if target == "head" else target
+    top = "0006" if target == "head" else target
     # 各版独立从空库开始，逐级回退时检查该版本保留的表和约束。
     steps = [("upgrade", target, top)]
-    if top == "0005":
+    if top == "0006":
+        steps.append(("downgrade", "0005", "0005"))
+    if top in {"0005", "0006"}:
         steps.append(("downgrade", "0004", "0004"))
-    if top in {"0004", "0005"}:
+    if top in {"0004", "0005", "0006"}:
         steps.append(("downgrade", "0003", "0003"))
-    if top in {"0003", "0004", "0005"}:
+    if top in {"0003", "0004", "0005", "0006"}:
         steps.append(("downgrade", "0002", "0002"))
     for action, revision, after in [
         *steps,
@@ -451,8 +504,113 @@ def test_membership_ddl_rolls_back(allocation, before, action, target):
     asyncio.run(_inspect(allocation, before))
 
 
+@pytest.mark.parametrize(
+    ("before", "action", "target"), [("0005", "upgrade", "0006"), ("0006", "downgrade", "0005")]
+)
+def test_refresh_ddl_rolls_back(allocation, before, action, target):
+    _migrate(allocation, "empty", "upgrade", before)
+    _migrate(allocation, before, action, target, error="ddl_interrupted")
+    asyncio.run(_inspect(allocation, before))
+
+
 def test_wrong_revision_stops_before_upgrade(allocation):
     _migrate(allocation, "empty", "upgrade", "0001")
     # 版本表存在时，base 与 0001 的对象名相同。必须再查版本行。
     _migrate(allocation, "base", "upgrade", "head", error="unexpected_revision")
     asyncio.run(_inspect(allocation, "0001"))
+
+
+async def _refresh_writes(conn):
+    # 只用合成摘要占位。直接写库验证约束，不在此模拟签发或凭证校验。
+    assert await conn.fetchval("SELECT count(*) FROM refresh_tokens") == 0
+    lin = await conn.fetchval("SELECT id FROM users WHERE username='lin'")
+    other = await conn.fetchval("SELECT id FROM users WHERE username='admin_a'")
+    desktop, phone = UUID(int=1), UUID(int=2)
+    insert = """
+        INSERT INTO refresh_tokens(user_id, family_id, token_hash, parent_id, expires_at)
+        VALUES ($1, $2, $3, $4, now() + interval '7 days')
+        RETURNING id, issued_at, created_at, expires_at,
+                  parent_id, replaced_by_id, revoked_at, revoked_reason
+    """
+    head = await conn.fetchrow(insert, lin, desktop, "a" * 64, None)
+    old = head["id"]
+    assert isinstance(old, UUID) and head["issued_at"].tzinfo == UTC
+    assert head["issued_at"] == head["created_at"] == head["expires_at"] - timedelta(days=7)
+    assert tuple(head)[4:] == (None, None, None, None)
+    mobile = await conn.fetchval(insert, lin, phone, "b" * 64, None)
+    # 特意让另一用户使用相同的族编号，隔离验证 user_id 这一列的作用。
+    foreign = await conn.fetchval(insert, other, desktop, "c" * 64, None)
+    latest = await conn.fetchval(insert, lin, desktop, "d" * 64, old)
+    assert (
+        await conn.execute(
+            """
+        UPDATE refresh_tokens SET replaced_by_id=$1, revoked_at=now(), revoked_reason='rotated'
+        WHERE id=$2
+    """,
+            latest,
+            old,
+        )
+        == "UPDATE 1"
+    )
+
+    missing = UUID(int=0)
+    reason_sql = "UPDATE refresh_tokens SET revoked_reason=$1, revoked_at=now() WHERE id=$2"
+    for reason in (
+        "logout",
+        "password_change",
+        "user_disabled",
+        "account_locked",
+        "reuse_detected",
+        "admin_revoke",
+    ):
+        assert await conn.execute(reason_sql, reason, foreign) == "UPDATE 1"
+    cases = [
+        (insert, (other, phone, "a" * 64, None), "23505", "uq_refresh_tokens_token_hash"),
+        (insert, (missing, phone, "e" * 64, None), "23503", "fk_refresh_tokens_user_id"),
+        (reason_sql, ("unknown", latest), "23514", "ck_refresh_tokens_revoked_reason"),
+    ]
+    for pointer, source, referenced in [
+        ("parent_id", latest, old),
+        ("replaced_by_id", old, latest),
+    ]:
+        constraint = f"fk_refresh_tokens_{pointer}"
+        # 列名仅取上方固定值。每次只改变目标，验证未知记录、跨登录和跨用户。
+        for wrong in (missing, mobile, foreign):
+            cases.append(
+                (
+                    f"UPDATE refresh_tokens SET {pointer}=$1 WHERE id=$2",
+                    (wrong, source),
+                    "23503",
+                    constraint,
+                )
+            )
+        cases.append(("DELETE FROM refresh_tokens WHERE id=$1", (referenced,), "23503", constraint))
+    for sql, args, state, constraint in cases:
+        with pytest.raises(asyncpg.IntegrityConstraintViolationError) as caught:
+            async with conn.transaction():
+                await conn.execute(sql, *args)
+        assert (caught.value.sqlstate, caught.value.constraint_name) == (state, constraint)
+
+    rows = await conn.fetch(
+        """
+        SELECT id, parent_id, replaced_by_id, revoked_reason FROM refresh_tokens
+        WHERE user_id=$1 AND family_id=$2
+    """,
+        lin,
+        desktop,
+    )
+    assert {tuple(row) for row in rows} == {
+        (old, None, latest, "rotated"),
+        (latest, old, None, None),
+    }
+    # 仅验证 NO ACTION 在语句结束时检查引用。这里没有实现保留期、授权或审计。
+    assert (
+        await conn.execute(
+            "DELETE FROM refresh_tokens WHERE user_id=$1 AND family_id=$2", lin, desktop
+        )
+        == "DELETE 2"
+    )
+    assert {row["id"] for row in await conn.fetch("SELECT id FROM refresh_tokens")} == {
+        mobile,
+        foreign,
+    }

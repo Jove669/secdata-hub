@@ -14,6 +14,7 @@ def register_models() -> None:
     """类定义执行时注册到同一份 Base.metadata，重复导入不会重复建表。"""
     from app.models import (  # noqa: F401
         permission,
+        refresh_token,
         role,
         role_permission,
         tenant,

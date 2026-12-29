@@ -1,13 +1,13 @@
 # P1 认证、租户与权限 / 角色与权限
 
-> 文档版本：V1.2
+> 文档版本：V1.3
 > 文档状态：部分实现
 > 最后更新：2026-12-29
 > 上级索引：[学习地图](../README.md)　｜　[开发计划 · P1-01](../../DEVELOPMENT_PLAN.md#p1-认证租户与权限)
 
 ## 为什么权限码唯一还不够
 
-**P1-01 · 数据库 · 已在 PostgreSQL 16 实测**　[权限模型](../../../backend/app/models/permission.py#L9-L17) · [0003 迁移](../../../backend/migrations/versions/0003_roles_permissions.py) · [真实写入](../../../backend/tests/integration/test_pg_migration.py#L216-L264) · [结果和边界](../../TEST_PLAN.md#角色与权限迁移验证)
+**P1-01 · 数据库 · 已在 PostgreSQL 16 实测**　[权限模型](../../../backend/app/models/permission.py#L9-L17) · [0003 迁移](../../../backend/migrations/versions/0003_roles_permissions.py) · [真实写入](../../../backend/tests/integration/test_pg_migration.py#L267-L315) · [结果和边界](../../TEST_PLAN.md#角色与权限迁移验证)
 
 ### 小林能看哪家公司的日志
 
@@ -67,7 +67,7 @@ class Permission(UUIDPrimaryKeyMixin, Base):
 
 ### 跟着测试写五次
 
-[测试函数 _dictionary_writes](../../../backend/tests/integration/test_pg_migration.py#L216)先写入前三行，再尝试两次错误输入。每个反例失败后都回到尝试前的状态，所以能接着测下一行。
+[测试函数 _dictionary_writes](../../../backend/tests/integration/test_pg_migration.py#L267)先写入前三行，再尝试两次错误输入。每个反例失败后都回到尝试前的状态，所以能接着测下一行。
 
 | 权限码 | 资源 | 动作 | PostgreSQL 实测 |
 |---|---|---|---|
@@ -89,7 +89,7 @@ class Permission(UUIDPrimaryKeyMixin, Base):
 
 ## 为什么两个编号合起来才是一条授权记录
 
-**P1-01 · 数据库 · PostgreSQL 16 已实测表约束，接口判权待实现**　[0004 建表](../../../backend/migrations/versions/0004_role_associations.py#L22-L33) · [合成数据测试](../../../backend/tests/integration/test_pg_migration.py#L266-L315) · [测试记录](../../TEST_PLAN.md#角色关联迁移验证)
+**P1-01 · 数据库 · PostgreSQL 16 已实测表约束，接口判权待实现**　[0004 建表](../../../backend/migrations/versions/0004_role_associations.py#L22-L33) · [合成数据测试](../../../backend/tests/integration/test_pg_migration.py#L317-L366) · [测试记录](../../TEST_PLAN.md#角色关联迁移验证)
 
 ### 从一个 Vue 多选框想起
 
@@ -143,7 +143,7 @@ def upgrade() -> None:
 
 ### 跟着真实测试判断一次
 
-[测试函数 _association_writes](../../../backend/tests/integration/test_pg_migration.py#L266) 拿到数据库连接，取出上述四个编号，用 `executemany` 对每对参数执行一次插入。下表把成功的三行和两个反例放在一起。
+[测试函数 _association_writes](../../../backend/tests/integration/test_pg_migration.py#L317) 拿到数据库连接，取出上述四个编号，用 `executemany` 对每对参数执行一次插入。下表把成功的三行和两个反例放在一起。
 
 | 新写入的组合 | 数据库怎么判断 | 结果 |
 |---|---|---|
@@ -164,6 +164,8 @@ def upgrade() -> None:
 **可选练习**　只看错误码 `23503` 能知道缺的是角色还是权限吗？回到建表代码，找出两条外键各自的名字。
 
 ## 变更记录
+
+- 2026-12-29 · V1.3 · 同步 0006 引入后的真实写入测试位置。
 
 - 2026-12-29 · V1.2 · 同步成员表和测试位置，补全 0004 摘录的函数上下文。
 
