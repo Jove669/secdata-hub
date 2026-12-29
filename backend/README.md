@@ -1,8 +1,8 @@
 # backend —— 管理 API
 
-> 文档版本：V1.41
+> 文档版本：V1.42
 > 文档状态：部分实现
-> 最后更新：2026-12-28
+> 最后更新：2026-12-29
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
 
 已实现 FastAPI 探针、异步数据库与 Redis 基础配置、Alembic 空基线及首批业务表。`/api/v1` 暂无业务路由，P1 起逐步实现。
@@ -11,7 +11,9 @@
 
 [0003](migrations/versions/0003_roles_permissions.py) 追加角色与权限字典，退回 `0002` 会丢失两张字典表中的数据。[独立库已验证](../docs/TEST_PLAN.md#角色与权限迁移验证)角色范围、编码及资源动作组合唯一性、升降级和中断回滚。
 
-[0004](migrations/versions/0004_role_associations.py) 创建 `user_roles` 和 `role_permissions`。退回 0003 会永久丢失关联数据。独立库已验证[联合主键与外键](../docs/TEST_PLAN.md#角色关联迁移验证)。外键只保证引用存在，后端仍须核验平台角色资格和操作权限。下一步建租户成员表。预置数据、接口判权、登录和自动锁定尚未实现。
+[0004](migrations/versions/0004_role_associations.py) 创建 `user_roles` 和 `role_permissions`。退回 0003 会永久丢失关联数据。独立库已验证[联合主键与外键](../docs/TEST_PLAN.md#角色关联迁移验证)。外键只保证引用存在，后端仍须核验平台角色资格和操作权限。
+
+[0005](migrations/versions/0005_tenant_members.py) 新增 `tenant_members`。独立 PostgreSQL 已验证[有效成员唯一和移除历史](../docs/TEST_PLAN.md#租户成员迁移验证)。降至 0004 会删除成员和历史记录。后续服务须按目标租户及 `removed_at IS NULL` 查有效关系，校验租户角色，重新加入时显式指定角色并创建新记录。预置数据、接口判权、并发撤权、审计和登录待实现。
 
 ## V1 目标职责
 
@@ -125,6 +127,8 @@ P8 开头按[分版本验证](../docs/TEST_PLAN.md#分版本验证)恢复本节�
 见 [DEVELOPMENT_PLAN](../docs/DEVELOPMENT_PLAN.md) 的 P0-02~P0-05、P1~P7。
 
 ## 变更记录
+
+- 2026-12-29 · V1.42 · 同步成员表的数据库约束及服务层待验边界。
 
 - 2026-12-28 · V1.41 · 同步关联表约束、授权边界和回退风险。
 

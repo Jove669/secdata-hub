@@ -1,8 +1,8 @@
 # SecData Hub 数据库详细设计
 
-> 文档版本：V1.18
+> 文档版本：V1.19
 > 文档状态：部分实现
-> 最后更新：2026-12-28
+> 最后更新：2026-12-29
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　实体来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 9 章
 
 本文件是数据库的**唯一详细依据**。任何表结构变更（字段、类型、约束、索引、枚举值）都必须：先改本文件 → 再写 Alembic 迁移 → 迁移版本号回填到本文件对应的表说明。
@@ -90,7 +90,7 @@ erDiagram
 | created_at / updated_at | timestamptz | NOT NULL DEFAULT now() | |
 | deleted_at | timestamptz | NULL | 软删除，不允许物理删除有审计记录的用户 |
 
-表级 CHECK `ck_users_lock_state` 保证 `locked` 时 `locked_at IS NOT NULL` 且计数为 5，其余状态 `locked_at IS NULL` 且计数小于 5。认证版本递增与自动锁定由后续服务负责，见 [架构 §5.3、§9.1](ARCHITECTURE.md)。§3.4、§4.2、§9.1 尚未迁移。
+表级 CHECK `ck_users_lock_state` 保证 `locked` 时 `locked_at IS NOT NULL` 且计数为 5，其余状态 `locked_at IS NULL` 且计数小于 5。认证版本递增与自动锁定由后续服务负责，见 [架构 §5.3、§9.1](ARCHITECTURE.md)。§3.4、§9.1 尚未迁移。
 
 ### 3.2 `roles` / `permissions`
 
@@ -227,6 +227,8 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 
 ### 4.2 `tenant_members`
 
+引入及最后变更为 [0005](../backend/migrations/versions/0005_tenant_members.py)。四个外键均采用默认的 `NO ACTION`。成员行记录一次加入，使用独立 UUID 主键。角色范围、操作者授权、历史行保护和审计须由后端实现。
+
 | 字段 | 类型 | 约束 | 说明 |
 |---|---|---|---|
 | id | uuid | PK | |
@@ -237,7 +239,7 @@ Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮�
 | removed_at | timestamptz | NULL | NULL 表示当前有效，移除时间不得早于加入时间 |
 | removed_by | uuid | NULL FK→users | 移除操作人，与移除时间同时填写或同时为空 |
 
-表级 CHECK 要求 `(removed_at IS NULL) = (removed_by IS NULL)` 且 `removed_at IS NULL OR removed_at >= created_at`。P1-01 只为有效关系建立下列部分唯一索引，不再叠加全表唯一约束。
+表级检查 `ck_tenant_members_removal_pair` 要求 `(removed_at IS NULL) = (removed_by IS NULL)`，`ck_tenant_members_removal_time` 要求 `removed_at IS NULL OR removed_at >= created_at`。0005 只为有效关系建立下列部分唯一索引，不叠加全表唯一约束。
 
 ```sql
 CREATE UNIQUE INDEX uq_tenant_members_active
@@ -734,7 +736,7 @@ ALTER TABLE device_endpoints
 | `UNIQUE(token_hash)` | `refresh_tokens` | 一个 token 只能命中一条记录 |
 | `UNIQUE(path_token_hash)` | `device_endpoints` | 非空摘要唯一，一个有效凭证仅对应一个端点 |
 | `UNIQUE(tenant_id, name)` | `devices` / `output_destinations` | 租户内名称唯一 |
-| `uq_tenant_members_active` 部分唯一索引（§4.2） | `tenant_members` | 同一租户与用户最多一条有效成员关系，保留历次移除记录 |
+| `uq_tenant_members_active` 部分唯一索引（§4.2，0005） | `tenant_members` | 同一租户与用户最多一条有效成员关系，保留历次移除记录 |
 | `UNIQUE(protocol, listen_port)` | `device_endpoints` | 同协议的 Syslog 端口全局唯一，含暂停端点 |
 | `UNIQUE(device_id, protocol)` | `device_endpoints` | 同设备同协议只登记一次 |
 
@@ -880,6 +882,7 @@ ALTER TABLE device_endpoints
 
 | 日期 | 版本 | 变更 | 关联迁移 |
 |---|---|---|---|
+| 2026-12-29 | V1.19 | P1-01 租户成员关系、移除信息和有效成员部分唯一索引 | 0005 |
 | 2026-12-28 | V1.18 | P1-01 增加两张关联表、联合主键和四个外键。§1 原按目标命名，与 CONVENTIONS 和 ORM 不一致，已确认按本表列名统一 | 0004 |
 | 2026-12-28 | V1.17 | P1-01 增加角色与权限字典、角色作用域及组合唯一约束 | 0003 |
 | 2026-12-28 | V1.16 | P1-01 用户与租户的字段、时间类型、唯一及状态约束落地 | 0002 |

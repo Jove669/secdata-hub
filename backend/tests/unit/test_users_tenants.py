@@ -6,7 +6,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy.dialects import postgresql
-from sqlalchemy.schema import CreateTable
+from sqlalchemy.schema import CreateIndex, CreateTable
 
 from app.models import Base, register_models
 
@@ -15,6 +15,7 @@ pytestmark = pytest.mark.unit
 TABLES_0002 = {"users", "tenants"}
 ADDED_0003 = {"roles", "permissions"}
 ADDED_0004 = {"user_roles", "role_permissions"}
+ADDED_0005 = {"tenant_members"}
 
 
 def _offline(revision: str, *, down: bool = False) -> str:
@@ -39,7 +40,7 @@ def test_empty_baseline_and_business_rollback():
 def test_registered_business_tables_and_timestamps():
     register_models()
     register_models()
-    assert set(Base.metadata.tables) == TABLES_0002 | ADDED_0003 | ADDED_0004
+    assert set(Base.metadata.tables) == TABLES_0002 | ADDED_0003 | ADDED_0004 | ADDED_0005
     for name in TABLES_0002:
         table = Base.metadata.tables[name]
         times = {"created_at", "updated_at", "deleted_at"}
@@ -80,14 +81,58 @@ def test_association_keys_and_rollback():
     assert rollback.index("DROP TABLE role_permissions") < rollback.index("DROP TABLE user_roles")
 
 
+def test_membership_keys_and_partial_index():
+    register_models()
+    table = Base.metadata.tables["tenant_members"]
+    assert set(table.c.keys()) == {
+        "id",
+        "tenant_id",
+        "user_id",
+        "role_id",
+        "created_at",
+        "removed_at",
+        "removed_by",
+    }
+    assert table.primary_key.columns.keys() == ["id"]
+    assert {col.name for col in table.columns if col.nullable} == {"removed_at", "removed_by"}
+    assert table.c.created_at.type.timezone and table.c.removed_at.type.timezone
+    assert {fk.parent.name: fk.target_fullname for fk in table.foreign_keys} == {
+        "tenant_id": "tenants.id",
+        "user_id": "users.id",
+        "role_id": "roles.id",
+        "removed_by": "users.id",
+    }
+    # 部分索引单独生成 SQL，CreateTable 不会包含它。
+    (index,) = table.indexes
+    ddl = str(CreateIndex(index).compile(dialect=postgresql.dialect()))
+    assert ddl == (
+        "CREATE UNIQUE INDEX uq_tenant_members_active ON tenant_members "
+        "(tenant_id, user_id) WHERE removed_at IS NULL"
+    )
+    sql = _offline("0004:0005")
+    assert sql.count("CREATE UNIQUE INDEX") == 1
+    assert ddl + ";" in sql
+    assert "UNIQUE (" not in sql
+    rollback = _offline("0005:0004", down=True)
+    assert rollback.count("DROP TABLE") == 1
+    assert rollback.index("DROP INDEX uq_tenant_members_active") < rollback.index(
+        "DROP TABLE tenant_members"
+    )
+
+
 @pytest.mark.parametrize(
     ("revision", "tables"),
-    [("0001:0002", TABLES_0002), ("0002:0003", ADDED_0003), ("0003:0004", ADDED_0004)],
+    [
+        ("0001:0002", TABLES_0002),
+        ("0002:0003", ADDED_0003),
+        ("0003:0004", ADDED_0004),
+        ("0004:0005", ADDED_0005),
+    ],
 )
 def test_offline_schema_matches_registered_models(revision, tables):
     register_models()
     sql = _offline(revision)
-    assert sql.count("CREATE TABLE") == 2
+    assert sql.count("CREATE TABLE") == len(tables)
     for name in tables:
         table = Base.metadata.tables[name]
         ddl = str(CreateTable(table).compile(dialect=postgresql.dialect()))

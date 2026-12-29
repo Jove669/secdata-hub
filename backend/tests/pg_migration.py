@@ -27,7 +27,7 @@ async def check_schema(conn: asyncpg.Connection, target: DatabaseIdentity, expec
                 "alembic_version_pkc": "i",
             }
         )
-        if expected in {"0002", "0003", "0004"}:
+        if expected in {"0002", "0003", "0004", "0005"}:
             allowed.update(
                 users="r",
                 tenants="r",
@@ -37,7 +37,7 @@ async def check_schema(conn: asyncpg.Connection, target: DatabaseIdentity, expec
                 uq_users_email="i",
                 uq_tenants_code="i",
             )
-        if expected in {"0003", "0004"}:
+        if expected in {"0003", "0004", "0005"}:
             allowed.update(
                 roles="r",
                 permissions="r",
@@ -47,11 +47,13 @@ async def check_schema(conn: asyncpg.Connection, target: DatabaseIdentity, expec
                 uq_permissions_code="i",
                 uq_permissions_resource_action="i",
             )
-        if expected == "0004":
+        if expected in {"0004", "0005"}:
             # 每个联合主键生成一个索引，普通外键不会额外生成索引。
             allowed.update(
                 user_roles="r", role_permissions="r", pk_user_roles="i", pk_role_permissions="i"
             )
+        if expected == "0005":
+            allowed.update(tenant_members="r", pk_tenant_members="i", uq_tenant_members_active="i")
         if {r["relname"]: r["relkind"] for r in objects} != allowed or any(
             not r["owned"] for r in objects
         ):
@@ -89,6 +91,8 @@ def main() -> None:
             ("0003", "downgrade"): "DROP TABLE permissions",
             ("0003", "upgrade"): "CREATE TABLE user_roles ",
             ("0004", "downgrade"): "DROP TABLE role_permissions",
+            ("0004", "upgrade"): "CREATE TABLE tenant_members ",
+            ("0005", "downgrade"): "DROP INDEX uq_tenant_members_active",
         }[request["expected"], request["action"]]
 
         @event.listens_for(Engine, "after_cursor_execute")

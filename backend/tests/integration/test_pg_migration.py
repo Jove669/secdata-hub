@@ -5,7 +5,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -93,7 +93,7 @@ async def _inspect(owner: _Allocation, expected: str, *, exercise_writes: bool =
         db.port, db.target.database, "qa_migrate", {"qa_migrate": secret}, db.target.cluster_name
     ) as conn:
         await check_schema(conn, db.target, expected)
-        if expected in {"0002", "0003", "0004"}:
+        if expected in {"0002", "0003", "0004", "0005"}:
             async with conn.transaction(readonly=True):
                 await _columns(conn, expected)
             if not exercise_writes:
@@ -103,10 +103,12 @@ async def _inspect(owner: _Allocation, expected: str, *, exercise_writes: bool =
             await transaction.start()
             try:
                 await _writes(conn)
-                if expected in {"0003", "0004"}:
+                if expected in {"0003", "0004", "0005"}:
                     await _dictionary_writes(conn)
-                if expected == "0004":
+                if expected in {"0004", "0005"}:
                     await _association_writes(conn)
+                if expected == "0005":
+                    await _membership_writes(conn)
             finally:
                 await transaction.rollback()
 
@@ -115,10 +117,21 @@ async def _columns(conn, expected):
     register_models()
     # 退回 0002 时字典表必须消失，不能让当前 ORM 反过来决定旧版应有哪些表。
     tables = ["users", "tenants"]
-    if expected in {"0003", "0004"}:
+    if expected in {"0003", "0004", "0005"}:
         tables.extend(["roles", "permissions"])
-    if expected == "0004":
+    if expected in {"0004", "0005"}:
         tables.extend(["user_roles", "role_permissions"])
+    if expected == "0005":
+        tables.append("tenant_members")
+        # 部分唯一索引不在 pg_constraint 中。降级中断后也要复查谓词和索引有效性。
+        index = await conn.fetchrow("""
+            SELECT indisunique, indisvalid, indnkeyatts,
+                   pg_get_indexdef(indexrelid, 1, true), pg_get_indexdef(indexrelid, 2, true),
+                   pg_get_expr(indpred, indrelid)
+            FROM pg_index WHERE indrelid='tenant_members'::regclass
+                AND indexrelid='uq_tenant_members_active'::regclass
+        """)
+        assert index == (True, True, 2, "tenant_id", "user_id", "(removed_at IS NULL)")
     for name in tables:
         table = Base.metadata.tables[name]
         rows = await conn.fetch(
@@ -302,15 +315,90 @@ async def _association_writes(conn):
     }
 
 
-@pytest.mark.parametrize("target", ["0002", "0003", "head"])
+async def _membership_writes(conn):
+    # 另建有效账号与两个租户，避免使用前面生命周期测试已禁用的账号和归档的租户。
+    assert await conn.fetchval("SELECT count(*) FROM tenant_members") == 0
+    lin = await conn.fetchval("""
+        INSERT INTO users(username, password_hash) VALUES ('lin', 'fixture') RETURNING id
+    """)
+    admin = await conn.fetchval("SELECT id FROM users WHERE username='admin_a'")
+    first = await conn.fetchval("INSERT INTO tenants(code,name) VALUES ('a','A') RETURNING id")
+    second = await conn.fetchval("INSERT INTO tenants(code,name) VALUES ('b','B') RETURNING id")
+    viewer = await conn.fetchval("SELECT id FROM roles WHERE code='customer_viewer'")
+    operator = await conn.fetchval("""
+        INSERT INTO roles(code, name, scope, is_system)
+        VALUES ('operations_engineer', 'Operations Engineer', 'tenant', true) RETURNING id
+    """)
+    join = """
+        INSERT INTO tenant_members(tenant_id, user_id, role_id) VALUES ($1, $2, $3)
+        RETURNING id, created_at, removed_at, removed_by
+    """
+    old = await conn.fetchrow(join, first, lin, operator)
+    old_id, joined, removed_at, removed_by = old
+    assert isinstance(old_id, UUID) and joined.tzinfo == UTC
+    assert removed_at is None and removed_by is None
+    other_id = await conn.fetchval(join, second, lin, viewer)
+    await conn.execute(join, first, admin, viewer)
+
+    # 换角色也不能绕过同一公司同一用户只允许一条有效记录的规则。
+    with pytest.raises(asyncpg.UniqueViolationError) as duplicate:
+        async with conn.transaction():
+            await conn.execute(join, first, lin, viewer)
+    assert duplicate.value.constraint_name == "uq_tenant_members_active"
+    assert duplicate.value.sqlstate == "23505"
+
+    remove = "UPDATE tenant_members SET removed_at=$1, removed_by=$2 WHERE id=$3"
+    for at, by, check in [
+        (joined, None, "ck_tenant_members_removal_pair"),
+        (None, admin, "ck_tenant_members_removal_pair"),
+        (joined - timedelta(microseconds=1), admin, "ck_tenant_members_removal_time"),
+    ]:
+        with pytest.raises(asyncpg.CheckViolationError) as invalid:
+            async with conn.transaction():
+                await conn.execute(remove, at, by, old_id)
+        assert invalid.value.constraint_name == check
+
+    missing = UUID(int=0)
+    for sql, args, column in [
+        (join, (missing, lin, viewer), "tenant_id"),
+        (join, (second, missing, viewer), "user_id"),
+        (join, (second, admin, missing), "role_id"),
+        (remove, (joined, missing, old_id), "removed_by"),
+    ]:
+        with pytest.raises(asyncpg.ForeignKeyViolationError) as orphan:
+            async with conn.transaction():
+                await conn.execute(sql, *args)
+        assert orphan.value.constraint_name == f"fk_tenant_members_{column}"
+
+    # 恰好等于加入时刻允许移除。重加显式选新角色，原身份和另一租户都须保留。
+    assert await conn.execute(remove, joined, admin, old_id) == "UPDATE 1"
+    new_id = await conn.fetchval(join, first, lin, viewer)
+    assert new_id != old_id
+    rows = await conn.fetch(
+        """
+        SELECT id, tenant_id, role_id, removed_at, removed_by
+        FROM tenant_members WHERE user_id=$1
+    """,
+        lin,
+    )
+    assert {tuple(row) for row in rows} == {
+        (old_id, first, operator, joined, admin),
+        (new_id, first, viewer, None, None),
+        (other_id, second, viewer, None, None),
+    }
+
+
+@pytest.mark.parametrize("target", ["0002", "0003", "0004", "head"])
 def test_round_trip(allocation, target):
     expected = "empty"
-    top = "0004" if target == "head" else target
+    top = "0005" if target == "head" else target
     # 各版独立从空库开始，逐级回退时检查该版本保留的表和约束。
     steps = [("upgrade", target, top)]
-    if top == "0004":
+    if top == "0005":
+        steps.append(("downgrade", "0004", "0004"))
+    if top in {"0004", "0005"}:
         steps.append(("downgrade", "0003", "0003"))
-    if top in {"0003", "0004"}:
+    if top in {"0003", "0004", "0005"}:
         steps.append(("downgrade", "0002", "0002"))
     for action, revision, after in [
         *steps,
@@ -349,6 +437,15 @@ def test_dictionary_ddl_rolls_back(allocation, before, action, target):
     ("before", "action", "target"), [("0003", "upgrade", "0004"), ("0004", "downgrade", "0003")]
 )
 def test_association_ddl_rolls_back(allocation, before, action, target):
+    _migrate(allocation, "empty", "upgrade", before)
+    _migrate(allocation, before, action, target, error="ddl_interrupted")
+    asyncio.run(_inspect(allocation, before))
+
+
+@pytest.mark.parametrize(
+    ("before", "action", "target"), [("0004", "upgrade", "0005"), ("0005", "downgrade", "0004")]
+)
+def test_membership_ddl_rolls_back(allocation, before, action, target):
     _migrate(allocation, "empty", "upgrade", before)
     _migrate(allocation, before, action, target, error="ddl_interrupted")
     asyncio.run(_inspect(allocation, before))
