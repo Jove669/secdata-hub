@@ -1,13 +1,13 @@
 # P1 · 登录与刷新记录
 
-> 文档版本：V1.0
+> 文档版本：V1.1
 > 文档状态：部分实现
 > 最后更新：2026-12-29
 > 上级索引：[学习地图](../README.md)
 
 ## 为什么电脑上的刷新记录不能接到手机上
 
-**P1-01 · 数据库 · PostgreSQL 16 已实测，登录与刷新接口待实现**　[0006 迁移](../../../backend/migrations/versions/0006_refresh_tokens.py#L40-L53) · [模型](../../../backend/app/models/refresh_token.py) · [真实写入测试](../../../backend/tests/integration/test_pg_migration.py#L523) · [测试记录](../../TEST_PLAN.md#刷新令牌迁移验证)
+**P1-01 · 数据库 · PostgreSQL 16 已实测，登录与刷新接口待实现**　[0006 迁移](../../../backend/migrations/versions/0006_refresh_tokens.py#L40-L53) · [模型](../../../backend/app/models/refresh_token.py) · [真实写入测试](../../../backend/tests/integration/test_pg_migration.py#L530) · [测试记录](../../TEST_PLAN.md#刷新令牌迁移验证)
 
 ### 小林在两台设备上查看安全日志
 
@@ -93,5 +93,7 @@ def upgrade() -> None:
 **可选练习**　再加一条记录 E，代表小林在手机上的第一次刷新。写出 E 的三个引用值，再试着解释为什么不能填 D。
 
 ## 变更记录
+
+- 2026-12-29 · V1.1 · 同步 0007 引入后的真实写入测试位置。
 
 - 2026-12-29 · V1.0 · 第 56 轮用两次登录解释复合自引用与数据库验证边界。

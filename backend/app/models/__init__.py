@@ -13,6 +13,7 @@ __all__ = ["Base", "SoftDeleteMixin", "TimestampMixin", "UUIDPrimaryKeyMixin", "
 def register_models() -> None:
     """类定义执行时注册到同一份 Base.metadata，重复导入不会重复建表。"""
     from app.models import (  # noqa: F401
+        audit_log,
         permission,
         refresh_token,
         role,

@@ -27,7 +27,7 @@ async def check_schema(conn: asyncpg.Connection, target: DatabaseIdentity, expec
                 "alembic_version_pkc": "i",
             }
         )
-        if expected in {"0002", "0003", "0004", "0005", "0006"}:
+        if expected in {"0002", "0003", "0004", "0005", "0006", "0007"}:
             allowed.update(
                 users="r",
                 tenants="r",
@@ -37,7 +37,7 @@ async def check_schema(conn: asyncpg.Connection, target: DatabaseIdentity, expec
                 uq_users_email="i",
                 uq_tenants_code="i",
             )
-        if expected in {"0003", "0004", "0005", "0006"}:
+        if expected in {"0003", "0004", "0005", "0006", "0007"}:
             allowed.update(
                 roles="r",
                 permissions="r",
@@ -47,14 +47,14 @@ async def check_schema(conn: asyncpg.Connection, target: DatabaseIdentity, expec
                 uq_permissions_code="i",
                 uq_permissions_resource_action="i",
             )
-        if expected in {"0004", "0005", "0006"}:
+        if expected in {"0004", "0005", "0006", "0007"}:
             # 每个联合主键生成一个索引，普通外键不会额外生成索引。
             allowed.update(
                 user_roles="r", role_permissions="r", pk_user_roles="i", pk_role_permissions="i"
             )
-        if expected in {"0005", "0006"}:
+        if expected in {"0005", "0006", "0007"}:
             allowed.update(tenant_members="r", pk_tenant_members="i", uq_tenant_members_active="i")
-        if expected == "0006":
+        if expected in {"0006", "0007"}:
             allowed.update(
                 refresh_tokens="r",
                 pk_refresh_tokens="i",
@@ -63,6 +63,16 @@ async def check_schema(conn: asyncpg.Connection, target: DatabaseIdentity, expec
                 idx_refresh_tokens_family="i",
                 idx_refresh_tokens_user_active="i",
                 idx_refresh_tokens_expiry="i",
+            )
+        if expected == "0007":
+            allowed.update(
+                audit_logs="r",
+                pk_audit_logs="i",
+                idx_audit_logs_tenant_time="i",
+                idx_audit_logs_actor_time="i",
+                idx_audit_logs_action_time="i",
+                idx_audit_logs_retention="i",
+                uq_audit_logs_purge_batch="i",
             )
         if {r["relname"]: r["relkind"] for r in objects} != allowed or any(
             not r["owned"] for r in objects
@@ -103,6 +113,8 @@ def main() -> None:
             ("0004", "downgrade"): "DROP TABLE role_permissions",
             ("0004", "upgrade"): "CREATE TABLE tenant_members ",
             ("0005", "upgrade"): "CREATE TABLE refresh_tokens ",
+            ("0006", "upgrade"): "CREATE TABLE audit_logs ",
+            ("0007", "downgrade"): "DROP INDEX uq_audit_logs_purge_batch",
             ("0006", "downgrade"): "DROP INDEX idx_refresh_tokens_expiry",
             ("0005", "downgrade"): "DROP INDEX uq_tenant_members_active",
         }[request["expected"], request["action"]]

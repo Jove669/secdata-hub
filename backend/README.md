@@ -1,6 +1,6 @@
 # backend —— 管理 API
 
-> 文档版本：V1.43
+> 文档版本：V1.44
 > 文档状态：部分实现
 > 最后更新：2026-12-29
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
@@ -16,6 +16,8 @@
 [0005](migrations/versions/0005_tenant_members.py) 新增 `tenant_members`。独立 PostgreSQL 已验证[有效成员唯一和移除历史](../docs/TEST_PLAN.md#租户成员迁移验证)。降至 0004 会删除成员和历史记录。后续服务须按目标租户及 `removed_at IS NULL` 查有效关系，校验租户角色，重新加入时显式指定角色并创建新记录。预置数据、接口判权、并发撤权、审计和登录待实现。
 
 [0006](migrations/versions/0006_refresh_tokens.py) 创建 `refresh_tokens`。独立库已验证[摘要唯一、同用户同族引用和删除约束](../docs/TEST_PLAN.md#刷新令牌迁移验证)。降至 0005 会永久删除刷新记录与重放证据。生成摘要、签发、轮转、整族撤销和到期清理仍需后续实现。
+
+[0007](migrations/versions/0007_audit_logs.py) 完成 P1-01 九表。独立库已验证[审计外键、结果、成功批次与索引](../docs/TEST_PLAN.md#审计日志迁移验证)。降至 0006 会永久丢失审计及批次证据。审计表不会自动记录操作。P1-15 负责受控字段、身份范围与事务写入，P7 才提供查询。
 
 ## V1 目标职责
 
@@ -129,6 +131,8 @@ P8 开头按[分版本验证](../docs/TEST_PLAN.md#分版本验证)恢复本节�
 见 [DEVELOPMENT_PLAN](../docs/DEVELOPMENT_PLAN.md) 的 P0-02~P0-05、P1~P7。
 
 ## 变更记录
+
+- 2026-12-29 · V1.44 · 登记 0007 建表证据，区分数据库写入和审计服务。
 
 - 2026-12-29 · V1.43 · 同步刷新记录的约束与服务层边界。
 

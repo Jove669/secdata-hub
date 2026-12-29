@@ -93,7 +93,7 @@ async def _inspect(owner: _Allocation, expected: str, *, exercise_writes: bool =
         db.port, db.target.database, "qa_migrate", {"qa_migrate": secret}, db.target.cluster_name
     ) as conn:
         await check_schema(conn, db.target, expected)
-        if expected in {"0002", "0003", "0004", "0005", "0006"}:
+        if expected in {"0002", "0003", "0004", "0005", "0006", "0007"}:
             async with conn.transaction(readonly=True):
                 await _columns(conn, expected)
             if not exercise_writes:
@@ -103,14 +103,16 @@ async def _inspect(owner: _Allocation, expected: str, *, exercise_writes: bool =
             await transaction.start()
             try:
                 await _writes(conn)
-                if expected in {"0003", "0004", "0005", "0006"}:
+                if expected in {"0003", "0004", "0005", "0006", "0007"}:
                     await _dictionary_writes(conn)
-                if expected in {"0004", "0005", "0006"}:
+                if expected in {"0004", "0005", "0006", "0007"}:
                     await _association_writes(conn)
-                if expected in {"0005", "0006"}:
+                if expected in {"0005", "0006", "0007"}:
                     await _membership_writes(conn)
-                if expected == "0006":
+                if expected in {"0006", "0007"}:
                     await _refresh_writes(conn)
+                if expected == "0007":
+                    await _audit_writes(conn)
             finally:
                 await transaction.rollback()
 
@@ -119,11 +121,11 @@ async def _columns(conn, expected):
     register_models()
     # 退回 0002 时字典表必须消失，不能让当前 ORM 反过来决定旧版应有哪些表。
     tables = ["users", "tenants"]
-    if expected in {"0003", "0004", "0005", "0006"}:
+    if expected in {"0003", "0004", "0005", "0006", "0007"}:
         tables.extend(["roles", "permissions"])
-    if expected in {"0004", "0005", "0006"}:
+    if expected in {"0004", "0005", "0006", "0007"}:
         tables.extend(["user_roles", "role_permissions"])
-    if expected in {"0005", "0006"}:
+    if expected in {"0005", "0006", "0007"}:
         tables.append("tenant_members")
         # 部分唯一索引不在 pg_constraint 中。降级中断后也要复查谓词和索引有效性。
         index = await conn.fetchrow("""
@@ -134,9 +136,12 @@ async def _columns(conn, expected):
                 AND indexrelid='uq_tenant_members_active'::regclass
         """)
         assert index == (True, True, 2, "tenant_id", "user_id", "(removed_at IS NULL)")
-    if expected == "0006":
+    if expected in {"0006", "0007"}:
         tables.append("refresh_tokens")
         await _refresh_constraints(conn)
+    if expected == "0007":
+        tables.append("audit_logs")
+        await _audit_constraints(conn)
     for name in tables:
         table = Base.metadata.tables[name]
         rows = await conn.fetch(
@@ -439,19 +444,21 @@ async def _membership_writes(conn):
     }
 
 
-@pytest.mark.parametrize("target", ["0002", "0003", "0004", "0005", "head"])
+@pytest.mark.parametrize("target", ["0002", "0003", "0004", "0005", "0006", "head"])
 def test_round_trip(allocation, target):
     expected = "empty"
-    top = "0006" if target == "head" else target
+    top = "0007" if target == "head" else target
     # 各版独立从空库开始，逐级回退时检查该版本保留的表和约束。
     steps = [("upgrade", target, top)]
-    if top == "0006":
+    if top == "0007":
+        steps.append(("downgrade", "0006", "0006"))
+    if top in {"0006", "0007"}:
         steps.append(("downgrade", "0005", "0005"))
-    if top in {"0005", "0006"}:
+    if top in {"0005", "0006", "0007"}:
         steps.append(("downgrade", "0004", "0004"))
-    if top in {"0004", "0005", "0006"}:
+    if top in {"0004", "0005", "0006", "0007"}:
         steps.append(("downgrade", "0003", "0003"))
-    if top in {"0003", "0004", "0005", "0006"}:
+    if top in {"0003", "0004", "0005", "0006", "0007"}:
         steps.append(("downgrade", "0002", "0002"))
     for action, revision, after in [
         *steps,
@@ -614,3 +621,114 @@ async def _refresh_writes(conn):
         mobile,
         foreign,
     }
+
+
+async def _audit_constraints(conn):
+    # 读取真实排序位。仅核对列名无法发现 created_at 的 DESC 丢失。
+    rows = await conn.fetch("""
+        SELECT indexrelid::regclass::text, indisunique,
+               ARRAY(SELECT pg_get_indexdef(indexrelid, n, true)
+                     FROM generate_series(1, indnkeyatts) AS n ORDER BY n),
+               indoption::text, pg_get_expr(indpred, indrelid)
+        FROM pg_index WHERE indrelid='audit_logs'::regclass AND indisvalid
+    """)
+    # B-tree 位标志 3 表示 DESC 且 NULLS FIRST，0 表示默认升序。
+    assert {
+        name: (unique, keys, options, where) for name, unique, keys, options, where in rows
+    } == {
+        "pk_audit_logs": (True, ["id"], "0", None),
+        "idx_audit_logs_tenant_time": (False, ["tenant_id", "created_at"], "0 3", None),
+        "idx_audit_logs_actor_time": (False, ["actor_id", "created_at"], "0 3", None),
+        "idx_audit_logs_action_time": (False, ["action", "created_at"], "0 3", None),
+        "idx_audit_logs_retention": (False, ["created_at", "id"], "0 0", None),
+        "uq_audit_logs_purge_batch": (
+            True,
+            ["resource_id"],
+            "0",
+            "(((action)::text = 'retention.purge'::text) AND ((result)::text = 'success'::text))",
+        ),
+    }
+
+
+async def _audit_writes(conn):
+    assert await conn.fetchval("SELECT count(*) FROM audit_logs") == 0
+    # 独立父记录没有成员等其他引用，拒删必须来自审计表自身。
+    actor = await conn.fetchval("""
+        INSERT INTO users(username, password_hash) VALUES ('audit_admin', 'fixture') RETURNING id
+    """)
+    tenant = await conn.fetchval("""
+        INSERT INTO tenants(code,name) VALUES ('audit','Audit') RETURNING id
+    """)
+    other = await conn.fetchval("SELECT id FROM tenants WHERE code='lab'")
+    assert isinstance(other, UUID) and other != tenant
+    anonymous = await conn.fetchrow("""
+        INSERT INTO audit_logs(action, resource_type, result)
+        VALUES ('auth.login', 'user', 'failure')
+        RETURNING id, created_at, actor_id, actor_username, tenant_id, resource_id, detail IS NULL
+    """)
+    assert isinstance(anonymous["id"], UUID) and anonymous["created_at"].tzinfo == UTC
+    assert tuple(anonymous)[2:] == (None, None, None, None, True)
+    # 普通动作同一资源可多次成功，摘要用合成计数，不传原始请求。
+    ordinary = """
+        INSERT INTO audit_logs(actor_id, actor_username, tenant_id, action, resource_type,
+                               resource_id, result, detail, ip_address, user_agent)
+        VALUES ($1, 'audit_admin', $2, 'device.enable', 'device',
+                $3, 'success', '{"count":1}', '192.0.2.1', 'fixture')
+        RETURNING actor_id, actor_username, tenant_id, detail->>'count',
+                  host(ip_address), user_agent
+    """
+    batch = UUID(int=57)
+    for _ in range(2):
+        assert await conn.fetchrow(ordinary, actor, tenant, batch) == (
+            actor,
+            "audit_admin",
+            tenant,
+            "1",
+            "192.0.2.1",
+            "fixture",
+        )
+    purge = """
+        INSERT INTO audit_logs(tenant_id, action, resource_type, resource_id, result)
+        VALUES ($1, 'retention.purge', 'batch', $2, $3)
+    """
+    for outcome in ("failure", "failure", "success"):
+        assert await conn.execute(purge, tenant, batch, outcome) == "INSERT 0 1"
+    assert await conn.execute(purge, tenant, UUID(int=58), "success") == "INSERT 0 1"
+    assert await conn.execute(purge, None, None, "failure") == "INSERT 0 1"
+
+    missing = UUID(int=0)
+    for sql, args, state, constraint in [
+        (ordinary, (missing, tenant, batch), "23503", "fk_audit_logs_actor_id"),
+        (ordinary, (actor, missing, batch), "23503", "fk_audit_logs_tenant_id"),
+        ("DELETE FROM users WHERE id=$1", (actor,), "23503", "fk_audit_logs_actor_id"),
+        ("DELETE FROM tenants WHERE id=$1", (tenant,), "23503", "fk_audit_logs_tenant_id"),
+        (purge, (tenant, batch, "unknown"), "23514", "ck_audit_logs_result"),
+        (purge, (tenant, None, "success"), "23514", "ck_audit_logs_purge_batch"),
+        (purge, (tenant, batch, "success"), "23505", "uq_audit_logs_purge_batch"),
+        (purge, (other, batch, "success"), "23505", "uq_audit_logs_purge_batch"),
+    ]:
+        # 每个反例单独回滚，避免一次违反约束让后续写入在失败事务中报错。
+        with pytest.raises(asyncpg.IntegrityConstraintViolationError) as caught:
+            async with conn.transaction():
+                await conn.execute(sql, *args)
+        assert (caught.value.sqlstate, caught.value.constraint_name) == (state, constraint)
+    rows = await conn.fetch(
+        """
+        SELECT action, result, count(*) FROM audit_logs WHERE resource_id=$1 GROUP BY action, result
+    """,
+        batch,
+    )
+    assert {tuple(row) for row in rows} == {
+        ("retention.purge", "failure", 2),
+        ("retention.purge", "success", 1),
+        ("device.enable", "success", 2),
+    }
+
+
+@pytest.mark.parametrize(
+    ("before", "action", "target"), [("0006", "upgrade", "0007"), ("0007", "downgrade", "0006")]
+)
+def test_audit_ddl_rolls_back(allocation, before, action, target):
+    _migrate(allocation, "empty", "upgrade", before)
+    _migrate(allocation, before, action, target, error="ddl_interrupted")
+    asyncio.run(_inspect(allocation, before))

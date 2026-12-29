@@ -17,6 +17,7 @@ ADDED_0003 = {"roles", "permissions"}
 ADDED_0004 = {"user_roles", "role_permissions"}
 ADDED_0005 = {"tenant_members"}
 ADDED_0006 = {"refresh_tokens"}
+ADDED_0007 = {"audit_logs"}
 
 
 def _offline(revision: str, *, down: bool = False) -> str:
@@ -42,7 +43,8 @@ def test_registered_business_tables_and_timestamps():
     register_models()
     register_models()
     assert (
-        set(Base.metadata.tables) == TABLES_0002 | ADDED_0003 | ADDED_0004 | ADDED_0005 | ADDED_0006
+        set(Base.metadata.tables)
+        == TABLES_0002 | ADDED_0003 | ADDED_0004 | ADDED_0005 | ADDED_0006 | ADDED_0007
     )
     for name in TABLES_0002:
         table = Base.metadata.tables[name]
@@ -174,6 +176,47 @@ def test_refresh_chain_keys_indexes_and_rollback():
         )
 
 
+def test_audit_keys_indexes_and_rollback():
+    register_models()
+    table = Base.metadata.tables["audit_logs"]
+    assert table.primary_key.columns.keys() == ["id"]
+    assert {col.name for col in table.columns if not col.nullable} == {
+        "id",
+        "action",
+        "resource_type",
+        "result",
+        "created_at",
+    }
+    assert {col.name for col in table.columns if col.nullable} == {
+        "actor_id",
+        "actor_username",
+        "tenant_id",
+        "resource_id",
+        "detail",
+        "ip_address",
+        "user_agent",
+    }
+    assert table.c.created_at.type.timezone
+    assert table.c.detail.type.none_as_null
+    assert {fk.parent.name: fk.target_fullname for fk in table.foreign_keys} == {
+        "actor_id": "users.id",
+        "tenant_id": "tenants.id",
+    }
+    sql = _offline("0006:0007")
+    assert "detail JSONB" in sql and "ip_address INET" in sql
+    assert sql.count("CREATE INDEX") == 4 and sql.count("CREATE UNIQUE INDEX") == 1
+    assert (
+        "CREATE UNIQUE INDEX uq_audit_logs_purge_batch ON audit_logs (resource_id) "
+        "WHERE action = 'retention.purge' AND result = 'success';"
+    ) in sql
+    assert len(table.indexes) == 5
+    rollback = _offline("0007:0006", down=True)
+    assert rollback.count("DROP TABLE") == 1
+    for index in table.indexes:
+        assert str(CreateIndex(index).compile(dialect=postgresql.dialect())) + ";" in sql
+        assert rollback.index(f"DROP INDEX {index.name}") < rollback.index("DROP TABLE audit_logs")
+
+
 @pytest.mark.parametrize(
     ("revision", "tables"),
     [
@@ -182,6 +225,7 @@ def test_refresh_chain_keys_indexes_and_rollback():
         ("0003:0004", ADDED_0004),
         ("0004:0005", ADDED_0005),
         ("0005:0006", ADDED_0006),
+        ("0006:0007", ADDED_0007),
     ],
 )
 def test_offline_schema_matches_registered_models(revision, tables):

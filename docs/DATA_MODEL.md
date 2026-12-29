@@ -1,6 +1,6 @@
 # SecData Hub 数据库详细设计
 
-> 文档版本：V1.20
+> 文档版本：V1.21
 > 文档状态：部分实现
 > 最后更新：2026-12-29
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　实体来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 9 章
@@ -59,8 +59,8 @@ erDiagram
     output_destinations ||--o{ delivery_records : receives
     delivery_records ||--o{ delivery_attempts : attempts
 
-    tenants ||--o{ audit_logs : scoped_to
-    users ||--o{ audit_logs : acts
+    tenants |o--o{ audit_logs : scoped_to
+    users |o--o{ audit_logs : acts
 ```
 
 > P2 先建设备，P3 建原始记录，P4 才增加[绑定历史与可空引用](#设备绑定历史)。
@@ -658,12 +658,14 @@ LIMIT :take
 
 ### 9.1 `audit_logs`
 
+引入及最后变更为 [0007](../backend/migrations/versions/0007_audit_logs.py)。操作者与租户均为可空外键，默认 `NO ACTION`。依据 §2、§10.3 和 [API_SPEC §1.6](API_SPEC.md)，只记录已核实的身份与范围。审计引用存在期间不能物理删除父行。资源类型多样，`resource_id` 不固定引用某张表。
+
 | 字段 | 类型 | 约束 | 说明 |
 |---|---|---|---|
 | id | uuid | PK | |
 | actor_id | uuid | NULL FK→users | 仅已核验的用户身份可填写，未认证尝试、系统任务及离线恢复可为空 |
 | actor_username | varchar(64) | NULL | 已核验用户的名称快照，禁止将未经验证的登录输入当作操作人身份 |
-| tenant_id | uuid | NULL | 平台级操作为 NULL |
+| tenant_id | uuid | NULL FK→tenants | 仅填写已核实的单一租户，无单一归属时为 NULL |
 | action | varchar(64) | NOT NULL | 如 `device.enable`、`template.publish`、`delivery.retry` |
 | resource_type | varchar(32) | NOT NULL | |
 | resource_id | uuid | NULL | |
@@ -673,14 +675,14 @@ LIMIT :take
 | user_agent | varchar(255) | NULL | |
 | created_at | timestamptz | NOT NULL DEFAULT now() | |
 
-索引：`(tenant_id, created_at DESC)`、`(actor_id, created_at DESC)`、`(action, created_at DESC)`。**应用只追加不更新**，到期维护例外见 §12。
-- `idx_audit_logs_retention (created_at, id)` 用于独立到期检查。`uq_audit_logs_purge_batch (resource_id) WHERE action = 'retention.purge' AND result = 'success'` 防止重复登记。该动作成功时用 CHECK 约束批次 ID 非空。
+查询索引：`idx_audit_logs_tenant_time (tenant_id, created_at DESC)`、`idx_audit_logs_actor_time (actor_id, created_at DESC)`、`idx_audit_logs_action_time (action, created_at DESC)`。**应用只追加不更新**，到期维护例外见 §12。
+- `idx_audit_logs_retention (created_at, id)` 用于独立到期检查。`uq_audit_logs_purge_batch (resource_id) WHERE action = 'retention.purge' AND result = 'success'` 防止重复登记。该动作成功时用 `ck_audit_logs_purge_batch` 要求批次 ID 非空。失败尝试和其他动作不参与此去重。
 
 `template.publish` 写入前由服务端生成并保留本次 `audit_logs.id`。可核实目标时 `resource_id` 为版本行 UUID，`detail` 仅记必要模板 ID、版本号和安全原因码。提交结果不明按[发布事务](ARCHITECTURE.md#模板发布事务)复核。
 
 审计字段按动作逐项构造，`detail` 禁止保存异常对象、堆栈、SQL 参数或未经校验的输入。`user_agent` 等外部元数据需过滤控制字符与敏感内容，仅在该动作允许缺省时才可留空，刷新重放等必记字段仍遵守 API_SPEC §2.3。必需审计要素缺失时按架构 §9.4 处理，禁止回退到运行日志。
 
-P1-01 在 `users` 和 `tenants` 后建立此表，P1-15 写入服务先于登录。登录失败记 `auth.login` 和 `failure`，达到阈值另记 `user.lock`。解锁记 `user.unlock`，明确区分平台操作和受控恢复。认证失败的目标仅在已确定时写 `resource_id`。`detail` 只存允许的安全原因、角色变更、恢复单与经核验的操作人标识等必要信息。
+P1-15 写入服务先于登录。事务回滚后另写失败审计时，不能将已回滚且不存在的租户写入外键。登录失败记 `auth.login` 和 `failure`，达到阈值另记 `user.lock`。解锁记 `user.unlock`，明确区分平台操作和受控恢复。认证失败的目标仅在已确定时写 `resource_id`。`detail` 只存允许的安全原因、角色变更、恢复单与经核验的操作人标识等必要信息。
 
 ### 9.2 可选表（V1 视进度决定，实现即登记）
 
@@ -737,6 +739,7 @@ ALTER TABLE device_endpoints
 | `UNIQUE(token_hash)` | `refresh_tokens` | 一个 token 只能命中一条记录 |
 | `UNIQUE(path_token_hash)` | `device_endpoints` | 非空摘要唯一，一个有效凭证仅对应一个端点 |
 | `UNIQUE(tenant_id, name)` | `devices` / `output_destinations` | 租户内名称唯一 |
+| `uq_audit_logs_purge_batch` 部分唯一索引（§9.1，0007） | `audit_logs` | 同一批次最多一条清理成功审计 |
 | `uq_tenant_members_active` 部分唯一索引（§4.2，0005） | `tenant_members` | 同一租户与用户最多一条有效成员关系，保留历次移除记录 |
 | `UNIQUE(protocol, listen_port)` | `device_endpoints` | 同协议的 Syslog 端口全局唯一，含暂停端点 |
 | `UNIQUE(device_id, protocol)` | `device_endpoints` | 同设备同协议只登记一次 |
@@ -768,6 +771,7 @@ ALTER TABLE device_endpoints
 | `quarantine.stage` | `parse` `map` `validate` | `quarantined_events` |
 | `quarantine.resolution_status` | `open` `ignored` | `quarantined_events`，仅表示处置进度，原始状态始终为 `quarantined` |
 | `error_code` | 见下表 | 原始记录 `last_error_code`、隔离区、投递记录 |
+| `audit_logs.result` | `success` `failure` | `audit_logs`，0007 |
 | `user.status` | `active` `disabled` `locked` | `users`，改密标记独立于账户状态 |
 | `refresh_token.revoked_reason` | `rotated` `logout` `password_change` `user_disabled` `account_locked` `reuse_detected` `admin_revoke` | `refresh_tokens` |
 | `role.scope` | `platform` `tenant`（默认） | `roles`，0003 |
@@ -883,6 +887,7 @@ ALTER TABLE device_endpoints
 
 | 日期 | 版本 | 变更 | 关联迁移 |
 |---|---|---|---|
+| 2026-12-29 | V1.21 | P1-01 审计表。§2 关联图未体现可空，§9.1 漏标租户外键。双人评审后按已核实范围对齐两处，防止悬空引用，保留无单一租户的审计 | 0007 |
 | 2026-12-29 | V1.20 | P1-01 刷新令牌与双向引用，按 §1 和 CONVENTIONS §3.3 使用完整列名命名摘要唯一约束 | 0006 |
 | 2026-12-29 | V1.19 | P1-01 租户成员关系、移除信息和有效成员部分唯一索引 | 0005 |
 | 2026-12-28 | V1.18 | P1-01 增加两张关联表、联合主键和四个外键。§1 原按目标命名，与 CONVENTIONS 和 ORM 不一致，已确认按本表列名统一 | 0004 |
