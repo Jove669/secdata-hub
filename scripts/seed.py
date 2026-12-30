@@ -1,45 +1,70 @@
 #!/usr/bin/env python
-"""初始化数据脚本（P0 占位）。
+"""P1-02 预置角色和权限。只在受控初始化窗口显式执行。"""
 
-P0 刻意不写入任何数据：种子数据属于 P1-02（5 个预置角色 + 权限字典 + 首个平台管理员），
-依赖 P1-01 的 users/roles/permissions 迁移。
-
-本脚本当前只打印**计划写入的内容**并以非零码退出，避免"跑了但什么都没做"被误认为成功。
-
-用法：
-    python scripts/seed.py --dry-run     # 打印计划，退出码 2
-"""
-
-from __future__ import annotations
-
-import argparse
+import asyncio
 import sys
 
-PLAN = [
-    (
-        "roles",
-        "platform_admin / mssp_admin / delivery_engineer / operations_engineer / customer_viewer",
-    ),
-    ("permissions", "resource:action 权限字典（DATA_MODEL §3.2）"),
-    ("role_permissions", "预置角色 → 权限映射（DATA_MODEL §3.6）"),
-    ("users", "首个平台管理员（BOOTSTRAP_ADMIN_USERNAME/PASSWORD，仅首次）"),
-]
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.core.config import Settings
+from app.services.role_seed import SeedBusy, SeedConflict, expected_catalog, seed_roles
+
+
+async def _run(settings: Settings) -> bool:
+    # 仅接受显式进程配置。无密码时禁止驱动回退到本机密码文件。
+    url = make_url(settings.database_url)
+    if (
+        any(key.startswith("app_db_") for key in settings.model_fields_set)
+        or url.drivername != "postgresql+asyncpg"
+        or not (url.password and url.password.strip())
+        or not (url.username and url.host and url.database)
+        or url.query
+    ):
+        raise ValueError("需要独立数据库连接")
+    engine = create_async_engine(
+        url,
+        poolclass=NullPool,
+        isolation_level="READ COMMITTED",
+        connect_args={"timeout": 5, "command_timeout": 10},
+        hide_parameters=True,
+        echo=False,
+    )
+    try:
+        return await seed_roles(async_sessionmaker(engine))
+    finally:
+        await engine.dispose()
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="SecData Hub 初始化数据（P1-02 实现）")
-    parser.add_argument("--dry-run", action="store_true", help="只打印计划")
-    args = parser.parse_args(argv)
-
-    print("初始化数据尚未实现（计划在 P1-02）。计划写入：")
-    for table, desc in PLAN:
-        print(f"  - {table}: {desc}")
-    print("\n前置条件：P1-01 迁移完成；本脚本必须幂等（ON CONFLICT DO NOTHING）。")
-    print("文档：docs/DATA_MODEL.md §3、docs/DEVELOPMENT_PLAN.md P1-02")
-
-    if args.dry_run:
+    args = sys.argv[1:] if argv is None else argv
+    if args == ["--dry-run"]:
+        catalog = expected_catalog()
+        print(
+            f"预览，不连接数据库。角色 {len(catalog.roles)}，权限 {len(catalog.permissions)}，"
+            f"映射 {len(catalog.grants)}。不创建管理员。"
+        )
         return 0
-    return 2
+    if args != ["--roles"]:
+        print("用法：python scripts/seed.py --dry-run 或 --roles", file=sys.stderr)
+        return 0 if args in (["--help"], ["-h"]) else 2
+    try:
+        created = asyncio.run(_run(Settings(_env_file=None)))
+    except SeedConflict:
+        print("预置授权不一致，已停止。请核查三表，禁止自动补齐。", file=sys.stderr)
+        return 3
+    except SeedBusy:
+        print("已有初始化事务，请稍后重试。", file=sys.stderr)
+        return 4
+    except KeyboardInterrupt:
+        return 130
+    except Exception:
+        # 连接错误、配置异常和 SQL 异常可能含凭证。提交确认丢失时须重新核对。
+        print("初始化未确认，请核对配置、目标库和权限后重试。", file=sys.stderr)
+        return 5
+    print("预置授权已提交。" if created else "预置授权完全一致，未写入。")
+    return 0
 
 
 if __name__ == "__main__":

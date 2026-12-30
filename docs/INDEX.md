@@ -1,6 +1,6 @@
 # 文档地图与索引
 
-> 文档版本：V1.69
+> 文档版本：V1.70
 > 文档状态：部分实现
 > 最后更新：2026-12-30
 > 上级索引：[README.md](../README.md)　｜　AI 规则：[AGENTS.md](../AGENTS.md)
@@ -40,7 +40,7 @@
 | [学习地图](learning-notes/README.md) | 项目入门、开发路线图、本轮入口、模块导读与专题索引 | 开发与验收状态以开发计划和测试计划为准 |
 | [P0.6 导读](learning-notes/README.md#p06-开发准备) | 按模块解释测试环境、请求、日志与开发启动 | 受控测试不代表实际部署通过 |
 | [P1 导读](learning-notes/README.md#p1-认证租户与权限) | 从用户与租户建表开始，按业务模块和任务组织问题 | 预习不能充当实现或验收证据 |
-| [P1 角色与权限](learning-notes/p1/002-roles-permissions.md) | 权限字典、角色关联和联合主键 | 权限矩阵以 DATA_MODEL §3.6 为准 |
+| [P1 角色与权限](learning-notes/p1/002-roles-permissions.md) | 权限字典、角色关联与预置初始化 | 权限矩阵以 DATA_MODEL §3.6 为准 |
 | [P1 登录与刷新记录](learning-notes/p1/003-refresh-tokens.md) | 用两次登录解释复合外键和删除约束 | 签发和轮转契约见 API_SPEC §2 |
 | [P1 审计日志](learning-notes/p1/004-audit-logs.md) | 清理成功批次和审计写入 | 事务边界见 ARCHITECTURE §9.4 |
 | [设计专题](learning-notes/README.md#设计专题) | 技术决策的原因、失败场景、限制与演进 | 不抄通用教程 |
@@ -75,7 +75,7 @@ AGENTS.md（规则）
 
 每个新会话先核对当前阶段、阻塞和已确认范围，按[当前任务查终审事项](DEVELOPMENT_PLAN.md#按任务查终审事项)。专项内容按 §2.3 选读，协作规则见 [AGENTS.md](../AGENTS.md)。
 
-**下一项**　[P1-02](DEVELOPMENT_PLAN.md#下一轮开发交接)，先准备权限字典与角色映射。P1-15 已实测[登录审计写入](learning-notes/p1/004-audit-logs.md#为什么拿到审计编号还不算提交成功)，业务故障待联调。P0.6-07 保留待验，P8 开头按[分版本验证](TEST_PLAN.md#分版本验证)恢复。
+**下一项**　[P1-02](DEVELOPMENT_PLAN.md#下一轮开发交接)，安全初始化首个平台管理员。已实测[预置权限](learning-notes/p1/002-roles-permissions.md#为什么重跑初始化不能自动补回权限)。登录和请求判权待验。P0.6-07 保留待验，P8 开头按[分版本验证](TEST_PLAN.md#分版本验证)恢复。
 
 ### 2.3 单任务场景
 
@@ -105,23 +105,23 @@ AGENTS.md（规则）
 
 | 文档 | 版本 | 状态 | 覆盖阶段 | 最后更新 |
 |---|---|---|---|---|
-| README.md | V1.34 | 部分实现（P1 开发中） | 全局 | 2026-12-30 |
+| README.md | V1.35 | 部分实现（P1 开发中） | 全局 | 2026-12-30 |
 | AGENTS.md | V2.9 | 部分实现（协作规则生效） | 全局 | 2026-12-29 |
 | CONTRIBUTING.md | V1.15 | 部分实现 | 全局 | 2026-12-27 |
 | CHANGELOG.md | V1.31 | 部分实现 | 全局 | 2026-12-27 |
 | SECURITY.md | V1.15 | 部分实现（报告流程与安全基线） | 全局 | 2026-12-30 |
-| docs/INDEX.md | V1.69 | 部分实现 | 全局 | 2026-12-30 |
+| docs/INDEX.md | V1.70 | 部分实现 | 全局 | 2026-12-30 |
 | PROJECT_CHARTER.md | V1.12 | 部分实现（项目定位生效） | 全局 | 2026-12-16 |
 | CONVENTIONS.md | V1.2 | 部分实现（命名唯一来源） | 全局 | 2026-12-27 |
 | OPEN_SOURCE_BASELINE.md | V1.18 | 部分实现（基础 CI 已通过，后台仍有余项） | 全局 | 2026-12-27 |
 | PRODUCT_PLAN.md | V1.19 | 部分实现（需求基线，§15 已停用） | 全局 | 2026-12-27 |
-| ARCHITECTURE.md | V1.36 | 部分实现（P0 骨架，DEC-029 已登记） | P0–P8 | 2026-12-30 |
-| DATA_MODEL.md | V1.22 | 部分实现（0002 用户与租户，0003 角色与权限，0004 角色关联，0005 成员，0006 刷新令牌，0007 审计） | P1–P8 | 2026-12-30 |
+| ARCHITECTURE.md | V1.37 | 部分实现（P0 骨架，DEC-030 已登记） | P0–P8 | 2026-12-30 |
+| DATA_MODEL.md | V1.23 | 部分实现（0002 用户与租户，0003 角色与权限，0004 角色关联，0005 成员，0006 刷新令牌，0007 审计） | P1–P8 | 2026-12-30 |
 | API_SPEC.md | V1.26 | 部分实现（探针、请求追踪、通用错误和校验详情已在进程内验证） | P0–P7 | 2026-12-30 |
-| DEVELOPMENT_PLAN.md | V1.66 | 部分实现（登录审计写入已验，下一项 P1-02，P0.6-07 排至 P8） | P0–P8 | 2026-12-30 |
-| TEST_PLAN.md | V1.60 | 部分实现（九表和登录审计写入已验，部署待验） | P0–P8 | 2026-12-30 |
+| DEVELOPMENT_PLAN.md | V1.67 | 部分实现（预置授权已验，下一项 P1-02 管理员，P0.6-07 排至 P8） | P0–P8 | 2026-12-30 |
+| TEST_PLAN.md | V1.61 | 部分实现（九表、登录审计和预置授权已验，部署待验） | P0–P8 | 2026-12-30 |
 | DEPENDENCIES.md | V1.35 | 部分实现（P0 依赖已引入，P1+ 计划中） | P0–P8 | 2026-12-27 |
-| P0_BASELINE.md | V1.33 | 部分实现（P0-05、09 已验，P0-04 未结） | P0 | 2026-12-27 |
+| P0_BASELINE.md | V1.34 | 部分实现（P0-05、09 已验，P0-04 未结） | P0 | 2026-12-30 |
 | adr/ADR-001 | V1.3 | 设计草案（未实现） | P1、P8 | 2026-12-14 |
 | adr/ADR-002 | V1.1 | 设计草案（未实现）（决策已接受） | P1、P8 | 2026-12-27 |
 | adr/ADR-003 | V1.4 | 设计草案（未实现） | P1–P7 | 2026-12-16 |
@@ -134,15 +134,15 @@ AGENTS.md（规则）
 | adr/ADR-010 | V1.2 | 设计草案（未实现） | P4、P5 | 2026-12-16 |
 | adr/ADR-011 | V1.0 | 设计草案（未实现） | P4、P5 | 2026-12-16 |
 | adr/ADR-012 | V1.0 | 设计草案（未实现） | P5–P7 | 2026-12-16 |
-| backend/README.md | V1.45 | 部分实现 | P0–P8 | 2026-12-30 |
+| backend/README.md | V1.46 | 部分实现 | P0–P8 | 2026-12-30 |
 | frontend/README.md | V1.15 | 部分实现 | P0–P7 | 2026-12-30 |
 | collector/README.md | V1.7 | 部分实现 | P0–P8 | 2026-12-24 |
 | processor/README.md | V1.7 | 部分实现 | P0–P8 | 2026-12-24 |
 | dispatcher/README.md | V1.7 | 部分实现 | P0–P8 | 2026-12-24 |
 | deploy/README.md | V1.11 | 部分实现 | P0–P8 | 2026-12-27 |
-| scripts/README.md | V1.10 | 部分实现（受控通过 10/10，实际启动待验） | P0–P8 | 2026-12-27 |
+| scripts/README.md | V1.11 | 部分实现（受控通过 10/10，实际启动待验） | P0–P8 | 2026-12-30 |
 | sample-data/README.md | V1.1 | 设计草案（未实现） | P3–P8 | 2026-12-14 |
-| learning-notes/README.md | V1.44 | 部分实现（项目入门、路线图、35 节导读与 5 篇设计专题，另 4 篇待写） | 全局 | 2026-12-30 |
+| learning-notes/README.md | V1.45 | 部分实现（项目入门、路线图、36 节导读与 5 篇设计专题，另 4 篇待写） | 全局 | 2026-12-30 |
 | [learning-notes/p0-6/001-test-targets.md](learning-notes/p0-6/001-test-targets.md) | V1.1 | 部分实现（测试环境与数据库连接） | P0.6-06-A | 2026-12-28 |
 | [learning-notes/p0-6/002-transaction-rollback.md](learning-notes/p0-6/002-transaction-rollback.md) | V1.1 | 部分实现（请求事务与回滚） | P0.6-06-A | 2026-12-28 |
 | [learning-notes/p0-6/003-commit-and-concurrency.md](learning-notes/p0-6/003-commit-and-concurrency.md) | V1.1 | 部分实现（真实提交与并发） | P0.6-06-A | 2026-12-28 |
@@ -154,7 +154,7 @@ AGENTS.md（规则）
 | [learning-notes/p0-6/009-dev-startup.md](learning-notes/p0-6/009-dev-startup.md) | V1.1 | 部分实现（配置与开发启动） | P0.6-06-C | 2026-12-28 |
 | [learning-notes/p0-6/010-docker-engine.md](learning-notes/p0-6/010-docker-engine.md) | V1.1 | 部分实现（Docker 引擎预检） | P0.6-07 | 2026-12-28 |
 | [learning-notes/p1/001-users-tenants.md](learning-notes/p1/001-users-tenants.md) | V1.8 | 部分实现（用户锁定、租户成员与重新加入） | P1-01 | 2026-12-30 |
-| [learning-notes/p1/002-roles-permissions.md](learning-notes/p1/002-roles-permissions.md) | V1.5 | 部分实现（权限字典、角色关联和联合主键） | P1-01 | 2026-12-30 |
+| [learning-notes/p1/002-roles-permissions.md](learning-notes/p1/002-roles-permissions.md) | V1.6 | 部分实现（角色、关联与初始化验证） | P1-01、02 | 2026-12-30 |
 | [learning-notes/p1/003-refresh-tokens.md](learning-notes/p1/003-refresh-tokens.md) | V1.2 | 部分实现（刷新链约束已验，认证服务待实现） | P1-01 | 2026-12-30 |
 | [learning-notes/p1/004-audit-logs.md](learning-notes/p1/004-audit-logs.md) | V1.1 | 部分实现（成功批次与登录审计事务） | P1-01、15 | 2026-12-30 |
 | learning-notes/001-asyncio-tcp-framing.md | V1.4 | 设计草案（未实现） | P2、P3、P6 | 2026-12-27 |
@@ -234,6 +234,7 @@ PRODUCT_PLAN.md（产品范围）
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-30 | V1.70 | 登记预置权限整套核验、DEC-030 和首个管理员交接。 |
 | 2026-12-30 | V1.69 | 登记审计服务、模式 B 提交验证与 P1-02 交接。 |
 | 2026-12-29 | V1.68 | 登记 0007 审计日志表、P1-01 完成和 P1-15 交接。 |
 | 2026-12-29 | V1.67 | 登记 0006 刷新令牌表、数据库验证和登录与刷新记录导读。 |
