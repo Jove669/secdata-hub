@@ -1,6 +1,6 @@
 # SecData Hub
 
-> 文档版本：V1.35
+> 文档版本：V1.36
 > 文档状态：部分实现
 > 最后更新：2026-12-30
 > 上级索引：[文档地图](docs/INDEX.md)
@@ -17,7 +17,7 @@
 
 > **English**: A multi-tenant security-log ingestion and normalization platform built as a **portfolio project** — demonstrating engineering process (requirement breakdown, module boundaries, reliability, testing, documentation) rather than commercial readiness. Asynchronous FastAPI + PostgreSQL + Redis Streams, four cooperating processes, single-machine Docker Compose deployment.
 
-> **P1-01 已完成 9/9 张表。** [用户与租户](docs/TEST_PLAN.md#用户与租户迁移验证)、[角色与权限](docs/TEST_PLAN.md#角色与权限迁移验证)、[角色关联](docs/TEST_PLAN.md#角色关联迁移验证)、[租户成员](docs/TEST_PLAN.md#租户成员迁移验证)、[刷新令牌](docs/TEST_PLAN.md#刷新令牌迁移验证)、[审计日志](docs/TEST_PLAN.md#审计日志迁移验证)已在独立 PostgreSQL 16 验证。[登录审计写入](docs/TEST_PLAN.md#登录审计写入验证)已用两条连接验证，登录接口待开发。[预置权限](scripts/README.md#预置权限初始化)已验证，未创建管理员。[下一步初始化首个平台管理员](docs/DEVELOPMENT_PLAN.md#下一轮开发交接)。完整部署与平台验收安排在 P8 开头。
+> **P1-01 已完成 9/9 张表。** [用户与租户](docs/TEST_PLAN.md#用户与租户迁移验证)、[角色与权限](docs/TEST_PLAN.md#角色与权限迁移验证)、[角色关联](docs/TEST_PLAN.md#角色关联迁移验证)、[租户成员](docs/TEST_PLAN.md#租户成员迁移验证)、[刷新令牌](docs/TEST_PLAN.md#刷新令牌迁移验证)、[审计日志](docs/TEST_PLAN.md#审计日志迁移验证)已在独立 PostgreSQL 16 验证。[登录审计写入](docs/TEST_PLAN.md#登录审计写入验证)已用两条连接验证，登录接口待开发。[预置权限](scripts/README.md#预置权限初始化)与[首个管理员初始化](scripts/README.md#首个平台管理员)已在一次性库验证，未操作部署库。[下一步开发登录](docs/DEVELOPMENT_PLAN.md#下一轮开发交接)。完整部署与平台验收安排在 P8 开头。
 > 已交付后端探针、异步 DB/Redis 基础设施、Alembic 空基线、前端骨架和三个数据面进程入口。已核实 [PR 与主分支基础 CI 均通过](docs/TEST_PLAN.md#83-ci)。
 > [测试库隔离](docs/TEST_PLAN.md#数据库隔离验收)已部分实现，独立 PostgreSQL 实例已验证分权、回滚和跨连接提交。现有应用日志已通过[字段筛选](docs/TEST_PLAN.md#日志字段过滤验证)和[输入边界](docs/TEST_PLAN.md#日志输入边界验证)单测。[四个进程的启停与配置故障](docs/TEST_PLAN.md#独立进程启停验证)和 [Uvicorn HTTP 日志](docs/TEST_PLAN.md#http-输出验证)已验，代理日志待验。启动脚本已受控验证容器健康和 API 就绪判断，真实启动待验，见[快速开始](#快速开始)。
 > [P0 真实环境验收](docs/TEST_PLAN.md#真实环境验收流程)已完成设计。Compose 起栈、P0 历史基线迁移、三条联合探活、实际 HTTP 端口、Vite 代理与故障恢复均待实测。
@@ -223,6 +223,8 @@ cd frontend && npm install && npm run dev
 
 ---
 
+**首次建号**　迁移后，先按[权限初始化](scripts/README.md#预置权限初始化)核对角色，再按[管理员入口](scripts/README.md#首个平台管理员)通过独立进程和受控管道建号。开发启动不会自动执行。初始凭证禁止放进环境文件、命令行或聊天。
+
 ## 文档怎么用
 
 **换人 / 换 AI 工具 / 开新对话时，从这两份开始：**
@@ -302,6 +304,8 @@ cd frontend && npm install && npm run dev
 | 本地跑门禁 | `./scripts/check.sh`，与 CI 的覆盖差异见 [开源基线 §4](docs/OPEN_SOURCE_BASELINE.md#4-门禁说明) |
 
 ## 变更记录
+
+- 2026-12-30 · V1.36 · 记录离线首建、凭证边界与登录待办。
 
 - 2026-12-30 · V1.35 · 记录五个预置角色的初始化和管理员待办。
 

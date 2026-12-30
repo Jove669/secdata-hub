@@ -1,8 +1,8 @@
 # deploy —— 部署与运维配置
 
-> 文档版本：V1.11
+> 文档版本：V1.12
 > 文档状态：部分实现
-> 最后更新：2026-12-27
+> 最后更新：2026-12-30
 > 上级索引：[README](../README.md)　｜　拓扑：[ARCHITECTURE §10](../docs/ARCHITECTURE.md)
 
 当前 Compose 定义 PostgreSQL、Redis 和 backend，起栈与在线迁移尚未验证。其余服务见 [目标拓扑](../docs/ARCHITECTURE.md#10-部署拓扑)。
@@ -33,6 +33,8 @@ grafana/                占位，P7 补仪表盘
 | backend / processor / dispatcher / postgres / redis / prometheus | **否**，仅 compose 内部网络 |
 
 ## 关键约束
+
+**首次初始化**　迁移到 0007 后，另开独占维护窗口执行[权限种子与首建](../scripts/README.md#首个平台管理员)。运行工具的宿主机使用项目环境，Compose 服务和镜像启动不携带管理员口令。每条命令单独注入受限身份，用完撤除。首建用受保护的 UTF-8 管道，禁用命令回显和输入记录。部署目标及其权限仍须现场核验。
 
 - 当前 backend 通过 `depends_on: condition: service_healthy` 等待两项依赖，容器自身用 `/healthz` 判断存活。启动验收另查 `/readyz`。后续服务也须有健康检查，按依赖关系等待健康。
 - 当前 [Compose](docker-compose.yml) 中的卷键为 `postgres-data`、`redis-data`。实际卷名应按当前项目标签和挂载确认。勿把目标拓扑或示例卷名当作清理对象。保留卷不能替代备份和恢复验证。
@@ -132,6 +134,8 @@ SDH_WORKSPACE=config-check docker compose --env-file .env --env-file .env.postgr
 - 常见故障排查（依赖不可用、端口占用、卷权限）
 
 ## 变更记录
+
+- 2026-12-30 · V1.12 · 明确管理员首建独占窗口与凭证隔离。
 
 - 2026-12-27 · V1.11 · 同步工作区标记、配置静默检查与中断恢复入口。
 - 2026-12-27 · V1.10 · 补充分阶段启动和容器内探测排障步骤。

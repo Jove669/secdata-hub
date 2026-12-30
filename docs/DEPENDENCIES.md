@@ -1,8 +1,8 @@
 # 依赖清单
 
-> 文档版本：V1.35
+> 文档版本：V1.36
 > 文档状态：部分实现
-> 最后更新：2026-12-27
+> 最后更新：2026-12-30
 > 上级索引：[INDEX.md](INDEX.md)　｜　规则来源：[AGENTS.md](../AGENTS.md) §2.1
 
 本文件是**第三方依赖的唯一登记处**。任何 `package.json` / `pyproject.toml` / `requirements.txt` 里的依赖，必须在此有对应行。**未登记即视为未获批**，代码审查可直接打回。
@@ -34,7 +34,7 @@
 | asyncpg | PostgreSQL 异步驱动 | P0 | ✅ 已引入 | 实测 0.32.0 |
 | redis（redis-py） | Redis 客户端（P0 仅探活） | P0 | ✅ 已引入 | 消息队列用法 P3/P5；封装在 `app/core/redis_client.py` |
 | structlog | 结构化日志 | P0 | ✅ 已引入 | JSON 和控制台共用字段过滤，已验证现有操作和写入故障及四进程启停 |
-| argon2-cffi | 密码哈希（argon2id） | P1 | 计划中 | `DEC-006` 配套 |
+| argon2-cffi | 首个管理员密码的带盐 Argon2id 哈希 | P1 | ✅ 已引入 25.1.0（MIT） | 2026-12-30 第 60 轮，单独说明用途与代价后按继续指令引入。见 ADR-004 |
 | pyjwt | Access Token 签发/校验 | P1 | 计划中 | 只签 access；refresh 用随机串 |
 | cryptography | 下游凭证对称加密 | P6 | 计划中 | 密钥来自环境变量 |
 | python-multipart | 文件上传（报告导出） | P7 | 待定 | 仅需要时加 |
@@ -117,6 +117,7 @@ P0.6-06-A 按[测试库分权](adr/ADR-006-test-database-isolation.md#测试库�
 
 | 日期 | 变更 | 决策 |
 |---|---|---|
+| 2026-12-30 | 首建采用 argon2-cffi 25.1.0，间接依赖 argon2-cffi-bindings 26.2.0（MIT）、cffi 2.1.1（MIT-0）、pycparser 3.12（BSD-3-Clause）。版本与许可证按本机包元数据核对，pip check 通过 | DEC-031、ADR-004。已有栈未提供 Argon2id，通用快速摘要不适合密码 |
 | 2026-12-27 | 后置整套部署验收，保留功能所需的真实依赖与原测试分工。未增加云平台或本机虚拟化依赖 | [分版本验证](TEST_PLAN.md#分版本验证) |
 | 2026-12-27 | 沿用现有 Docker CLI、Compose 和 Python 标准库，核对工作区和存储归属，未增加依赖 | [资源与中断验证](TEST_PLAN.md#资源与中断验证) |
 | 2026-12-27 | 使用现有 Compose、Docker CLI 与 Python 标准库校验启动顺序、时限和容器内 HTTP 就绪，无新增依赖 | [启动验证](TEST_PLAN.md#分阶段启动验证) |

@@ -1,6 +1,6 @@
 # backend —— 管理 API
 
-> 文档版本：V1.46
+> 文档版本：V1.47
 > 文档状态：部分实现
 > 最后更新：2026-12-30
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
@@ -19,7 +19,7 @@
 
 [0007](migrations/versions/0007_audit_logs.py) 完成 P1-01 九表。独立库已验证[审计外键、结果、成功批次与索引](../docs/TEST_PLAN.md#审计日志迁移验证)。降至 0006 会永久丢失审计及批次证据。审计表不会自动记录操作。P7 才提供查询。
 
-[P1-02 初始化](../scripts/README.md#预置权限初始化)通过[服务](app/services/role_seed.py)控制一次事务，[仓储](app/repositories/role_seed.py)只读写全局角色、权限与两者的映射。[真实库已核对](../docs/TEST_PLAN.md#预置权限验证)五角色的完整清单和冲突回滚。尚未授予具体账号，目标租户上下文和逐请求判权待 P1-11、12。
+[P1-02 初始化](../scripts/README.md#预置权限初始化)通过[服务](app/services/role_seed.py)控制一次事务，[仓储](app/repositories/role_seed.py)只读写全局角色、权限与两者的映射。[真实库已核对](../docs/TEST_PLAN.md#预置权限验证)五角色的完整清单和冲突回滚。[首个管理员服务](app/services/bootstrap.py)在[独立库](../docs/TEST_PLAN.md#首个平台管理员验证)验证了空库首建、平台角色绑定、改密标记和审计。启动工具不提供恢复或改密。目标租户上下文和逐请求判权待 P1-11、12。
 
 [P1-15 登录审计](app/services/audit.py) 接收调用方的活动事务、内部判定结果和已定位账号编号。成功按编号读取用户名，拒绝不填操作人，未定位账号时目标也留空。[数据访问层](app/repositories/audit.py) 只追加并返回编号。调用方须在成功或预期拒绝时提交，写入错误须停止操作并回滚。已用[真实 PostgreSQL](../docs/TEST_PLAN.md#登录审计写入验证)验证提交前后及回滚。认证、锁定、HTTP 503 和其他动作仍待接入。
 
@@ -135,6 +135,8 @@ P8 开头按[分版本验证](../docs/TEST_PLAN.md#分版本验证)恢复本节�
 见 [DEVELOPMENT_PLAN](../docs/DEVELOPMENT_PLAN.md) 的 P0-02~P0-05、P1~P7。
 
 ## 变更记录
+
+- 2026-12-30 · V1.47 · 登记安全首建事务及权限边界。
 
 - 2026-12-30 · V1.46 · 登记权限初始化服务及实际判权边界。
 
