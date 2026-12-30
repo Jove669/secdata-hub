@@ -1,8 +1,8 @@
 # SecData Hub 测试规范与验收
 
-> 文档版本：V1.59
+> 文档版本：V1.60
 > 文档状态：部分实现
-> 最后更新：2026-12-29
+> 最后更新：2026-12-30
 > 上级索引：[INDEX.md](INDEX.md)　｜　要求来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 14 章　｜　关键行为：[ARCHITECTURE.md](ARCHITECTURE.md) §5–6
 
 **这张表存在的意义**：本项目的可靠性和性能结论只能来自这里记录的真实执行结果。**没有执行记录的数字一律不得写入 README、简历、方案文档。** 未执行的用例保持 ⬜ 状态，不允许凭印象勾选。
@@ -133,11 +133,11 @@ P0.6-07 排至 P8 开头，按[验收记录模板](#真实环境验收记录模�
 
 #### 账户生命周期与审计（[DEC-016 / ADR-005](adr/ADR-005-account-lifecycle-and-audit.md)）
 
-P1 先验迁移与审计写入，再验账户状态和会话。下列均未实现。后端由 Pytest 执行，PG 指独立真实 PostgreSQL。并发分支用独立连接和事务，设置同步点，提交后由另一连接复查，不能只观察同一会话的内存对象。验证已提交的安全状态、审计或并发结果时按 §2.1 使用 B。TC-AUTH-041 的迁移部分按 C 验证，写入部分另用 B。
+P1 已验证迁移与登录审计写入，登录接口、账户状态流转和会话待联调。后端由 Pytest 执行，PG 指独立真实 PostgreSQL。并发分支用独立连接和事务，设置同步点，提交后由另一连接复查，不能只观察同一会话的内存对象。验证已提交的安全状态、审计或并发结果时按 §2.1 使用 B。TC-AUTH-041 的迁移部分按 C 验证，写入部分另用 B。
 
 | ID | 验证层与场景 | 必须观察到的结果 | 状态 |
 |---|---|---|---|
-| TC-AUTH-041 | PG · 空库执行 P1-01 和 P1-15 写入验证 | 登录开发前已有审计表、约束和有效成员索引。可写入成功与拒绝审计，查库验证，不依赖 P7 接口 | [C 模式迁移已验](#审计日志迁移验证)，B 模式服务写入待验 |
+| TC-AUTH-041 | PG · 空库执行 P1-01 和 P1-15 写入验证 | 登录开发前已有审计表、约束和有效成员索引。可写入成功与拒绝审计，查库验证，不依赖 P7 接口 | ✅ [C 模式迁移](#审计日志迁移验证)和 [B 模式写入](#登录审计写入验证) |
 | TC-AUTH-042 | PG · 错误登录、未知用户与成功清零 | 已有账户连续 1–4 次错误各返回 401，计数及失败审计已提交。未知用户同样返回 401，不伪造身份。正确登录清零 | ⬜ |
 | TC-AUTH-043 | PG · 第五次失败及并发边界 | 从计数 4 同时提交两次错误，仅一次触发锁定并返回 401，后到者 403。计数止于 5，时间非空，版本只增一次，全部有效 refresh 以 `account_locked` 撤销，查库核对两次 `auth.login` 失败和一次 `user.lock` | ⬜ |
 | TC-AUTH-044 | PG · 审计写入失败与业务回滚 | 必需审计失败返回 503，成功变更不提交且不发凭证。业务异常先回滚，独立失败审计可查，无虚假成功记录。存储离线只报告故障 | ⬜ |
@@ -1259,7 +1259,7 @@ $ python -m pytest -q
 
 2026-12-28 第 53 轮，Windows 普通用户、PostgreSQL 16.16。沿用[上轮独立库环境与命令](#用户与租户迁移验证)，运行编号 `r53-864717ef`。独立子代理只读预审和实现后复审均已完成，主代理执行测试。
 
-- **TC-DB-016**　[注册与离线 SQL](../backend/tests/unit/test_users_tenants.py)按版本对照，联跑 test_config.py 共 `13 passed`。[真实写入](../backend/tests/integration/test_pg_migration.py#L272)确认字典初始为空、UUID 自动生成、作用域默认 tenant、系统标记默认 false。平台作用域可写，global 命中 `ck_roles_scope`（23514），角色编码重复命中 `uq_roles_code`（23505）。权限表允许 event/read、event/read_all、device/read 共存。复用原权限码但换成新组合命中 `uq_permissions_code`，新码配已有组合命中 `uq_permissions_resource_action`，均为 23505，表内仍为三条。合成写入最终回滚。
+- **TC-DB-016**　[注册与离线 SQL](../backend/tests/unit/test_users_tenants.py)按版本对照，联跑 test_config.py 共 `13 passed`。[真实写入](../backend/tests/integration/test_pg_migration.py#L213)确认字典初始为空、UUID 自动生成、作用域默认 tenant、系统标记默认 false。平台作用域可写，global 命中 `ck_roles_scope`（23514），角色编码重复命中 `uq_roles_code`（23505）。权限表允许 event/read、event/read_all、device/read 共存。复用原权限码但换成新组合命中 `uq_permissions_code`，新码配已有组合命中 `uq_permissions_resource_action`，均为 23505，表内仍为三条。合成写入最终回滚。
 - **TC-DB-017**　[模式 C](../backend/tests/pg_migration.py)在实际连接核对登记，同步检查精确对象清单、归属及版本行。原 0002 整套往返保留。另验空库 → 0003 → 0002 → 0001 → base → 0003。回到 0002 时重验用户与租户列、约束及写入。另在创建 roles 后、删除 permissions 后分别中断，独立连接确认前者保留 0002 两表、后者保留 0003 四表。每例按登记回收，临时目录剩余 0 项，未发现残留 PostgreSQL 进程。
 - **结果与限制**　六套真实 PostgreSQL 测试 `49 passed in 75.16s`，其中模式 C 9 项。`./scripts/check.sh --full` 通过，`393 passed, 52 deselected`。49 项数据库用例另跑，3 项 PostgreSQL 与 Redis 联合探活待 P8。前端构建仍有超过 500 kB 的产物提示。未验证预置映射、内置角色保护、成员关系或接口判权，TC-AUTH-033 仍待 P1-02。
 
@@ -1267,24 +1267,24 @@ $ python -m pytest -q
 
 2026-12-28 第 54 轮，Windows 普通用户、PostgreSQL 16.16，沿用[独立空库和六套件运行方法](#用户与租户迁移验证)。运行编号 `r54-4bdaf030`。独立子代理已只读预审及复审，测试由主代理运行。
 
-- **TC-DB-018**　[模型与离线 SQL](../backend/tests/unit/test_users_tenants.py)复核仅两列、非空、主键顺序和外键目标，联跑 test_config.py 共 `15 passed`。[合成写入](../backend/tests/integration/test_pg_migration.py#L322-L371)在同一事务中建立两名平台管理员、三条角色权限关系，查询确认两种角色共享查看设备权限。重复关系分别命中 `pk_user_roles`、`pk_role_permissions`（23505）。每次仅换一侧为不存在的 UUID，四次均命中相应外键（23503）。删除被引用的查看设备权限也被拒绝，保存点恢复后两条平台角色关系、三条权限关系仍在。最终回滚全部合成写入。
-- **TC-DB-019**　[迁移验证](../backend/tests/integration/test_pg_migration.py#L448)从独立空库分别验证 0002、0003 和 head。该轮链路为空库 → 0004 → 0003 → 0002 → 0001 → base → 0004。按版本核验对象归属、清单、修订行、列及约束。另在建立 user_roles 后中断升级、删除 role_permissions 后中断降级，独立连接分别核实仍在 0003 四表和 0004 六表。核对回收后本轮临时目录剩余 0 项，未发现残留 PostgreSQL 进程。
+- **TC-DB-018**　[模型与离线 SQL](../backend/tests/unit/test_users_tenants.py)复核仅两列、非空、主键顺序和外键目标，联跑 test_config.py 共 `15 passed`。[合成写入](../backend/tests/integration/test_pg_migration.py#L263-L312)在同一事务中建立两名平台管理员、三条角色权限关系，查询确认两种角色共享查看设备权限。重复关系分别命中 `pk_user_roles`、`pk_role_permissions`（23505）。每次仅换一侧为不存在的 UUID，四次均命中相应外键（23503）。删除被引用的查看设备权限也被拒绝，保存点恢复后两条平台角色关系、三条权限关系仍在。最终回滚全部合成写入。
+- **TC-DB-019**　[迁移验证](../backend/tests/integration/test_pg_migration.py#L389)从独立空库分别验证 0002、0003 和 head。该轮链路为空库 → 0004 → 0003 → 0002 → 0001 → base → 0004。按版本核验对象归属、清单、修订行、列及约束。另在建立 user_roles 后中断升级、删除 role_permissions 后中断降级，独立连接分别核实仍在 0003 四表和 0004 六表。核对回收后本轮临时目录剩余 0 项，未发现残留 PostgreSQL 进程。
 - **结果与限制**　六套真实 PostgreSQL 测试 `52 passed in 85.76s`，其中模式 C 12 项。`./scripts/check.sh --full` 通过，`395 passed, 55 deselected`。52 项数据库测试另跑，3 项 PostgreSQL 和 Redis 联合探活待 P8。前端构建仍有超过 500 kB 的产物提示。未验种子、平台角色资格、最后管理员保护、审计和请求判权。
 
 #### 租户成员迁移验证
 
 2026-12-29 第 55 轮，Windows 普通用户、PostgreSQL 16.16。沿用[独立空库与六套件执行方法](#用户与租户迁移验证)，运行编号 `r55-a422a600`。独立子代理完成只读预审和实施后复审，主代理执行测试。
 
-- **TC-DB-020**　[模型和离线迁移测试](../backend/tests/unit/test_users_tenants.py)联跑 test_config.py 共 `17 passed`。单独核对建索引 SQL，禁止叠加全表唯一。[真实写入测试](../backend/tests/integration/test_pg_migration.py#L374-L445)确认同一个人在甲乙两家公司可任不同角色，同一家公司也可有多人。甲的有效成员换角色再插入命中 `uq_tenant_members_active`（23505）。仅填移除时间或移除人均被拒，早于加入一微秒被拒，恰好相等可移除。分别使用不存在的租户、用户、角色和移除人，均被对应外键拒绝。显式换角色重新加入，读回甲的历史行与新 ID 有效行，乙的原行不变。最后回滚合成数据。
-- **TC-DB-021**　[版本往返](../backend/tests/integration/test_pg_migration.py#L448)从独立空库分别升到 0002、0003、0004 与 head。本轮完整路径为空库 → 0005 → 0004 → 0003 → 0002 → 0001 → base → 0005。建立 tenant_members 后注入异常，独立连接确认保持 0004。删除部分索引后中断降级，复查仍为 0005，除表、列、约束和对象归属外，还核对索引有效、唯一、键列顺序和 `removed_at IS NULL` 谓词。本轮临时目录剩余 0 项，未发现残留 PostgreSQL 进程。
+- **TC-DB-020**　[模型和离线迁移测试](../backend/tests/unit/test_users_tenants.py)联跑 test_config.py 共 `17 passed`。单独核对建索引 SQL，禁止叠加全表唯一。[真实写入测试](../backend/tests/integration/test_pg_migration.py#L315-L386)确认同一个人在甲乙两家公司可任不同角色，同一家公司也可有多人。甲的有效成员换角色再插入命中 `uq_tenant_members_active`（23505）。仅填移除时间或移除人均被拒，早于加入一微秒被拒，恰好相等可移除。分别使用不存在的租户、用户、角色和移除人，均被对应外键拒绝。显式换角色重新加入，读回甲的历史行与新 ID 有效行，乙的原行不变。最后回滚合成数据。
+- **TC-DB-021**　[版本往返](../backend/tests/integration/test_pg_migration.py#L389)从独立空库分别升到 0002、0003、0004 与 head。本轮完整路径为空库 → 0005 → 0004 → 0003 → 0002 → 0001 → base → 0005。建立 tenant_members 后注入异常，独立连接确认保持 0004。删除部分索引后中断降级，复查仍为 0005，除表、列、约束和对象归属外，还核对索引有效、唯一、键列顺序和 `removed_at IS NULL` 谓词。本轮临时目录剩余 0 项，未发现残留 PostgreSQL 进程。
 - **结果和限制**　真实 PostgreSQL 六套件 `55 passed in 98.70s`，含模式 C 15 项。首次全量检查发现 0004 导读的代码摘录缺函数上下文。补回原函数声明后重跑 `./scripts/check.sh --full` 通过，`397 passed, 58 deselected`，另跑上述 55 项，3 项 PG 与 Redis 联合探活待 P8。前端仍有构建产物超过 500 kB 的提示。仅实测数据库层。角色范围、旧 ID 写入保护、HTTP 409、并发撤权与同事务审计未验，TC-AUTH-056～058 保持未完成。
 
 #### 刷新令牌迁移验证
 
 2026-12-29 第 56 轮，Windows 普通用户、PostgreSQL 16.16，[独立库六套件](#用户与租户迁移验证)运行编号 `r56-92108120`。数据库与凭证方向分别做了独立只读预审和实施后复审。主代理执行测试。
 
-- **TC-DB-022**　[模型和离线迁移](../backend/tests/unit/test_users_tenants.py)与配置单测合计 `19 passed`。[合成写入](../backend/tests/integration/test_pg_migration.py#L530)验证摘要重复 23505、未知用户 23503、七种撤销原因可写和未知原因 23514。插入链首和后继再回填反向引用。两个方向分别拒绝未知记录、同用户不同族、同族编号不同用户和单删被引用行，均为 23503，核对约束名。单语句按用户和族删除两行后，另一族和另一用户的记录仍在。合成数据全部回滚。
-- **TC-DB-023**　[迁移往返](../backend/tests/integration/test_pg_migration.py#L448)保留旧版本路径，新增空库 → 0006 → 0005 → 0004 → 0003 → 0002 → 0001 → base → 0006。建表后中断升级，仍为 0005。删除到期索引后中断降级，仍为 0006。另开连接核实对象及归属、列和约束，并检查两条自引用的列序、匹配和删除策略，以及六个索引的有效性、唯一性、列序和筛选条件。
+- **TC-DB-022**　[模型和离线迁移](../backend/tests/unit/test_users_tenants.py)与配置单测合计 `19 passed`。[合成写入](../backend/tests/integration/test_pg_migration.py#L471)验证摘要重复 23505、未知用户 23503、七种撤销原因可写和未知原因 23514。插入链首和后继再回填反向引用。两个方向分别拒绝未知记录、同用户不同族、同族编号不同用户和单删被引用行，均为 23503，核对约束名。单语句按用户和族删除两行后，另一族和另一用户的记录仍在。合成数据全部回滚。
+- **TC-DB-023**　[迁移往返](../backend/tests/integration/test_pg_migration.py#L389)保留旧版本路径，新增空库 → 0006 → 0005 → 0004 → 0003 → 0002 → 0001 → base → 0006。建表后中断升级，仍为 0005。删除到期索引后中断降级，仍为 0006。另开连接核实对象及归属、列和约束，并检查两条自引用的列序、匹配和删除策略，以及六个索引的有效性、唯一性、列序和筛选条件。
 - **结果和限制**　真实 PostgreSQL 六套件 `58 passed in 108.92s`，其中模式 C 18 项。临时目录剩余 0 项，无残留 PostgreSQL 进程。这里验证了表结构和 SQL 行为。测试摘要是占位数据，未验令牌生成、重放吊销、并发、保留期或审计，TC-AUTH-061～063 保留待验。
 - **项目检查**　`./scripts/check.sh --full` 通过，单测 `399 passed, 61 deselected`。另跑上述 58 项真实库测试，剩余 3 项 PostgreSQL 与 Redis 联合探活留待 P8。前端构建仍有超过 500 kB 的提示。
 
@@ -1292,10 +1292,20 @@ $ python -m pytest -q
 
 2026-12-29 第 57 轮，Windows 普通用户、PostgreSQL 16.16，运行编号 `r57-4036c784`。按[独立空库与六套件方法](#用户与租户迁移验证)执行。数据库、安全两方独立预审并交流，安全方向完成代码复核。数据库方向二次复审因额度中断，主代理复核迁移、约束和实测结果。
 
-- **TC-DB-024**　[注册与离线迁移](../backend/tests/unit/test_users_tenants.py)联跑配置单测 `21 passed`。[直接写入](../backend/tests/integration/test_pg_migration.py#L653)核验匿名登录失败的空身份和范围、UUID、UTC、摘要与来源字段。分别尝试悬空操作者、悬空租户和删除仅被审计引用的两个父行，均命中对应外键 23503。非法结果、成功清理缺批次分别命中结果和批次检查 23514。同批次重复成功和更换租户再登记均为 23505。合成编号 57 最终查回清理失败两次、清理成功一次、普通动作成功两次。另一批次 58 可成功。仅做直接写入并回滚，无真实清理。
-- **TC-DB-025**　[各版本往返](../backend/tests/integration/test_pg_migration.py#L448)分别从空库升至 0002～0006 和 head。完整路径为空库 → 0007 → 0006 → 0005 → 0004 → 0003 → 0002 → 0001 → base → 0007。[中断测试](../backend/tests/integration/test_pg_migration.py#L731)在建立审计表后中断升级，仍为 0006。删除批次唯一索引后中断降级，仍为 0007。新连接核对身份、对象归属、修订、列和约束名，另查六个审计索引的有效性、列序、排序方向、唯一性和条件。
+- **TC-DB-024**　[注册与离线迁移](../backend/tests/unit/test_users_tenants.py)联跑配置单测 `21 passed`。[直接写入](../backend/tests/integration/test_pg_migration.py#L594)核验匿名登录失败的空身份和范围、UUID、UTC、摘要与来源字段。分别尝试悬空操作者、悬空租户和删除仅被审计引用的两个父行，均命中对应外键 23503。非法结果、成功清理缺批次分别命中结果和批次检查 23514。同批次重复成功和更换租户再登记均为 23505。合成编号 57 最终查回清理失败两次、清理成功一次、普通动作成功两次。另一批次 58 可成功。仅做直接写入并回滚，无真实清理。
+- **TC-DB-025**　[各版本往返](../backend/tests/integration/test_pg_migration.py#L389)分别从空库升至 0002～0006 和 head。完整路径为空库 → 0007 → 0006 → 0005 → 0004 → 0003 → 0002 → 0001 → base → 0007。[中断测试](../backend/tests/integration/test_pg_migration.py#L672)在建立审计表后中断升级，仍为 0006。删除批次唯一索引后中断降级，仍为 0007。新连接核对身份、对象归属、修订、列和约束名，另查六个审计索引的有效性、列序、排序方向、唯一性和条件。
 - **结果和限制**　真实 PostgreSQL 六套件 `61 passed in 121.47s`，含模式 C 21 项。临时目录剩余 0 项，未发现残留 PostgreSQL 进程。P1-01 九表及 TC-AUTH-041 的迁移部分通过。模式 C 的合成写入无法证明应用权限、身份可信、字段过滤或业务事务。TC-AUTH-041 的模式 B 部分、TC-AUTH-044、TC-LOG-013 与实际清理待验。
 - **项目检查**　`./scripts/check.sh --full` 通过，`401 passed, 64 deselected in 89.24s`。另跑上述 61 项真实库测试，剩余 3 项 PostgreSQL 与 Redis 联合探活留到 P8。前端构建仍提示部分产物超过 500 kB。
+
+#### 登录审计写入验证
+
+2026-12-30 第 58 轮，Windows 普通用户、PostgreSQL 16.16。数据库分权与审计安全分别完成独立只读预审和代码复核。主代理复现并修复 UUID 兼容问题。
+
+- **TC-AUTH-041**　[模式 C](#审计日志迁移验证)覆盖迁移。本轮[模式 B](../backend/tests/integration/test_pg_audit.py)每例独立空库升至 0007，先查对象与权限，再以应用身份使用两条不同进程编号的连接。观察者每步开新事务。测试直接修改合成账号计数并调用[登录审计服务](../backend/app/services/audit.py)，不经过登录接口。
+- **提交与回滚**　从次数 1 开始。写端读回新编号和计数时，观察端仍为 1 且无审计。提交后成功为 0 及一条本人成功记录，已知账号拒绝为 2 及一条带目标的失败记录，未知账号拒绝为 1 及一条无目标的失败记录。两类拒绝都无操作者。成功后主动回滚或用户编号不存在引发异常，主动回滚的用例仍为 1，目标不存在的用例回到初始值 0，两者都没有审计记录。
+- **复现与修复**　首次七套件 `r58-79c08e9b` 用手工 UUID 全部通过。改传实际查询值后，`r58-d46a6b6e` 首例失败。asyncpg 返回 UUID 子类，精确类型比较误拒。修为 `isinstance` 后，保留真实查询回归。依照[六套件方法](#用户与租户迁移验证)另加 `backend/tests/integration/test_pg_audit.py`，最终 `r58-eff765b4` 得到 `66 passed in 135.29s`，含新增 5 项。各次临时目录剩余 0 项，最终未发现残留 PostgreSQL 进程。
+- **限制**　[单元测试](../backend/tests/unit/test_audit.py)验证无事务、输入类型、固定原因、存储错误隐藏与取消传播。模拟错误不代表真实断库。第五次锁定、HTTP 503、凭证抑制、业务异常后独立失败审计和普通日志故障对照仍待 TC-AUTH-042～044、TC-LOG-013 验证。
+- **项目检查**　`./scripts/check.sh --full` 通过，`411 passed, 69 deselected in 64.31s`。另跑上面的 66 项真实库测试。余下 3 项 PostgreSQL 与 Redis 联合探活留在 P8。前端构建仍提示部分产物超过 500 kB。
 
 ### 8.2 前端（P1-21 计划，Playwright + Chromium）
 
@@ -1566,6 +1576,7 @@ python -m pytest -p no:cacheprovider -q -x --tb=short -m integration backend/tes
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-30 | V1.60 | TC-AUTH-041 登录结果服务写入已验证，保留故障与 HTTP 联调待验项。 |
 | 2026-12-29 | V1.59 | TC-DB-024～025 验证审计表、九表往返与中断恢复。TC-AUTH-041 仍待服务写入。 |
 | 2026-12-29 | V1.58 | 登记刷新记录约束和中断恢复 TC-DB-022～023。 |
 | 2026-12-29 | V1.57 | 登记租户成员约束和部分唯一索引的往返及中断恢复 TC-DB-020～021。 |

@@ -1,0 +1,41 @@
+"""审计写入所需的最小读写，不接管调用方的事务。"""
+
+from uuid import UUID
+
+from sqlalchemy import insert, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.audit_log import AuditLog
+from app.models.user import User
+
+
+async def lookup_username(session: AsyncSession, user_id: UUID) -> str | None:
+    # 只查已定位账号的名称，不读取密码哈希，也不从请求复制名称。
+    return await session.scalar(select(User.username).where(User.id == user_id))
+
+
+async def insert_login(
+    session: AsyncSession,
+    *,
+    actor_id: UUID | None,
+    actor_username: str | None,
+    resource_id: UUID | None,
+    result: str,
+    detail: dict[str, str] | None,
+) -> UUID:
+    statement = (
+        insert(AuditLog.__table__)
+        .values(
+            action="auth.login",
+            resource_type="user",
+            actor_id=actor_id,
+            actor_username=actor_username,
+            resource_id=resource_id,
+            result=result,
+            detail=detail,
+        )
+        .returning(AuditLog.id)
+    )
+    # RETURNING 拿到本次写入的编号。此时外层仍可以回滚业务与审计。
+    rows = await session.execute(statement)
+    return rows.scalar_one()

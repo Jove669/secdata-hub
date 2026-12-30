@@ -1,23 +1,18 @@
 """P1-01 模式 C。仅在一次性空库运行真实迁移，禁止传入已有数据库地址。"""
 
 import asyncio
-import json
-import os
-import subprocess
-import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
 import asyncpg
 import pytest
-from sqlalchemy import URL
 from sqlalchemy.dialects.postgresql import dialect
 
 from app.models import Base, register_models
 from tests.conftest import requires_integration
-from tests.pg_identity import IdentityError
 from tests.pg_migration import check_schema
+from tests.pg_migration_runner import migrate, registered_password
 from tests.pg_sandbox import _Allocation, _managed_postgres, _session
 
 pytestmark = [pytest.mark.integration, requires_integration]
@@ -32,62 +27,8 @@ def allocation(pg_bin: Path):
     assert not owner.record.parent.exists()
 
 
-def _registered(owner: _Allocation) -> str:
-    owner._check_record("created")
-    db = owner.sandbox
-    if (
-        owner.created["case"] != "mode_c"
-        or owner.created["port"] != db.port
-        or owner.created["cluster"] != db.target.cluster_name
-        or owner.created["target"] != db.target.model_dump()
-        or not owner.migration_password
-    ):
-        raise IdentityError("migration_registration")
-    return owner.migration_password
-
-
-def _migrate(owner, expected, action, revision, *, error=None):
-    secret = _registered(owner)
-    db = owner.sandbox
-    target = db.target.model_dump()
-    if error == "database_ok":
-        # 只改子进程预期 OID，连接仍指向本轮独占的库。
-        target["database_oid"] += 1
-    url = URL.create(
-        "postgresql+asyncpg", "qa_migrate", secret, "127.0.0.1", db.port, db.target.database
-    )
-    keep = {"SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "PATH", "COMSPEC", "LANG"}
-    env = {k: v for k, v in os.environ.items() if k.upper() in keep}
-    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])
-    env["MIGRATION_DATABASE_URL"] = url.render_as_string(hide_password=False)
-    request = dict(
-        target=target,
-        expected=expected,
-        action=action,
-        revision=revision,
-        interrupt=error == "ddl_interrupted",
-    )
-    result = subprocess.run(
-        [sys.executable, "-B", "-m", "tests.pg_migration"],
-        input=json.dumps(request).encode(),
-        env=env,
-        capture_output=True,
-        timeout=30,
-    )
-    # 不在断言中展开整个子进程结果，避免意外暴露连接串。
-    if secret.encode() in result.stdout + result.stderr:
-        pytest.fail("迁移输出包含凭证", pytrace=False)
-    if error:
-        assert result.returncode == 1
-        assert result.stderr.strip().endswith(b"[migrate] online_migration_failed")
-        assert result.stdout.strip() == error.encode()
-    else:
-        assert result.returncode == 0
-        assert result.stdout.strip() == b"migrated"
-
-
 async def _inspect(owner: _Allocation, expected: str, *, exercise_writes: bool = False):
-    secret = await asyncio.to_thread(_registered, owner)
+    secret = await asyncio.to_thread(registered_password, owner)
     db = owner.sandbox
     async with _session(
         db.port, db.target.database, "qa_migrate", {"qa_migrate": secret}, db.target.cluster_name
@@ -466,7 +407,7 @@ def test_round_trip(allocation, target):
         ("downgrade", "base", "base"),
         ("upgrade", target, top),
     ]:
-        _migrate(allocation, expected, action, revision)
+        migrate(allocation, expected, action, revision)
         asyncio.run(_inspect(allocation, after, exercise_writes=True))
         expected = after
 
@@ -474,13 +415,13 @@ def test_round_trip(allocation, target):
 @pytest.mark.parametrize("error", ["database_ok", "unexpected_objects", "ddl_interrupted"])
 def test_upgrade_stops_without_partial_tables(allocation, error):
     expected = "0001" if error == "unexpected_objects" else "empty"
-    _migrate(allocation, expected, "upgrade", "head", error=error)
+    migrate(allocation, expected, "upgrade", "head", error=error)
     asyncio.run(_inspect(allocation, "empty"))
 
 
 def test_interrupted_downgrade_restores_both_tables(allocation):
-    _migrate(allocation, "empty", "upgrade", "0002")
-    _migrate(allocation, "0002", "downgrade", "0001", error="ddl_interrupted")
+    migrate(allocation, "empty", "upgrade", "0002")
+    migrate(allocation, "0002", "downgrade", "0001", error="ddl_interrupted")
     asyncio.run(_inspect(allocation, "0002"))
 
 
@@ -488,8 +429,8 @@ def test_interrupted_downgrade_restores_both_tables(allocation):
     ("before", "action", "target"), [("0002", "upgrade", "0003"), ("0003", "downgrade", "0002")]
 )
 def test_dictionary_ddl_rolls_back(allocation, before, action, target):
-    _migrate(allocation, "empty", "upgrade", before)
-    _migrate(allocation, before, action, target, error="ddl_interrupted")
+    migrate(allocation, "empty", "upgrade", before)
+    migrate(allocation, before, action, target, error="ddl_interrupted")
     asyncio.run(_inspect(allocation, before))
 
 
@@ -497,8 +438,8 @@ def test_dictionary_ddl_rolls_back(allocation, before, action, target):
     ("before", "action", "target"), [("0003", "upgrade", "0004"), ("0004", "downgrade", "0003")]
 )
 def test_association_ddl_rolls_back(allocation, before, action, target):
-    _migrate(allocation, "empty", "upgrade", before)
-    _migrate(allocation, before, action, target, error="ddl_interrupted")
+    migrate(allocation, "empty", "upgrade", before)
+    migrate(allocation, before, action, target, error="ddl_interrupted")
     asyncio.run(_inspect(allocation, before))
 
 
@@ -506,8 +447,8 @@ def test_association_ddl_rolls_back(allocation, before, action, target):
     ("before", "action", "target"), [("0004", "upgrade", "0005"), ("0005", "downgrade", "0004")]
 )
 def test_membership_ddl_rolls_back(allocation, before, action, target):
-    _migrate(allocation, "empty", "upgrade", before)
-    _migrate(allocation, before, action, target, error="ddl_interrupted")
+    migrate(allocation, "empty", "upgrade", before)
+    migrate(allocation, before, action, target, error="ddl_interrupted")
     asyncio.run(_inspect(allocation, before))
 
 
@@ -515,15 +456,15 @@ def test_membership_ddl_rolls_back(allocation, before, action, target):
     ("before", "action", "target"), [("0005", "upgrade", "0006"), ("0006", "downgrade", "0005")]
 )
 def test_refresh_ddl_rolls_back(allocation, before, action, target):
-    _migrate(allocation, "empty", "upgrade", before)
-    _migrate(allocation, before, action, target, error="ddl_interrupted")
+    migrate(allocation, "empty", "upgrade", before)
+    migrate(allocation, before, action, target, error="ddl_interrupted")
     asyncio.run(_inspect(allocation, before))
 
 
 def test_wrong_revision_stops_before_upgrade(allocation):
-    _migrate(allocation, "empty", "upgrade", "0001")
+    migrate(allocation, "empty", "upgrade", "0001")
     # 版本表存在时，base 与 0001 的对象名相同。必须再查版本行。
-    _migrate(allocation, "base", "upgrade", "head", error="unexpected_revision")
+    migrate(allocation, "base", "upgrade", "head", error="unexpected_revision")
     asyncio.run(_inspect(allocation, "0001"))
 
 
@@ -729,6 +670,6 @@ async def _audit_writes(conn):
     ("before", "action", "target"), [("0006", "upgrade", "0007"), ("0007", "downgrade", "0006")]
 )
 def test_audit_ddl_rolls_back(allocation, before, action, target):
-    _migrate(allocation, "empty", "upgrade", before)
-    _migrate(allocation, before, action, target, error="ddl_interrupted")
+    migrate(allocation, "empty", "upgrade", before)
+    migrate(allocation, before, action, target, error="ddl_interrupted")
     asyncio.run(_inspect(allocation, before))

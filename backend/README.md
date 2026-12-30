@@ -1,8 +1,8 @@
 # backend —— 管理 API
 
-> 文档版本：V1.44
+> 文档版本：V1.45
 > 文档状态：部分实现
-> 最后更新：2026-12-29
+> 最后更新：2026-12-30
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
 
 已实现 FastAPI 探针、异步数据库与 Redis 基础配置、Alembic 空基线及首批业务表。`/api/v1` 暂无业务路由，P1 起逐步实现。
@@ -17,7 +17,9 @@
 
 [0006](migrations/versions/0006_refresh_tokens.py) 创建 `refresh_tokens`。独立库已验证[摘要唯一、同用户同族引用和删除约束](../docs/TEST_PLAN.md#刷新令牌迁移验证)。降至 0005 会永久删除刷新记录与重放证据。生成摘要、签发、轮转、整族撤销和到期清理仍需后续实现。
 
-[0007](migrations/versions/0007_audit_logs.py) 完成 P1-01 九表。独立库已验证[审计外键、结果、成功批次与索引](../docs/TEST_PLAN.md#审计日志迁移验证)。降至 0006 会永久丢失审计及批次证据。审计表不会自动记录操作。P1-15 负责受控字段、身份范围与事务写入，P7 才提供查询。
+[0007](migrations/versions/0007_audit_logs.py) 完成 P1-01 九表。独立库已验证[审计外键、结果、成功批次与索引](../docs/TEST_PLAN.md#审计日志迁移验证)。降至 0006 会永久丢失审计及批次证据。审计表不会自动记录操作。P7 才提供查询。
+
+[P1-15 登录审计](app/services/audit.py) 接收调用方的活动事务、内部判定结果和已定位账号编号。成功按编号读取用户名，拒绝不填操作人，未定位账号时目标也留空。[数据访问层](app/repositories/audit.py) 只追加并返回编号。调用方须在成功或预期拒绝时提交，写入错误须停止操作并回滚。已用[真实 PostgreSQL](../docs/TEST_PLAN.md#登录审计写入验证)验证提交前后及回滚。认证、锁定、HTTP 503 和其他动作仍待接入。
 
 ## V1 目标职责
 
@@ -131,6 +133,8 @@ P8 开头按[分版本验证](../docs/TEST_PLAN.md#分版本验证)恢复本节�
 见 [DEVELOPMENT_PLAN](../docs/DEVELOPMENT_PLAN.md) 的 P0-02~P0-05、P1~P7。
 
 ## 变更记录
+
+- 2026-12-30 · V1.45 · 登记登录审计的调用边界和真实提交结果。
 
 - 2026-12-29 · V1.44 · 登记 0007 建表证据，区分数据库写入和审计服务。
 
