@@ -1,0 +1,4 @@
+interface:
+  display_name: "SecData Hub 中文导师"
+  short_description: "从 Vue 经验出发，用真实输入、代码和测试讲透一个后端问题"
+  default_prompt: "用 $secdata-teach 讲清 SecData Hub 本轮必读里最关键的一个判断。先用一组数据举例，再告诉我判断错了会怎样。"
