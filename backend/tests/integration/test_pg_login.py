@@ -1,8 +1,10 @@
-"""TC-AUTH-042～046、055、TC-LOG-013 的服务层部分。每例新建模式 B 独立库。"""
+"""TC-AUTH-042～046、055、065、TC-LOG-013 的服务层部分。每例新建模式 B 独立库。"""
 
 import asyncio
 import secrets
 from collections import Counter
+from datetime import timedelta
+from hashlib import sha256
 from unittest.mock import AsyncMock, Mock
 from uuid import UUID
 
@@ -17,7 +19,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
-from app.services import access, audit, login
+from app.services import access, audit, login, refresh
 from app.services.access import AccessError, Action, Identity, authenticate
 from app.services.audit import LoginOutcome
 from app.services.login import LoginUnavailable, Verified
@@ -76,7 +78,10 @@ async def _prepare(db, secret):
                     failed_login_count,deleted_at,locked_at,last_login_at),
                     UPDATE(failed_login_count,locked_at,status,auth_version,last_login_at,updated_at)
                     ON users TO qa_app;
-                GRANT SELECT(user_id,revoked_at,revoked_reason), UPDATE(revoked_at,revoked_reason)
+                GRANT SELECT(id,user_id,family_id,token_hash,issued_at,expires_at,parent_id,
+                             replaced_by_id,revoked_at,revoked_reason),
+                    INSERT(user_id,family_id,token_hash,issued_at,expires_at),
+                    UPDATE(revoked_at,revoked_reason)
                     ON refresh_tokens TO qa_app;
                 GRANT SELECT, INSERT
                     (action,resource_type,resource_id,actor_id,actor_username,result,detail)
@@ -121,7 +126,18 @@ async def _verify_access(conn):
             "locked_at",
             "last_login_at",
         },
-        "refresh_tokens": {"user_id", "revoked_at", "revoked_reason"},
+        "refresh_tokens": {
+            "id",
+            "user_id",
+            "family_id",
+            "token_hash",
+            "issued_at",
+            "expires_at",
+            "parent_id",
+            "replaced_by_id",
+            "revoked_at",
+            "revoked_reason",
+        },
     }
     writes = {
         "users": {
@@ -146,7 +162,11 @@ async def _verify_access(conn):
     for table, col, read, add, change, other in rows:
         if (read, add, change, other) != (
             table == "audit_logs" or col in reads.get(table, set()),
-            table == "audit_logs" and col in audit_fields,
+            (table == "audit_logs" and col in audit_fields)
+            or (
+                table == "refresh_tokens"
+                and col in {"user_id", "family_id", "token_hash", "issued_at", "expires_at"}
+            ),
             col in writes.get(table, set()),
             False,
         ):
@@ -391,6 +411,7 @@ async def test_password_change_scope_and_lock(factory, access_key):
     _, _, tokens = await _state(factory)
     result = await login.login_with_access(factory, "lin", RIGHT, secret=access_key)
     assert isinstance(result, login.SignedIn)
+    assert result.refresh_token is None
     before = await _state(factory)
     assert before[2] == tokens
     for action in (Action.ME, Action.CHANGE_PASSWORD, Action.LOGOUT_WITHOUT_COOKIE):
@@ -483,3 +504,141 @@ async def test_no_token_on_failed_or_unconfirmed_login(factory, access_key, monk
             ]
         )
         assert logs == expected
+
+
+async def _initial_record(factory, token):
+    # 用摘要定位，结果不选回摘要。检查失败时不将原文或摘要放入断言消息。
+    digest = sha256(token.get_secret_value().encode("ascii")).hexdigest()
+    async with factory.begin() as check:
+        row = (
+            await check.execute(
+                text("""
+            SELECT user_id, family_id, issued_at, expires_at, parent_id, replaced_by_id,
+                   revoked_at, revoked_reason
+            FROM refresh_tokens WHERE token_hash=:digest
+        """),
+                {"digest": digest},
+            )
+        ).one()
+    assert row.user_id == OTHER
+    assert row.expires_at - row.issued_at == timedelta(days=7)
+    assert row[4:] == (None, None, None, None)
+    return row.family_id
+
+
+async def test_two_logins_create_independent_families(factory, access_key):
+    before = await _state(factory, "other")
+    # 旧的纯判定入口与错密都不能创建新的刷新记录。
+    assert await login.login(factory, "other", RIGHT) == Verified(OTHER, 1, False)
+    assert await login.login_with_access(factory, "other", WRONG, secret=access_key) is INVALID
+    assert (await _state(factory, "other"))[2] == before[2]
+    families = set()
+    for _ in range(2):
+        signed = await login.login_with_access(factory, "other", RIGHT, secret=access_key)
+        assert isinstance(signed, login.SignedIn)
+        assert isinstance(signed.refresh_token, SecretStr)
+        family = await _initial_record(factory, signed.refresh_token)
+        assert family not in (LIN, OTHER) and family not in families
+        families.add(family)
+        user, logs, tokens = await _state(factory, "other")
+        expected = before[2].copy()
+        expected[OTHER, None, None] += len(families)
+        assert tokens == expected and user.failed_login_count == 0
+        assert len(logs) == 2 + len(families)
+        assert logs[-1] == ("auth.login", "success", OTHER, OTHER, "other", None, None)
+
+
+async def test_login_refresh_and_audit_visible_together(factory, access_key, monkeypatch):
+    before = await _state(factory, "other")
+    record = login.record_login
+
+    async def inspect(session, **kwargs):
+        result = await record(session, **kwargs)
+        # 同一写事务已经有新凭证和成功审计，另一物理连接仍看不到任何变化。
+        count = await session.scalar(text("SELECT count(*) FROM refresh_tokens"))
+        assert count == sum(before[2].values()) + 1
+        assert await session.scalar(text("SELECT count(*) FROM audit_logs")) == 1
+        assert await _state(factory, "other") == before
+        return result
+
+    spy = AsyncMock(side_effect=inspect)
+    monkeypatch.setattr(login, "record_login", spy)
+    signed = await login.login_with_access(factory, "other", RIGHT, secret=access_key)
+    spy.assert_awaited_once()
+    assert isinstance(signed, login.SignedIn)
+    await _initial_record(factory, signed.refresh_token)
+    user, logs, tokens = await _state(factory, "other")
+    assert user.last_login_at is not None and len(logs) == 1
+    assert tokens[OTHER, None, None] == before[2][OTHER, None, None] + 1
+
+
+async def test_digest_conflict_never_overwrites_or_retries(factory, access_key, monkeypatch):
+    signed = await login.login_with_access(factory, "other", RIGHT, secret=access_key)
+    original = await _initial_record(factory, signed.refresh_token)
+    assert await login.login_with_access(factory, "other", WRONG, secret=access_key) is INVALID
+    before, logs, tokens = await _state(factory, "other")
+    # 仅替换本模块随机源，强制命中真实唯一约束，核对成功清零也被回滚。
+    random = Mock()
+    random.token_urlsafe.return_value = signed.refresh_token.get_secret_value()
+    monkeypatch.setattr(refresh, "secrets", random)
+    engine = factory.kw["bind"].sync_engine
+    failures = []
+
+    def track_error(context):
+        # 仅记录是否发生驱动错误，不收集可能包含摘要的数据库异常内容。
+        failures.append(True)
+
+    event.listen(engine, "handle_error", track_error)
+    try:
+        with pytest.raises(LoginUnavailable):
+            await login.login_with_access(factory, "other", RIGHT, secret=access_key)
+    finally:
+        event.remove(engine, "handle_error", track_error)
+    assert not failures
+    random.token_urlsafe.assert_called_once_with(32)
+    user, after, remaining = await _state(factory, "other")
+    assert user == before and user.failed_login_count == 1 and tokens == remaining
+    assert await _initial_record(factory, signed.refresh_token) == original
+    assert after == [
+        *logs,
+        ("auth.login", "failure", OTHER, None, None, None, {"reason": "DEPENDENCY_UNAVAILABLE"}),
+    ]
+
+
+@pytest.mark.parametrize("stage", ["audit", "commit"])
+async def test_ordinary_login_failure_never_delivers_refresh(
+    factory, access_key, monkeypatch, stage
+):
+    before = await _state(factory, "other")
+    issued = AsyncMock(wraps=refresh.issue_initial_refresh)
+    monkeypatch.setattr(login, "issue_initial_refresh", issued)
+
+    async def reject(session, **kwargs):
+        await session.execute(text("SELECT 1/0"))
+
+    def lost_ack(session):
+        raise SQLAlchemyError("lost acknowledgement")
+
+    if stage == "audit":
+        rejection = AsyncMock(side_effect=reject)
+        monkeypatch.setattr(audit, "insert_login", rejection)
+    else:
+        event.listen(Session, "after_commit", lost_ack)
+    try:
+        with pytest.raises(LoginUnavailable):
+            await login.login_with_access(factory, "other", RIGHT, secret=access_key)
+    finally:
+        if stage == "commit":
+            event.remove(Session, "after_commit", lost_ack)
+    issued.assert_awaited_once()
+    after = await _state(factory, "other")
+    if stage == "audit":
+        rejection.assert_awaited_once()
+        assert after == before
+    else:
+        # 提交已生效但调用方没有收到确认。不自动再建一族，也不补写假失败。
+        user, logs, tokens = after
+        expected = before[2].copy()
+        expected[OTHER, None, None] += 1
+        assert tokens == expected and user.last_login_at is not None
+        assert logs == [("auth.login", "success", OTHER, OTHER, "other", None, None)]

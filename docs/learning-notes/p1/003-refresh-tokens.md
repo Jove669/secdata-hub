@@ -1,6 +1,6 @@
 # P1 · 登录与刷新记录
 
-> 文档版本：V1.4
+> 文档版本：V1.5
 > 文档状态：部分实现
 > 最后更新：2026-12-31
 > 上级索引：[学习地图](../README.md)
@@ -94,7 +94,7 @@ def upgrade() -> None:
 
 ## 为什么第五次输错密码还要提交
 
-**P1-03 · 后端服务与 PostgreSQL · 已实测，HTTP 待联调**　[判定与事务](../../../backend/app/services/login.py#L59-L135) · [写入](../../../backend/app/repositories/login.py#L41-L66) · [并发测试](../../../backend/tests/integration/test_pg_login.py#L269) · [测试记录](../../TEST_PLAN.md#登录凭证与锁定验证)
+**P1-03 · 后端服务与 PostgreSQL · 已实测，HTTP 待联调**　[判定与事务](../../../backend/app/services/login.py#L61-L141) · [写入](../../../backend/app/repositories/login.py#L41-L66) · [并发测试](../../../backend/tests/integration/test_pg_login.py#L289) · [测试记录](../../TEST_PLAN.md#登录凭证与锁定验证)
 
 ### 先猜一次数据库里留下了什么
 
@@ -112,7 +112,7 @@ async with session.begin():
 
 ### 重点观看这次 return 回到哪里
 
-先看 [`_decide`](../../../backend/app/services/login.py#L72-L83) 的真实代码，下面只加教学注释。调用它之前，服务在线程内完成 Argon2id 核验，再锁住原用户行，检查状态、密码哈希与认证版本。这样做多读一次数据库，节省了持锁等待密码计算的时间。
+先看 [`_decide`](../../../backend/app/services/login.py#L74-L85) 的真实代码，下面只加教学注释。调用它之前，服务在线程内完成 Argon2id 核验，再锁住原用户行，检查状态、密码哈希与认证版本。这样做多读一次数据库，节省了持锁等待密码计算的时间。
 
 ```python
     # UTC 让本次锁定与撤销使用同一时刻。matched 是密码核验得到的布尔值。
@@ -139,7 +139,7 @@ async with session.begin():
     return LoginOutcome.INVALID_CREDENTIALS
 ```
 
-顺着 [`_attempt`](../../../backend/app/services/login.py#L105-L135) 看，`outcome = await _decide(...)` 接住结果。下一步 `record_login` 写入匿名失败。离开事务且提交确认后，调用者才拿到拒绝。锁定成功和登录失败可以同时成立，分别回答“系统完成了什么”和“来人是否通过核验”。
+顺着 [`_attempt`](../../../backend/app/services/login.py#L107-L141) 看，`outcome = await _decide(...)` 接住结果。下一步 `record_login` 写入匿名失败。离开事务且提交确认后，调用者才拿到拒绝。锁定成功和登录失败可以同时成立，分别回答“系统完成了什么”和“来人是否通过核验”。
 
 ### 用同一行数据检查三个分支
 
@@ -149,7 +149,7 @@ async with session.begin():
 | 两次错密同时等待 | 第一个提交 locked、5、版本 2，撤销两条。第二个等到锁后先看见 locked。共两条登录失败、一次系统锁定 | 一个错密、一个账号不可用，对应未来的 401、403 |
 | 第五次错密，写登录审计时数据库报错 | 回到 active、4、版本 1，刷新记录不变，先写的锁定审计也消失 | 服务不可用，对应未来的 503 |
 
-测试先用第三方事务挡住用户行，查到两个数据库会话都在等锁才放行。无需猜哪台设备先到。还有一种故障要单独看，提交已经发生但调用者没收到确认。这时不能凭异常断言回滚，更不能自动再记一次错密。[故障测试](../../../backend/tests/integration/test_pg_login.py#L344)在提交后注入异常，再开连接核对原记录。真实网络断开和浏览器响应仍待验。
+测试先用第三方事务挡住用户行，查到两个数据库会话都在等锁才放行。无需猜哪台设备先到。还有一种故障要单独看，提交已经发生但调用者没收到确认。这时不能凭异常断言回滚，更不能自动再记一次错密。[故障测试](../../../backend/tests/integration/test_pg_login.py#L364)在提交后注入异常，再开连接核对原记录。真实网络断开和浏览器响应仍待验。
 
 **思考题**　第二个请求发现版本从 1 变成 2。如果先比较版本，再看锁定状态，会给出什么错误结果？
 
@@ -157,7 +157,7 @@ async with session.begin():
 
 ## 密码正确为什么还不能查业务数据
 
-**P1-04 · 后端服务与 PostgreSQL · 签验与用途判断已实测，HTTP 待联调**　[登录签发](../../../backend/app/services/login.py#L115-L135) · [请求认证](../../../backend/app/services/access.py#L111-L142) · [真实库测试](../../../backend/tests/integration/test_pg_login.py#L390) · [实测记录](../../TEST_PLAN.md#访问令牌验证)
+**P1-04 · 后端服务与 PostgreSQL · 签验与用途判断已实测，HTTP 待联调**　[登录签发](../../../backend/app/services/login.py#L117-L141) · [请求认证](../../../backend/app/services/access.py#L111-L142) · [真实库测试](../../../backend/tests/integration/test_pg_login.py#L410) · [实测记录](../../TEST_PLAN.md#访问令牌验证)
 
 ### 从小林第一次登录说起
 
@@ -219,13 +219,67 @@ flowchart TD
 | 换成查询业务，账号仍正常 | `PASSWORD_CHANGE_REQUIRED` | 按 403 引导改密，不刷新 |
 | 仍查业务，账号已因连续五次错密被锁定 | `AUTH_TOKEN_REVOKED` | 按 401 清理旧会话，不刷新 |
 
-[受限用途测试](../../../backend/tests/integration/test_pg_login.py#L390-L414)还检查改密、无 Cookie 退出可通过用途判断，退出全部会话会被拒绝。测试读取前后数据库，确认这些判断没有改动账号、审计或刷新记录。有 Cookie 的退出仍需独立校验 CSRF。
+[受限用途测试](../../../backend/tests/integration/test_pg_login.py#L410-L434)还检查改密、无 Cookie 退出可通过用途判断，退出全部会话会被拒绝。测试读取前后数据库，确认这些判断没有改动账号、审计或刷新记录。有 Cookie 的退出仍需独立校验 CSRF。
 
 **思考题**　假设小林仍拿着受限令牌，用户表的改密标记已经变成 false，版本碰巧没变。他能直接查业务数据吗？
 
 **参考答案**　不能。第一组条件已经发现用途不一致，抛出 `AUTH_TOKEN_REVOKED`。这个[单测](../../../backend/tests/unit/test_access.py#L144)故意只改变标记，用来确认后端没有靠版本检查碰巧通过。真正的改密流程还须递增版本并重新登录，留到后续联验。
 
+## 为什么同一个人登录两次要分成两组
+
+**P1-05 · 登录与刷新记录 · 后端服务与 PostgreSQL · 首发已实测，轮转和 HTTP 待验**　[服务源码](../../../backend/app/services/refresh.py#L19-L31) · [登录调用方](../../../backend/app/services/login.py#L122-L141) · [实测记录](../../TEST_PLAN.md#刷新凭证首发验证)
+
+### 一个人，两次普通登录
+
+小林在电脑上登录，又在手机上登录。假设你在 JS 中用一个 Map 存刷新凭证，每次都执行 `map.set(userId, token)`。第一次存入电脑的值，第二次会覆盖它。电脑下次来刷新时，服务就认不出那次登录了。
+
+数据库里给每次普通登录分配一个新的 `family_id`，叫作登录族号。教学示例中，电脑和手机的 `user_id` 都是小林，族号分别记作 A 和 B。将来电脑每刷新一次就会产生一条后续记录，仍归 A。若发现电脑的旧凭证被重复使用，才能按“小林和 A”找到这条链，避免误伤手机。代价是要保留历史，不能用新记录覆盖旧记录。
+
+族号标识一次登录延续出的记录，不能当成设备编号。一台电脑重新登录也会新建一族。同一浏览器配置下的两个标签通常共享 Cookie，打开新标签不会自动多一次登录。Vue 页面里的 Map 也无法提供数据库的事务或服务端的安全判断。
+
+### 跟着电脑这一次走
+
+`login_with_access` 在用户行锁内确认密码和账号状态。需要先改密的账号只拿受限访问令牌。普通登录才调用 `issue_initial_refresh`，传入当前数据库会话和用户编号。下方是该函数生成并写入第一条记录的原句，补了教学注释。
+
+```python
+    # 32 表示安全随机字节数。转成适合传输的文本后，用 SecretStr 遮住常规显示。
+    token = SecretStr(secrets.token_urlsafe(32))
+    # 临时取出原文，转为 ASCII 字节。SHA-256 计算摘要，hexdigest 返回十六进制文本。
+    digest = sha256(token.get_secret_value().encode("ascii")).hexdigest()
+    # 在拿到用户锁后取同一个 UTC 时刻，避免等待行锁消耗凭证有效期。
+    issued_at = datetime.now(UTC)
+    # await 等仓储完成 SQL。沿用调用方的 session，这里还没提交。
+    await insert_initial(
+        session,
+        # 同一个人两次传进来的用户编号相同。
+        user_id=user_id,
+        # 每调用一次都生成新 UUID，电脑得到 A，手机得到 B。
+        family_id=uuid4(),
+        # 仅把摘要交给数据库，原文留给本次登录结果。
+        digest=digest,
+        issued_at=issued_at,
+        # timedelta 表示时间间隔，给签发时刻加七天。
+        expires_at=issued_at + timedelta(days=7),
+    )
+    # 返回给登录服务。它还要写成功审计，等提交得到确认才可交付。
+    return token
+```
+
+`SecretStr` 能减少误打印，不能加密原文。将来浏览器用 HttpOnly Cookie 带回原文，服务可用相同算法计算摘要并精确查找。这里的随机值有 32 字节的随机输入。人选的密码可能很短，仍须用带盐的 Argon2id 验证，不能照搬这一行。
+
+### 把手机这一次换成失败
+
+- **成功**　[两次登录测试](../../../backend/tests/integration/test_pg_login.py#L529)用同一账号调用两次，分别用返回值计算摘要查库。每次新增一行，用户相同、族号不同，有效期都为七天。[另一条连接](../../../backend/tests/integration/test_pg_login.py#L551)在提交前看不到新增记录和成功审计，提交后两者一起出现。
+- **失败**　[冲突测试](../../../backend/tests/integration/test_pg_login.py#L575)故意让第二次拿到第一次的随机值。仓储遇到重复摘要不覆盖，插入返回零行。`scalar_one()` 要求恰好一行，零行会抛异常。登录回滚，原族 A 还在，B 没有建立，也不向调用方交付凭证。
+- **再看提交时机**　[故障测试](../../../backend/tests/integration/test_pg_login.py#L609)中，成功审计写入失败会撤销同一事务的新增记录。若提交后才丢失确认，记录已存在，调用方仍拿不到凭证。以上都是服务调用结果，尚未用浏览器验证 Cookie。
+
+**思考题**　如果把 `family_id=uuid4()` 换成 `family_id=user_id`，同一个小林登录两次，单查新增行数能发现错误吗？
+
+**参考答案**　不能。两个摘要不同，数据库仍可存两行，但两次登录会被归到同一组。要像测试那样分别查出两行的族号，确认它们不同。否则将来处置电脑的重放时，也会误撤销手机的登录。
+
 ## 变更记录
+
+- 2026-12-31 · V1.5 · 用同一用户的两次登录解释刷新首发、分族与提交。
 
 - 2026-12-31 · V1.4 · 用一枚受限令牌讲解失效与越界，更新登录代码位置。
 

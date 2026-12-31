@@ -1,6 +1,6 @@
 # frontend —— 管理界面
 
-> 文档版本：V1.18
+> 文档版本：V1.19
 > 文档状态：部分实现
 > 最后更新：2026-12-31
 > 上级索引：[README](../README.md)　｜　接口契约：[API_SPEC](../docs/API_SPEC.md)　｜　页面需求：[PRODUCT_PLAN §11](../docs/PRODUCT_PLAN.md)
@@ -48,7 +48,7 @@ Vue 3 + TypeScript + Element Plus + Pinia + Vite 的管理界面，覆盖计划�
 
 | 项 | 做法 |
 |---|---|
-| Access Token | 只放内存（Pinia store）。普通会话重载时有 CSRF Cookie 才尝试协调刷新。受限会话重载丢失内存后须重新登录 |
+| Access Token | 只放内存（Pinia store）。普通会话重载时须有 CSRF Cookie 且能确认同代次安全状态才尝试协调刷新。受限会话重载丢失内存后须重新登录 |
 | Refresh Token | 由 HttpOnly Cookie 承载，前端**读不到、也不得尝试读取**；任何接口都不传 refresh 明文 |
 | CSRF | 刷新及携带 refresh Cookie 退出时，将 `csrf_token` 写入 `X-CSRF-Token`。无 Cookie 的受限退出仅带 Bearer |
 
@@ -58,10 +58,10 @@ Vue 3 + TypeScript + Element Plus + Pinia + Vite 的管理界面，覆盖计划�
 |---|---|---|
 | L1 同标签单飞 | `src/auth/refresh.ts` | 模块级 `refreshPromise`，仅普通 access 过期的请求 共用；成功后 `generation++` |
 | L2 跨标签互斥 | `src/auth/coordinator.ts` | `navigator.locks.request('secdata-hub:auth:refresh', {mode:'exclusive'}, fn)` |
-| L3 结果广播 | `src/auth/channel.ts` | `BroadcastChannel('secdata-hub:auth')`，广播 `{type:'refreshed', generation, accessToken, expiresAt}` 与 `{type:'logout', reason}` |
+| L3 结果广播 | `src/auth/channel.ts` | `BroadcastChannel('secdata-hub:auth')`，广播 `{type:'refreshed', epoch, generation, accessToken, expiresAt}` 与 `{type:'logout', epoch, reason}` |
 | L4 降级 | 同 L2 文件 | 无 Web Locks → 意向广播 + `localStorage` 时间戳 + 40–120ms 抖动；两者均无 → 仅 L1 + 0–300ms 抖动，并 `console.warn` + 上报 |
 
-**拿锁后必须先复核 `generation`**：若已被其它标签刷新过，直接采用广播来的 access token，**不要再发请求**——否则会变成"串行地各自轮转一遍"。
+**[DEC-033](../docs/adr/ADR-001-refresh-single-flight.md) 仍待浏览器验证。** 登录、刷新、退出共用同源互斥。分别绑定请求发起账号、登录代次 epoch 和原租户。换号先终止旧代次，丢弃旧响应、广播和重放。每次发出前记录进行中，成功后锁内登记 generation 完成，持久共享标记不含身份、租户、令牌或摘要。后获锁者限时等待同代次广播。只有 Web Locks 或等待超时拿不到 access 时取消等待请求，要求重登，不再轮转。普通登录和刷新同时续发两枚 Cookie，受限登录和退出按各自路径清空。
 
 ### 失败处理
 
@@ -74,7 +74,7 @@ Vue 3 + TypeScript + Element Plus + Pinia + Vite 的管理界面，覆盖计划�
 | `REFRESH_TOKEN_INVALID` / `EXPIRED` / `REVOKED` | 清空会话 → 跳登录页，**不重试** |
 | `REFRESH_TOKEN_REUSED` | 同上 + 提示"会话异常，请重新登录"；**禁止任何自动重试** |
 | `CSRF_TOKEN_INVALID` | 不重试，提示并刷新页面（多半是 Origin/Cookie 配置问题） |
-| 刷新时网络失败 | 清理 `refreshPromise`、释放锁，**不缓存失败**；UI 不能卡在 loading |
+| 刷新时网络失败 | 清理 `refreshPromise`、释放锁。仅明确未发出时允许下次再试，结果未知则终止该代次并要求重登 |
 
 刷新链整体清理后查无记录沿用 `REFRESH_TOKEN_INVALID`。记录保留时间不延长登录态。
 
@@ -175,6 +175,8 @@ npx playwright test --headed         # 观察并发时序
 见 [DEVELOPMENT_PLAN](../docs/DEVELOPMENT_PLAN.md) P0-07 与各阶段的前端任务。
 
 ## 变更记录
+
+- 2026-12-31 · V1.19 · 按 DEC-033 对齐换号、延迟广播与网络失败。
 
 - 2026-12-31 · V1.18 · 明确访问令牌实测范围和客户端错误分流。
 

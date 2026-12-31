@@ -1,6 +1,6 @@
 # SecData Hub
 
-> 文档版本：V1.38
+> 文档版本：V1.39
 > 文档状态：部分实现
 > 最后更新：2026-12-31
 > 上级索引：[文档地图](docs/INDEX.md)
@@ -17,7 +17,7 @@
 
 > **English**: A multi-tenant security-log ingestion and normalization platform built as a **portfolio project** — demonstrating engineering process (requirement breakdown, module boundaries, reliability, testing, documentation) rather than commercial readiness. Asynchronous FastAPI + PostgreSQL + Redis Streams, four cooperating processes, single-machine Docker Compose deployment.
 
-> **P1-01 已完成 9/9 张表。** [用户与租户](docs/TEST_PLAN.md#用户与租户迁移验证)、[角色与权限](docs/TEST_PLAN.md#角色与权限迁移验证)、[角色关联](docs/TEST_PLAN.md#角色关联迁移验证)、[租户成员](docs/TEST_PLAN.md#租户成员迁移验证)、[刷新令牌](docs/TEST_PLAN.md#刷新令牌迁移验证)、[审计日志](docs/TEST_PLAN.md#审计日志迁移验证)已在独立 PostgreSQL 16 验证。[登录审计写入](docs/TEST_PLAN.md#登录审计写入验证)已用两条连接验证，登录接口待开发。[预置权限](scripts/README.md#预置权限初始化)与[首个管理员初始化](scripts/README.md#首个平台管理员)已在一次性库验证，未操作部署库。[登录服务](docs/TEST_PLAN.md#登录凭证与锁定验证)已验证密码核验、并发锁定与撤销，尚无可登录的页面或端点。[访问令牌签验](docs/TEST_PLAN.md#访问令牌验证)已在服务层实测。[下一步是刷新凭证](docs/DEVELOPMENT_PLAN.md#下一轮开发交接)。完整部署与平台验收安排在 P8 开头。
+> **P1-01 已完成 9/9 张表。** [用户与租户](docs/TEST_PLAN.md#用户与租户迁移验证)、[角色与权限](docs/TEST_PLAN.md#角色与权限迁移验证)、[角色关联](docs/TEST_PLAN.md#角色关联迁移验证)、[租户成员](docs/TEST_PLAN.md#租户成员迁移验证)、[刷新令牌](docs/TEST_PLAN.md#刷新令牌迁移验证)、[审计日志](docs/TEST_PLAN.md#审计日志迁移验证)已在独立 PostgreSQL 16 验证。[登录审计写入](docs/TEST_PLAN.md#登录审计写入验证)已用两条连接验证，登录接口待开发。[预置权限](scripts/README.md#预置权限初始化)与[首个管理员初始化](scripts/README.md#首个平台管理员)已在一次性库验证，未操作部署库。[登录服务](docs/TEST_PLAN.md#登录凭证与锁定验证)已验证密码核验、并发锁定与撤销，尚无可登录的页面或端点。[访问令牌签验](docs/TEST_PLAN.md#访问令牌验证)已在服务层实测。[普通登录刷新凭证首发](docs/TEST_PLAN.md#刷新凭证首发验证)已查库验证。[下一步是刷新轮转](docs/DEVELOPMENT_PLAN.md#下一轮开发交接)。完整部署与平台验收安排在 P8 开头。
 > 已交付后端探针、异步 DB/Redis 基础设施、Alembic 空基线、前端骨架和三个数据面进程入口。已核实 [PR 与主分支基础 CI 均通过](docs/TEST_PLAN.md#83-ci)。
 > [测试库隔离](docs/TEST_PLAN.md#数据库隔离验收)已部分实现，独立 PostgreSQL 实例已验证分权、回滚和跨连接提交。现有应用日志已通过[字段筛选](docs/TEST_PLAN.md#日志字段过滤验证)和[输入边界](docs/TEST_PLAN.md#日志输入边界验证)单测。[四个进程的启停与配置故障](docs/TEST_PLAN.md#独立进程启停验证)和 [Uvicorn HTTP 日志](docs/TEST_PLAN.md#http-输出验证)已验，代理日志待验。启动脚本已受控验证容器健康和 API 就绪判断，真实启动待验，见[快速开始](#快速开始)。
 > [P0 真实环境验收](docs/TEST_PLAN.md#真实环境验收流程)已完成设计。Compose 起栈、P0 历史基线迁移、三条联合探活、实际 HTTP 端口、Vite 代理与故障恢复均待实测。
@@ -240,12 +240,12 @@ cd frontend && npm install && npm run dev
 
 ## 前端认证契约（P1 计划）
 
-服务端对 Refresh Token 做**严格轮转**。每次刷新后旧 token 立即失效，无宽限窗口。再次使用已轮转的 token 视为重放，吊销整条会话链（`family_id`）。其他撤销原因和过期按各自错误码处理。
+服务端对 Refresh Token 做**严格轮转**。每次刷新后旧 token 立即失效，无宽限窗口。再次使用已轮转的 token 视为重放，吊销同一用户的整条会话链（`user_id` 与 `family_id`）。其他撤销原因和过期按各自错误码处理。
 
 因此客户端必须做到（完整设计见 [ADR-001](docs/adr/ADR-001-refresh-single-flight.md)）：
 
 1. **同标签页单飞**　仅普通 Access Token 过期引发的刷新共用一个 Promise，避免重复发送。
-2. **跨标签页互斥**：用 Web Locks 保证同一时刻只有一个标签在刷新；拿到锁后先复核世代号，已被别的标签刷过就直接复用结果，不重复请求。
+2. **跨标签页互斥**：用 Web Locks 保证同一时刻只有一个标签在刷新；登录、刷新、退出共用互斥，持锁复核同一登录代次的共享完成标记。限时等候匹配的结果，拿不到就停止。换号时取消旧请求。结果未知时重登，不再尝试原凭证。
 3. **结果广播**：通过 BroadcastChannel 把新 access token 与登出事件同步给其它标签。
 4. **降级可用**：无 Web Locks / 无 BroadcastChannel 时有明确的降级路径与告警，**不假装支持多标签**。
 5. **不碰明文**：Refresh Token 全程 HttpOnly，前端不读取、不传递、不落 storage；access token 只存内存。
@@ -304,6 +304,8 @@ cd frontend && npm install && npm run dev
 | 本地跑门禁 | `./scripts/check.sh`，与 CI 的覆盖差异见 [开源基线 §4](docs/OPEN_SOURCE_BASELINE.md#4-门禁说明) |
 
 ## 变更记录
+
+- 2026-12-31 · V1.39 · 同步普通登录首发与刷新协调义务。
 
 - 2026-12-31 · V1.38 · 更新访问令牌实测与刷新交接。
 

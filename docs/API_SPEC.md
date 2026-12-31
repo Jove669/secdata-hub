@@ -1,6 +1,6 @@
 # SecData Hub API 接口规范
 
-> 文档版本：V1.29
+> 文档版本：V1.30
 > 文档状态：部分实现
 > 最后更新：2026-12-31
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　数据结构：[DATA_MODEL.md](DATA_MODEL.md)
@@ -194,7 +194,7 @@
 
 ### 1.7 Cookie 与 CSRF（`DEC-007`）
 
-P1-04 已在服务内签发和验证 access，不写入 Cookie。尚无 refresh 或 CSRF Cookie 的签发和清除。下列义务在 HTTP 联调时验证。
+P1-04 已在服务内签发和验证 access，不写入 Cookie。[P1-05 首发服务](TEST_PLAN.md#刷新凭证首发验证)已为普通登录生成刷新凭证，尚未写入或清除浏览器 Cookie。下列义务在 HTTP 联调时验证。
 
 | 凭证 | 传输方式 | 前端存储 | 说明 |
 |---|---|---|---|
@@ -209,7 +209,7 @@ P1-04 已在服务内签发和验证 access，不写入 Cookie。尚无 refresh 
 3. 生产环境 Cookie 必须带 `Secure`；本地 HTTP 开发通过配置关闭，**不得把开发配置带进生产**（见 `deploy/README.md`）。
 4. 登录/刷新响应必须显式设置 `Cache-Control: no-store`，防止中间层缓存带 Set-Cookie 的响应。
 
-[DEC-015 / ADR-004](adr/ADR-004-sensitive-data-boundary.md) 限定签发渠道。仅登录、刷新成功响应的 `data.accessToken` 可携带 Access Token。Refresh Token 只随 `Set-Cookie` 下发，由浏览器自动携带。CSRF 值按上表传递。失败、业务响应、跳转 URL、审计与日志均不回显。登出可清空 Cookie。生产管理面与 Webhook 必须走 HTTPS。
+[DEC-015 / ADR-004](adr/ADR-004-sensitive-data-boundary.md) 限定签发渠道。仅登录、刷新成功响应的 `data.accessToken` 可携带 Access Token。Refresh Token 只随 `Set-Cookie` 下发，由浏览器自动携带。CSRF 值按上表传递。失败、业务响应、跳转 URL、审计与日志均不回显。普通登录和刷新成功同时换发独立随机的 refresh_token 与 csrf_token，两者 Max-Age 均为 604800 秒。前者 HttpOnly、Path=/api/v1/auth，后者可由前端读取、Path=/。两者均 SameSite=Lax，生产启用 Secure。退出和受限登录成功按各自原 Path 及域范围清除两者，Max-Age=0。失败不得续发。生产管理面与 Webhook 必须走 HTTPS。
 
 [DEC-016 / ADR-005](adr/ADR-005-account-lifecycle-and-audit.md) 规定，受限登录只签发仅供改密流程使用的 Access Token，禁止签发 Refresh Token。清空旧 Cookie 时用原 Path 并设置 `Max-Age=0`。签发与错误分支均须在相应事务完成后响应。
 
@@ -304,7 +304,7 @@ Cache-Control: no-store
 { "data": { "accessToken": "eyJ...", "tokenType": "Bearer", "expiresIn": 900 }, "meta": { "requestId": "req-abc-123", "traceId": "bcdf2a58-2693-4cf0-a650-8ce21a6d30a4" } }
 ```
 
-同时 `Set-Cookie` 下发**新的** refresh（旧 refresh 已置 `rotated`）。
+同时按 §1.7 分别 `Set-Cookie` 续发新的 refresh 与 csrf（旧 refresh 已置 `rotated`）。下一次请求使用新的 CSRF 值。
 
 失败语义（必须区分，否则前端无法判断"该重试还是该重登"）：
 
@@ -316,7 +316,7 @@ Cache-Control: no-store
 | **已被轮转的旧 token 再次使用（重放）** | `REFRESH_TOKEN_REUSED` | 跳登录页 + 提示"会话异常，请重新登录" |
 | CSRF/Origin 失败 | `CSRF_TOKEN_INVALID` | 提示并刷新页面（可能跨站配置问题） |
 
-`REFRESH_TOKEN_REUSED` 必须同时：吊销该 `family_id` 全部尚未撤销的 token 并保留轮转历史、写 `audit_logs`（`auth.refresh_replay`）、记录 `ip_address` 与 `user_agent`。
+`REFRESH_TOKEN_REUSED` 必须同时：吊销已核验的 `(user_id, family_id)` 下全部尚未撤销的 token 并保留轮转历史、写 `audit_logs`（`auth.refresh_replay`）、记录 `ip_address` 与 `user_agent`。
 
 **服务端不设宽限窗口**（`DEC-010`）：旧 token 在轮转成功的那一刻就失效，紧邻的第二次使用同样触发 `REUSED`。这条契约把并发责任明确交给客户端——调用方必须保证同一份 Cookie 不会被两个请求同时使用（浏览器侧的同标签单飞与跨标签互斥见 [ADR-001](adr/ADR-001-refresh-single-flight.md)）。
 
@@ -328,7 +328,8 @@ Cache-Control: no-store
 
 1. 同一时刻只允许一个 `/auth/refresh` 在飞（同标签用 Promise 单飞，跨标签用 Web Locks）。
 2. 收到 `REFRESH_TOKEN_REUSED` **不得重试**，直接清空前端会话并跳转登录页。
-3. 刷新成功后重放原请求**至多一次**；重放仍 401 则登出，不允许循环刷新。
+3. 刷新成功后复核发起账号、登录代次与原租户，仅完全一致时重放原请求**至多一次**。重放仍 401 则登出。换号、迟到响应或身份无法确认时取消原请求。
+4. 登录、刷新、退出共用同源互斥，锁内先复核共享完成标记。限时等待匹配结果，超时不得二次轮转。仅确认请求未发出可再试，结果未知须重新登录。详见 [DEC-033](adr/ADR-001-refresh-single-flight.md)。
 
 ### 2.4 `POST /auth/logout`
 
@@ -895,6 +896,7 @@ Syslog 的 `delivered` 仅表示本地发送完成。`lastHttpStatus`、`httpSta
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-31 | V1.30 | 限定刷新族归属，并明确 Cookie 同步续期、清除及结果未知时的客户端义务。 |
 | 2026-12-31 | V1.29 | 补充访问令牌服务与客户端联调边界。 |
 | 2026-12-31 | V1.28 | §1.7、§2.2 区分已测登录服务和待联调的 HTTP 契约。 |
 | 2026-12-30 | V1.27 | §2.6 区分离线首建和平台用户接口。 |

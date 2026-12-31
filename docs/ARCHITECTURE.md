@@ -1,6 +1,6 @@
 # SecData Hub 技术架构设计
 
-> 文档版本：V1.40
+> 文档版本：V1.41
 > 文档状态：部分实现
 > 最后更新：2026-12-31
 > 上级索引：[INDEX.md](INDEX.md)　｜　需求来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 5、7、8 章
@@ -674,7 +674,7 @@ FastAPI 在 HTTP 入口校验 `request_id` 并生成独立的 `trace_id`，两�
 
 ### 9.1 认证与令牌（`DEC-006` `DEC-007`）
 
-**当前实现**　登录先读用户快照，释放连接后在线程里做 Argon2id 核验。再次按用户名、原 ID 和未删除条件锁行，先判禁用或锁定，再复核哈希与认证版本。发生变化即拒绝且不计错。多一次读取换取较短的持锁时间。[DEC-032](adr/ADR-005-account-lifecycle-and-audit.md) 已在[服务层验证](TEST_PLAN.md#访问令牌验证)。锁内根据当前用户生成访问令牌，提交确认后才交付。内部成功判定不能在锁外用于签发。刷新记录写入仍须纳入同一事务。HTTP、密钥交付与轮换待验。
+**当前实现**　登录先读用户快照，释放连接后在线程里做 Argon2id 核验。再次按用户名、原 ID 和未删除条件锁行，先判禁用或锁定，再复核哈希与认证版本。发生变化即拒绝且不计错。多一次读取换取较短的持锁时间。[DEC-032](adr/ADR-005-account-lifecycle-and-audit.md) 已在[服务层验证](TEST_PLAN.md#访问令牌验证)。锁内根据当前用户生成访问令牌，提交确认后才交付。内部成功判定不能在锁外用于签发。[普通登录首发](TEST_PLAN.md#刷新凭证首发验证)已将新族首行、登录状态和审计纳入同一事务。只有摘要入库，原文不进入日志或响应体。受限登录不建族。HTTP、密钥交付与轮换待验。
 
 采用**短期 Access Token + Refresh Token 轮转**，撤销状态存 PostgreSQL，**不引入 Redis 黑名单**。
 
@@ -683,7 +683,7 @@ FastAPI 在 HTTP 入口校验 `request_id` 并生成独立的 `trace_id`，两�
 | Access Token | JWT，有效期 **15 分钟** | 前端**仅存内存**（不写 localStorage / sessionStorage） |
 | Refresh Token | 不透明随机串（≥256 bit，非 JWT），有效期 **7 天** | 由 HttpOnly Cookie 传输，服务端只存 **SHA-256 哈希** |
 | 轮转 | 每次刷新签发新 refresh，旧 refresh **立即**置 `revoked`（`reason=rotated`），**无宽限窗口** | 新 token 沿用同一 `family_id`；见 `DEC-010` |
-| 重放检测 | 已 `rotated` 的 refresh 再次被使用 → **吊销整个 family** | 判断为凭证泄漏，返回 `401 REFRESH_TOKEN_REUSED` + 审计；**终态，客户端不得自动重试** |
+| 重放检测 | 已 `rotated` 的 refresh 再次被使用 → **吊销该用户的整个 family** | 判断为凭证泄漏，返回 `401 REFRESH_TOKEN_REUSED` + 审计；**终态，客户端不得自动重试** |
 | 登出 | 撤销当前 refresh token | Access token 因短有效期自然失效，不单独撤销 |
 | 本人改密、管理员重置、禁用、锁定 | 递增账户 `auth_version` 并撤销全部有效 refresh | 提交后发起的新请求拒绝旧 access，解锁或启用不会恢复旧令牌 |
 | 哈希算法 | SHA-256（token 本身是高熵随机串，无需慢哈希） | 数据库只存 `token_hash`，泄露库也无法直接冒用 |
@@ -702,16 +702,16 @@ sequenceDiagram
 
     B->>A: POST /auth/login (username, password)
     A->>P: 核对账户与版本，提交登录审计与刷新记录
-    A-->>B: access(15m) + Set-Cookie: refresh(7d, HttpOnly)
+    A-->>B: access(15m) + Set-Cookie refresh 和 csrf（各 7 天）
     Note over B: access 存内存；refresh 在 Cookie 中，JS 读不到
 
     B->>A: POST /auth/refresh（Cookie + X-CSRF-Token）
     A->>P: 按摘要定位，先锁账户再锁刷新记录并复核
     alt 记录有效
         A->>P: 同事务先插入同族新记录，再标记旧记录 rotated 并提交
-        A-->>B: 新 access + Set-Cookie 新 refresh
+        A-->>B: 新 access + 同时续发 refresh 和 csrf
     else 记录已是 rotated
-        A->>P: 吊销该 family 的有效凭证并提交重放审计
+        A->>P: 吊销该用户和族号下的有效凭证并提交重放审计
         A-->>B: 401 REFRESH_TOKEN_REUSED（触发重新登录）
     end
 ```
@@ -787,7 +787,7 @@ Refresh Cookie 属性：
 
 约束：
 
-- 拿到 L2 锁后**必须复核 `generation`**，已被别的标签刷新过则直接复用，不再发请求（否则退化为串行轮转）。
+- [DEC-033](adr/ADR-001-refresh-single-flight.md) 要求登录、刷新、退出共用互斥。请求绑定账号、登录代次和原租户，换号取消旧页重放。锁内检查共享完成标记，限时等待同代次结果。只有 Web Locks 且拿不到广播时停止，不重复轮转。仅确认未发出才可再试，结果未知要求重登。
 - **不允许**为规避并发而放宽服务端判定；`REFRESH_TOKEN_REUSED` 是终态，只登出不重试。
 - 受限会话不刷新。改密成功、收到 `AUTH_TOKEN_REVOKED` 时清空对应会话并通知同源标签，丢弃旧会话迟到响应，禁止自动重登。前端 `generation` 只用于协调，不能替代后端认证版本。
 - Web Locks 依赖安全上下文，浏览器还须分别检测 Web Locks 与 BroadcastChannel。生产必须使用 HTTPS，非安全上下文的降级只作受控开发与测试。
@@ -890,6 +890,7 @@ flowchart TB
 | `DEC-030` | P1-02 [预置授权](DATA_MODEL.md#36-v1-预置角色与权限矩阵dec-008dec-009dec-014)只在三表全空时一次提交，完全一致时只读，有差异则失败 | [P0 §3.6](P0_BASELINE.md) 逐行忽略冲突仍会补回被撤的授权。按 ADR-003 和开发交接，双人评审后选整套核对，禁止自动补齐或覆盖 | 需要独占的初始化时段。事务级咨询锁只协调同一脚本，差异须查明后另行处理 | 2026-12-30 |
 | `DEC-031` | P1-02 [首个平台管理员](../scripts/README.md#首个平台管理员)仅在独占初始化窗口、空用户表且无首建成功记录时由离线工具创建。平台标记、角色、改密要求与成功审计同事务 | 首建时尚无平台操作者。安全和数据库评审选择一次性受控管道取代 P0 §3.6 环境文件，拒绝覆盖或补权，避免凭证扩散及绕过恢复流程 | 需受保护的输入源与受限数据库身份。独立盐 Argon2id 每次计算使用 64 MiB 内存参数，重跑无法验证密码 | 2026-12-30 |
 | `DEC-032` | P1-04 由管理后端用 PyJWT 固定 HS256，独立密钥。锁内构造，提交确认后交付。逐请求验签并读取当前用户 | 沿用 DEC-006、016。双人评审核对 API §2 与 ADR-005。仅靠签名会放行已撤销用户，自行拼装 JWT 增加实现风险 | 管理单体内共享签验能力，持钥方也可签发。每次多读一次库。部署密钥交付和轮换待验 | 2026-12-31 |
+| `DEC-033` | P1-05 每次普通登录独立建族，按用户和族号定位。按 [ADR-001 §3.4](adr/ADR-001-refresh-single-flight.md) 绑定账号、登录代次与原请求。两枚 Cookie 同步续期，结果未知重登 | 终审 02、03 双人复核。仅比较租户或 generation 无法识别换号，锁释放也不能证明广播已到。重试结果未知的旧凭证会触发严格重放处置 | 协调失败可能取消请求并要求重新登录。无服务端宽限。跨标签、Cookie 和断网行为需浏览器实测 | 2026-12-31 |
 
 ---
 
@@ -910,6 +911,7 @@ flowchart TB
 
 | 日期 | 版本 | 变更 | 关联 |
 |---|---|---|---|
+| 2026-12-31 | V1.41 | 记录首次登录族、账号隔离及双 Cookie 续期方案。 | DEC-033 |
 | 2026-12-31 | V1.40 | 记录访问令牌签验与账户复核。 | DEC-032 |
 | 2026-12-31 | V1.39 | 记录登录服务的锁内复核、拒绝提交与故障处理。 | DEC-016、ADR-004、005 |
 | 2026-12-30 | V1.38 | DEC-031 受控首建、审计和提交异常边界 | P1 |

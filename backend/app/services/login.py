@@ -1,4 +1,4 @@
-"""凭证判定与安全状态提交。仅签发访问令牌，不创建刷新记录。"""
+"""凭证判定与安全状态提交。普通登录在同一事务内创建刷新记录。"""
 
 import asyncio
 import logging
@@ -17,6 +17,7 @@ from app.core.logging import get_logger
 from app.repositories import login as store
 from app.services.access import Identity, issue_access
 from app.services.audit import AuditWriteError, LoginOutcome, record_account_lock, record_login
+from app.services.refresh import issue_initial_refresh
 
 _HASHER = PasswordHasher.from_parameters(RFC_9106_LOW_MEMORY)
 
@@ -35,6 +36,7 @@ class SignedIn(Verified):
     """供后续登录响应使用。禁止把凭证放进日志或异常。"""
 
     access_token: SecretStr = field(repr=False)
+    refresh_token: SecretStr | None = field(repr=False)
 
 
 class LoginUnavailable(RuntimeError):
@@ -120,7 +122,11 @@ async def _attempt(
                     result = Verified(*args)
                 else:
                     token = issue_access(Identity(*args), secret)
-                    result = SignedIn(*args, token)
+                    # 受限登录绝不产生刷新凭证。普通登录的首行必须和登录审计一起提交。
+                    refresh = None
+                    if not current.must_change_password:
+                        refresh = await issue_initial_refresh(session, current.id)
+                    result = SignedIn(*args, token, refresh)
             # 错密是已经判定的结果。这里抛异常会让计数和失败审计一起消失。
             await record_login(session, outcome=outcome, user_id=target)
         except AuditWriteError:

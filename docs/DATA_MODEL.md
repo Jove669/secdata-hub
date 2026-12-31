@@ -1,6 +1,6 @@
 # SecData Hub 数据库详细设计
 
-> 文档版本：V1.26
+> 文档版本：V1.27
 > 文档状态：部分实现
 > 最后更新：2026-12-31
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　实体来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 9 章
@@ -127,7 +127,7 @@ erDiagram
 
 ### 3.4 `refresh_tokens`（`DEC-006` `DEC-007`）
 
-引入及最后变更为 [0006](../backend/migrations/versions/0006_refresh_tokens.py)。本次仅建表，签发、轮转、重放检测与清理待实现。Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮转 + 家族吊销防重放。
+引入及最后变更为 [0006](../backend/migrations/versions/0006_refresh_tokens.py)。[P1-05 普通登录首发](TEST_PLAN.md#刷新凭证首发验证)已在独立库验证。每次普通登录写入新族首行，前后指针与撤销字段为空。签发与到期用同一 UTC 时刻计算，摘要冲突不覆盖、不自动重试。轮转、重放检测与清理待实现。Refresh Token 是**不透明随机串**，服务端只存 SHA-256 哈希。轮转 + 家族吊销防重放。
 
 | 字段 | 类型 | 约束 | 说明 |
 |---|---|---|---|
@@ -155,7 +155,7 @@ erDiagram
 **规则**：
 
 1. 按 `token_hash` 查找，包括已撤销记录。先识别 `rotated` 重放，其他已撤销或过期值拒绝。仅未撤销、未过期、账户有效且无需改密的记录可轮转。
-2. 命中 `revoked_reason='rotated'` 的记录时，在同一事务内将该 `family_id` 下所有未撤销记录标为已撤销，设置 `revoked_reason='reuse_detected'` 并写重放审计，提交后返回 401。
+2. 命中 `revoked_reason='rotated'` 的记录时，在同一事务内将同一 `(user_id, family_id)` 下所有未撤销记录标为已撤销，设置 `revoked_reason='reuse_detected'` 并写重放审计，提交后返回 401。
 3. 轮转时先锁用户行，再锁并复核刷新记录。在同一事务内插入同一家族的新记录（`parent_id=旧id`），设置旧记录的 `revoked_at`、`revoked_reason=rotated` 和 `replaced_by_id`。提交前不发新凭证。
 4. **不存明文、不存 JWT**。refresh 与 access 是两种凭证，access 不落库。
 
@@ -891,6 +891,7 @@ ALTER TABLE device_endpoints
 
 | 日期 | 版本 | 变更 | 关联迁移 |
 |---|---|---|---|
+| 2026-12-31 | V1.27 | 刷新凭证链首写入已验。按 0006 复合外键和同号异用户实测限定整族处置范围。 | 无结构变更 |
 | 2026-12-31 | V1.26 | 说明服务如何核对现有账户字段。 | 无结构变更 |
 | 2026-12-31 | V1.25 | §3.1 的旧说明与 §3.4、§9.1 冲突。两人独立复核 0006、0007 和 TC-DB-022～025 后确认两表已迁移，补充锁定实测。 | 无结构变更 |
 | 2026-12-30 | V1.24 | 登记首建状态、平台关联和系统审计。 | 无结构变更 |
