@@ -17,7 +17,7 @@ def registered_password(owner: _Allocation, *, case: str = "mode_c") -> str:
     owner._check_record("created")
     db = owner.sandbox
     if (
-        case not in {"mode_c", "mode_b_audit", "mode_b_seed", "mode_b_admin"}
+        case not in {"mode_c", "mode_b_audit", "mode_b_seed", "mode_b_admin", "mode_b_login"}
         or owner.created["case"] != case
         or owner.created["port"] != db.port
         or owner.created["cluster"] != db.target.cluster_name
@@ -30,7 +30,7 @@ def registered_password(owner: _Allocation, *, case: str = "mode_c") -> str:
 
 def migrate(owner, expected, action, revision, *, error=None, case="mode_c"):
     # 应用测试只能从本次空库升到指定修订，禁止借此执行降级或故障注入。
-    if case in {"mode_b_audit", "mode_b_seed", "mode_b_admin"} and (
+    if case in {"mode_b_audit", "mode_b_seed", "mode_b_admin", "mode_b_login"} and (
         expected,
         action,
         revision,

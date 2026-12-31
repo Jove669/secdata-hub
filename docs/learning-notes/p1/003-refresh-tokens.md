@@ -1,8 +1,8 @@
 # P1 · 登录与刷新记录
 
-> 文档版本：V1.2
+> 文档版本：V1.3
 > 文档状态：部分实现
-> 最后更新：2026-12-30
+> 最后更新：2026-12-31
 > 上级索引：[学习地图](../README.md)
 
 ## 为什么电脑上的刷新记录不能接到手机上
@@ -92,7 +92,72 @@ def upgrade() -> None:
 
 **可选练习**　再加一条记录 E，代表小林在手机上的第一次刷新。写出 E 的三个引用值，再试着解释为什么不能填 D。
 
+## 为什么第五次输错密码还要提交
+
+**P1-03 · 后端服务与 PostgreSQL · 已实测，HTTP 待联调**　[判定与事务](../../../backend/app/services/login.py#L51-L119) · [写入](../../../backend/app/repositories/login.py#L41-L66) · [并发测试](../../../backend/tests/integration/test_pg_login.py#L268) · [测试记录](../../TEST_PLAN.md#登录凭证与锁定验证)
+
+### 先猜一次数据库里留下了什么
+
+小林连续输错了四次密码。电脑和手机几乎同时又各提交一次错误密码。开始时用户行是 `active / 4 / 版本 1`，另有两条未撤销的刷新记录。测试直接调用 `login(会话工厂, 用户名, SecretStr 包装的密码)`。将来页面只提交用户名和密码，会话工厂由后端提供。
+
+在 Vue 中，收到 HTTP 401 时你可能在 Axios 的 `catch` 里提示重试。把这个习惯搬到后端，容易写出下面的**教学反例**。
+
+```python
+async with session.begin():
+    await 写入第五次失败和锁定()
+    raise 密码错误()
+```
+
+`async with` 会在离开代码块时等待事务收尾。异常直接离开这里，SQLAlchemy 会回滚。小林看见错误提示，数据库却又回到 4。再错一次还是 4，永远锁不上。前端的 `catch` 只处理请求结果，管不到后端事务。
+
+### 重点观看这次 return 回到哪里
+
+先看 [`_decide`](../../../backend/app/services/login.py#L64-L75) 的真实代码，下面只加教学注释。调用它之前，服务在线程内完成 Argon2id 核验，再锁住原用户行，检查状态、密码哈希与认证版本。这样做多读一次数据库，节省了持锁等待密码计算的时间。
+
+```python
+    # UTC 让本次锁定与撤销使用同一时刻。matched 是密码核验得到的布尔值。
+    now = datetime.now(UTC)
+    if matched:
+        # await 等待 SQL 执行。清零和更新登录时间仍在事务中，后续审计失败可回滚。
+        await store.save_success(session, current.id, now)
+        # 只把内部结果交回 _attempt。是否必须改密仍由用户行决定。
+        return LoginOutcome.SUCCESS
+
+    # current 是等到行锁后读到的状态。用锁前读到的 4 会让两个请求都认为自己排第五。
+    count = current.failed_login_count + 1
+    # 类似 TypeScript 的 count === 5 ? now : null。None 表示这一次无需锁定。
+    locked_at = now if count == 5 else None
+    # 传入当前事务、账号编号、新次数和锁定时间。达到 5 时同一条 UPDATE 还会递增版本。
+    await store.save_failure(session, current.id, count, locked_at)
+    # is not None 判断时间是否存在。前四次直接跳过下面两步。
+    if locked_at is not None:
+        # 只撤销这个用户尚未撤销的记录。其他用户与旧的 rotated 记录保持原样。
+        await store.revoke_on_lock(session, current.id, locked_at)
+        # 系统成功执行了锁定，记一条 user.lock 成功审计。
+        await record_account_lock(session, current.id)
+    # 拒绝用返回值表达。外层还要写 auth.login 失败审计，再提交。
+    return LoginOutcome.INVALID_CREDENTIALS
+```
+
+顺着 [`_attempt`](../../../backend/app/services/login.py#L94-L119) 看，`outcome = await _decide(...)` 接住结果。下一步 `record_login` 写入匿名失败。离开事务且提交确认后，调用者才拿到拒绝。锁定成功和登录失败可以同时成立，分别回答“系统完成了什么”和“来人是否通过核验”。
+
+### 用同一行数据检查三个分支
+
+| 从 4 次开始 | 独立连接读到的结果 | 调用者拿到什么 |
+|---|---|---|
+| 这次密码正确，首次改密标记为真 | active，次数 0，版本 1，更新登录时间，刷新记录不增加 | 要求改密的内部结果 |
+| 两次错密同时等待 | 第一个提交 locked、5、版本 2，撤销两条。第二个等到锁后先看见 locked。共两条登录失败、一次系统锁定 | 一个错密、一个账号不可用，对应未来的 401、403 |
+| 第五次错密，写登录审计时数据库报错 | 回到 active、4、版本 1，刷新记录不变，先写的锁定审计也消失 | 服务不可用，对应未来的 503 |
+
+测试先用第三方事务挡住用户行，查到两个数据库会话都在等锁才放行。无需猜哪台设备先到。还有一种故障要单独看，提交已经发生但调用者没收到确认。这时不能凭异常断言回滚，更不能自动再记一次错密。[故障测试](../../../backend/tests/integration/test_pg_login.py#L343)在提交后注入异常，再开连接核对原记录。真实网络断开和浏览器响应仍待验。
+
+**思考题**　第二个请求发现版本从 1 变成 2。如果先比较版本，再看锁定状态，会给出什么错误结果？
+
+**参考答案**　它会走凭证过时分支，返回普通错密，对应 401。当前用户已经锁定，按契约应得到账号不可用，对应 403。应先判当前状态。若用户仍是 active、只是密码被重置，则旧核验结果不能放行，也不能给新密码加一次错误。
+
 ## 变更记录
+
+- 2026-12-31 · V1.3 · 用同一用户两次并发错密解释登录拒绝、锁定撤销和回滚。
 
 - 2026-12-30 · V1.2 · 迁移调用入口供模式 B 和 C 共用，更新原测试位置。
 

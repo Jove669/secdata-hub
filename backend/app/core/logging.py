@@ -46,6 +46,8 @@ _REQUEST_ID = re.compile(
 _OPERATIONS = {
     "backend": {
         "backend_started",
+        "login_processed",
+        "login_unavailable",
         "backend_stopped",
         "api_internal_error",
         "api_response_interrupted",

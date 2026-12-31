@@ -38,6 +38,7 @@ _Case = Literal[
     "mode_b_audit",
     "mode_b_seed",
     "mode_b_admin",
+    "mode_b_login",
     "mode_c",
 ]
 
@@ -170,7 +171,7 @@ async def _prepare(port: int, cluster: str, passwords: dict[str, str], *, case: 
             # 空库只开放给迁移角色，不预建 sample，也不向应用发放任何身份。
             await owner.execute("GRANT CONNECT ON DATABASE qa_run TO qa_migrate")
             return maintenance, Sandbox(target, None, port, {})
-        if case in {"mode_b_audit", "mode_b_seed", "mode_b_admin"}:
+        if case in {"mode_b_audit", "mode_b_seed", "mode_b_admin", "mode_b_login"}:
             # 模式 B 的业务库从空库迁移，应用权限在核准修订和对象后单独授予。
             await owner.execute("GRANT CONNECT ON DATABASE qa_run TO qa_migrate, qa_app")
             return maintenance, Sandbox(target, None, port, {"qa_app": passwords["qa_app"]})
@@ -343,6 +344,7 @@ def _managed_postgres(bin_dir: Path, *, case: _Case) -> Iterator[_Allocation]:
         "mode_b_audit": "mode_b_audit_",
         "mode_b_seed": "mode_b_seed_",
         "mode_b_admin": "mode_b_admin_",
+        "mode_b_login": "mode_b_login_",
         "mode_c": "mode_c_",
     }[case]
     cluster = prefix + secrets.token_hex(12)
@@ -402,7 +404,7 @@ def _managed_postgres(bin_dir: Path, *, case: _Case) -> Iterator[_Allocation]:
             record,
             created,
             migration_password=passwords["qa_migrate"]
-            if case in {"mode_c", "mode_b_audit", "mode_b_seed", "mode_b_admin"}
+            if case in {"mode_c", "mode_b_audit", "mode_b_seed", "mode_b_admin", "mode_b_login"}
             else None,
         )
         try:

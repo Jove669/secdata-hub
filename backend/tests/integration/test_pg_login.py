@@ -1,0 +1,363 @@
+"""TC-AUTH-042～045、TC-LOG-013 的服务层部分。每例新建模式 B 独立库。"""
+
+import asyncio
+import secrets
+from collections import Counter
+from unittest.mock import AsyncMock, Mock
+from uuid import UUID
+
+import pytest
+import pytest_asyncio
+from argon2 import PasswordHasher
+from argon2.profiles import RFC_9106_LOW_MEMORY
+from pydantic import SecretStr
+from sqlalchemy import event, text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import NullPool
+
+from app.services import audit, login
+from app.services.audit import LoginOutcome
+from app.services.login import LoginUnavailable, Verified
+from tests.conftest import requires_integration
+from tests.pg_identity import IdentityError, guard_pool
+from tests.pg_migration import check_schema
+from tests.pg_migration_runner import migrate, registered_password
+from tests.pg_sandbox import _managed_postgres, _session
+
+pytestmark = [pytest.mark.integration, requires_integration]
+LIN = UUID(int=61)
+OTHER = UUID(int=62)
+RIGHT = SecretStr(secrets.token_urlsafe(32))
+WRONG = SecretStr(secrets.token_urlsafe(32))
+INVALID = LoginOutcome.INVALID_CREDENTIALS
+LOCKED = LoginOutcome.ACCOUNT_LOCKED
+
+
+async def _prepare(db, secret):
+    hasher = PasswordHasher.from_parameters(RFC_9106_LOW_MEMORY)
+    digest = await asyncio.to_thread(hasher.hash, RIGHT.get_secret_value())
+    async with _session(
+        db.port, db.target.database, "qa_migrate", {"qa_migrate": secret}, db.target.cluster_name
+    ) as conn:
+        await check_schema(conn, db.target, "0007")
+        async with conn.transaction():
+            await conn.execute(
+                """
+                INSERT INTO users(id,username,password_hash,must_change_password,failed_login_count,
+                                  status,deleted_at,is_platform_admin) VALUES
+                ($1,'lin',$3,true,4,'active',NULL,true),
+                ($2,'other',$3,false,0,'active',NULL,false),
+                (gen_random_uuid(),'off',$3,false,0,'disabled',NULL,false),
+                (gen_random_uuid(),'gone',$3,false,0,'active',now(),false),
+                (gen_random_uuid(),'broken','invalid',false,0,'active',NULL,false)
+            """,
+                LIN,
+                OTHER,
+                digest,
+            )
+            # 两个登录族，同一族号还出现在另一用户下。历史撤销不能被覆盖。
+            await conn.execute(
+                """
+                INSERT INTO refresh_tokens
+                    (user_id,token_hash,family_id,expires_at,revoked_at,revoked_reason)
+                VALUES ($1,repeat('a',64),$1,now()+interval '1 day',NULL,NULL),
+                       ($1,repeat('b',64),$2,now()+interval '1 day',NULL,NULL),
+                       ($1,repeat('c',64),$1,now()+interval '1 day',now(),'rotated'),
+                       ($2,repeat('d',64),$1,now()+interval '1 day',NULL,NULL)
+            """,
+                LIN,
+                OTHER,
+            )
+            await conn.execute("""
+                GRANT SELECT(id,username,password_hash,must_change_password,auth_version,status,
+                    failed_login_count,deleted_at,locked_at,last_login_at),
+                    UPDATE(failed_login_count,locked_at,status,auth_version,last_login_at,updated_at)
+                    ON users TO qa_app;
+                GRANT SELECT(user_id,revoked_at,revoked_reason), UPDATE(revoked_at,revoked_reason)
+                    ON refresh_tokens TO qa_app;
+                GRANT SELECT, INSERT
+                    (action,resource_type,resource_id,actor_id,actor_username,result,detail)
+                    ON audit_logs TO qa_app;
+            """)
+
+
+@pytest.fixture
+def login_db(pg_bin):
+    case = "mode_b_login"
+    with _managed_postgres(pg_bin, case=case) as owner:
+        migrate(owner, "empty", "upgrade", "0007", case=case)
+        asyncio.run(_prepare(owner.sandbox, registered_password(owner, case=case)))
+        assert set(owner.sandbox.passwords) == {"qa_app"}
+        yield owner.sandbox
+    assert owner.state == "released" and not owner.record.parent.exists()
+
+
+async def _verify_access(conn):
+    async with conn.transaction(readonly=True):
+        rows = await conn.fetch("""
+            SELECT c.relname, a.attname,
+                has_column_privilege(c.oid,a.attnum,'SELECT'),
+                has_column_privilege(c.oid,a.attnum,'INSERT'),
+                has_column_privilege(c.oid,a.attnum,'UPDATE'),
+                has_column_privilege(c.oid,a.attnum,'REFERENCES')
+                    OR has_table_privilege(c.oid,'DELETE,TRUNCATE')
+            FROM pg_catalog.pg_class c JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid
+            WHERE c.relnamespace='public'::regnamespace AND c.relkind='r'
+                AND a.attnum>0 AND NOT a.attisdropped
+        """)
+    reads = {
+        "users": {
+            "id",
+            "username",
+            "password_hash",
+            "must_change_password",
+            "auth_version",
+            "status",
+            "failed_login_count",
+            "deleted_at",
+            "locked_at",
+            "last_login_at",
+        },
+        "refresh_tokens": {"user_id", "revoked_at", "revoked_reason"},
+    }
+    writes = {
+        "users": {
+            "failed_login_count",
+            "locked_at",
+            "status",
+            "auth_version",
+            "last_login_at",
+            "updated_at",
+        },
+        "refresh_tokens": {"revoked_at", "revoked_reason"},
+    }
+    audit_fields = {
+        "action",
+        "resource_type",
+        "resource_id",
+        "actor_id",
+        "actor_username",
+        "result",
+        "detail",
+    }
+    for table, col, read, add, change, other in rows:
+        if (read, add, change, other) != (
+            table == "audit_logs" or col in reads.get(table, set()),
+            table == "audit_logs" and col in audit_fields,
+            col in writes.get(table, set()),
+            False,
+        ):
+            raise IdentityError("login_permissions")
+
+
+@pytest_asyncio.fixture
+async def factory(login_db):
+    engine = create_async_engine(
+        login_db.url("qa_app"),
+        poolclass=NullPool,
+        hide_parameters=True,
+        connect_args={"command_timeout": 10},
+    )
+    guard_pool(engine, login_db.target, "qa_app", purpose="application")
+
+    @event.listens_for(engine.sync_engine, "checkout")
+    def check_access(dbapi_connection, connection_record, connection_proxy):
+        dbapi_connection.run_async(_verify_access)
+
+    try:
+        yield async_sessionmaker(engine)
+    finally:
+        await engine.dispose()
+
+
+async def _state(factory, name="lin"):
+    # NullPool 每次都用新的物理连接，不可能读到服务会话内未提交的对象。
+    async with factory.begin() as check:
+        user = (
+            await check.execute(
+                text("""
+            SELECT status,failed_login_count,auth_version,locked_at,last_login_at
+            FROM users WHERE username=:name
+        """),
+                {"name": name},
+            )
+        ).one()
+        logs = (
+            await check.execute(
+                text("""
+            SELECT action,result,resource_id,actor_id,actor_username,tenant_id,detail
+            FROM audit_logs ORDER BY created_at
+        """)
+            )
+        ).all()
+        tokens = (
+            await check.execute(
+                text("""
+            SELECT user_id,revoked_at,revoked_reason FROM refresh_tokens
+        """)
+            )
+        ).all()
+        return user, logs, Counter(tokens)
+
+
+async def test_rejections_and_reset(factory):
+    for name in ("missing", "gone", "LIN"):
+        assert await login.login(factory, name, RIGHT) is INVALID
+    assert await login.login(factory, "off", WRONG) is LOCKED
+    assert await login.login(factory, "off", RIGHT) is LOCKED
+    off, logs, _ = await _state(factory, "off")
+    assert off == ("disabled", 0, 1, None, None)
+    assert len(logs) == 5
+    for i, row in enumerate(logs):
+        assert row[:2] == ("auth.login", "failure")
+        assert (row.resource_id is None) == (i < 3)
+        assert row[3:6] == (None, None, None)
+        assert row.detail == {"reason": (INVALID if i < 3 else LOCKED).value}
+
+    for count in range(1, 5):
+        assert await login.login(factory, "other", WRONG) is INVALID
+        user, logs, _ = await _state(factory, "other")
+        assert user == ("active", count, 1, None, None)
+        assert len(logs) == 5 + count
+        assert logs[-1] == (
+            "auth.login",
+            "failure",
+            OTHER,
+            None,
+            None,
+            None,
+            {"reason": INVALID.value},
+        )
+    assert await login.login(factory, "other", RIGHT) == Verified(OTHER, 1, False)
+    user, logs, _ = await _state(factory, "other")
+    assert user[:4] == ("active", 0, 1, None) and user.last_login_at is not None
+    assert logs[-1] == ("auth.login", "success", OTHER, OTHER, "other", None, None)
+
+
+async def test_restricted_and_log_outage(factory, monkeypatch):
+    _, _, before = await _state(factory)
+
+    output = AsyncMock(side_effect=OSError("log unavailable"))
+    monkeypatch.setattr(login, "get_logger", lambda: Mock(ainfo=output))
+    assert await login.login(factory, "lin", RIGHT) == Verified(LIN, 1, True)
+    user, logs, tokens = await _state(factory)
+    assert user[:4] == ("active", 0, 1, None) and user.last_login_at is not None
+    output.assert_awaited_once_with("login_processed")
+    assert tokens == before
+    assert logs == [("auth.login", "success", LIN, LIN, "lin", None, None)]
+
+
+async def _wait_for_locks(factory, n):
+    async with asyncio.timeout(7):
+        while True:
+            async with factory.begin() as check:
+                waiting = await check.scalar(
+                    text("""
+                    SELECT count(*) FROM pg_stat_activity
+                    WHERE datname=current_database() AND usename=current_user
+                      AND cardinality(pg_blocking_pids(pid))>0
+                """)
+                )
+            if waiting == n:
+                return
+            await asyncio.sleep(0.02)
+
+
+async def test_fifth_attempt_is_serialized(factory):
+    before = await _state(factory)
+    async with asyncio.TaskGroup() as tasks, factory.begin() as blocker:
+        await blocker.execute(text("SELECT id FROM users WHERE username='lin' FOR UPDATE"))
+        attempts = [tasks.create_task(login.login(factory, "lin", WRONG)) for _ in range(2)]
+        # 明确观测到两个真实锁等待，不能靠同时启动两个协程推测发生了竞争。
+        await _wait_for_locks(factory, 2)
+        assert await _state(factory) == before
+    assert {task.result() for task in attempts} == {INVALID, LOCKED}
+    user, logs, tokens = await _state(factory)
+    assert (
+        user[:3] == ("locked", 5, 2) and user.locked_at is not None and user.last_login_at is None
+    )
+    assert len(logs) == 3
+    assert ("user.lock", "success", LIN, None, None, None, {"reason": "FAILED_LOGIN_LIMIT"}) in logs
+    for reason in (INVALID, LOCKED):
+        assert ("auth.login", "failure", LIN, None, None, None, {"reason": reason.value}) in logs
+    expected = before[2].copy()
+    del expected[LIN, None, None]
+    expected[LIN, user.locked_at, "account_locked"] = 2
+    assert tokens == expected
+    assert await login.login(factory, "lin", RIGHT) is LOCKED
+    after, logs, remaining = await _state(factory)
+    assert after == user and remaining == tokens and len(logs) == 4
+
+
+async def test_version_changes_while_verifying(factory):
+    async with asyncio.TaskGroup() as tasks, factory.begin() as changer:
+        await changer.execute(text("UPDATE users SET auth_version=2 WHERE username='lin'"))
+        attempt = tasks.create_task(login.login(factory, "lin", RIGHT))
+        await _wait_for_locks(factory, 1)
+    assert attempt.result() is INVALID
+    user, logs, _ = await _state(factory)
+    assert user == ("active", 4, 2, None, None)
+    assert logs == [("auth.login", "failure", LIN, None, None, None, {"reason": INVALID.value})]
+
+
+@pytest.mark.parametrize(
+    "password,operation",
+    [(RIGHT, "insert_login"), (WRONG, "insert_login"), (WRONG, "insert_account_lock")],
+)
+async def test_audit_failure_rolls_back(factory, monkeypatch, password, operation):
+    before = await _state(factory)
+
+    reached = False
+
+    async def reject(session, *args, **kwargs):
+        nonlocal reached
+        reached = True
+        # 由真实 PostgreSQL 中止事务，检查此前的写入和先写的审计也全部回滚。
+        await session.execute(text("SELECT 1/0"))
+
+    monkeypatch.setattr(audit, operation, reject)
+    with pytest.raises(LoginUnavailable):
+        await login.login(factory, "lin", password)
+    assert reached
+    assert await _state(factory) == before
+
+
+async def test_business_rollback_records_failure(factory, monkeypatch):
+    before, _, tokens = await _state(factory)
+
+    async def fail(session, *args):
+        await session.execute(text("SELECT 1/0"))
+
+    monkeypatch.setattr(login.store, "revoke_on_lock", fail)
+    with pytest.raises(LoginUnavailable):
+        await login.login(factory, "lin", WRONG)
+    user, logs, remaining = await _state(factory)
+    assert before == user and remaining == tokens
+    assert logs == [
+        ("auth.login", "failure", LIN, None, None, None, {"reason": "DEPENDENCY_UNAVAILABLE"})
+    ]
+
+
+async def test_unconfirmed_commit_never_adds_failure(factory):
+    def lost_ack(session):
+        raise SQLAlchemyError("lost acknowledgement")
+
+    event.listen(Session, "after_commit", lost_ack)
+    try:
+        with pytest.raises(LoginUnavailable):
+            await login.login(factory, "lin", WRONG)
+    finally:
+        event.remove(Session, "after_commit", lost_ack)
+    user, logs, _ = await _state(factory)
+    assert user[:3] == ("locked", 5, 2)
+    assert len(logs) == 2 and {row.action for row in logs} == {"auth.login", "user.lock"}
+
+
+async def test_bad_digest_not_counted(factory):
+    with pytest.raises(LoginUnavailable):
+        await login.login(factory, "broken", WRONG)
+    user, logs, _ = await _state(factory, "broken")
+    assert user == ("active", 0, 1, None, None)
+    assert len(logs) == 1 and logs[0].detail == {"reason": "DEPENDENCY_UNAVAILABLE"}

@@ -39,3 +39,19 @@ async def insert_login(
     # RETURNING 拿到本次写入的编号。此时外层仍可以回滚业务与审计。
     rows = await session.execute(statement)
     return rows.scalar_one()
+
+
+async def insert_account_lock(session: AsyncSession, user_id: UUID) -> None:
+    rows = await session.execute(
+        insert(AuditLog.__table__)
+        .values(
+            action="user.lock",
+            resource_type="user",
+            resource_id=user_id,
+            result="success",
+            detail={"reason": "FAILED_LOGIN_LIMIT"},
+        )
+        .returning(AuditLog.id)
+    )
+    # 必需审计即使静默丢行也要让上层回滚。
+    rows.scalar_one()

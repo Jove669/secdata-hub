@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.repositories.audit import insert_login, lookup_username
+from app.repositories.audit import insert_account_lock, insert_login, lookup_username
 
 
 class LoginOutcome(Enum):
@@ -16,6 +16,7 @@ class LoginOutcome(Enum):
     INVALID_CREDENTIALS = "AUTH_INVALID_CREDENTIALS"
     ACCOUNT_LOCKED = "ACCOUNT_LOCKED"
     RATE_LIMITED = "RATE_LIMITED"
+    UNAVAILABLE = "DEPENDENCY_UNAVAILABLE"
 
 
 class AuditWriteError(RuntimeError):
@@ -53,3 +54,13 @@ async def record_login(
     except SQLAlchemyError:
         # 不向调用方转发可能携带 SQL 参数的驱动异常。取消信号仍由上层处理。
         raise AuditWriteError("登录审计写入失败") from None
+
+
+async def record_account_lock(session: AsyncSession, user_id: UUID) -> None:
+    """系统自动锁定，不把尝试登录的人当成已认证的操作人。"""
+    if not session.in_transaction() or not session.is_active or not isinstance(user_id, UUID):
+        raise AuditWriteError("锁定审计需要有效事务和用户编号")
+    try:
+        await insert_account_lock(session, user_id)
+    except SQLAlchemyError:
+        raise AuditWriteError("锁定审计写入失败") from None

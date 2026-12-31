@@ -31,6 +31,8 @@ def init_engine(settings: Settings) -> AsyncEngine:
         _engine = create_async_engine(
             settings.database_url,
             echo=settings.db_echo,
+            # 用户名等查询参数也不能出现在 SQL 输出或驱动异常中。
+            hide_parameters=True,
             pool_size=settings.db_pool_size,
             max_overflow=settings.db_pool_max_overflow,
             pool_pre_ping=True,
