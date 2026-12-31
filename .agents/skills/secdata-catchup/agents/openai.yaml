@@ -1,0 +1,4 @@
+interface:
+  display_name: "SecData Hub 快速补课"
+  short_description: "结合上次看到的位置和当前开发进度，用一个具体例子补齐关键知识"
+  default_prompt: "用 $secdata-catchup 帮我用三分钟接上当前进度。旧课没看完，先补最影响我理解的一点。"
