@@ -1,5 +1,6 @@
 """审计写入所需的最小读写，不接管调用方的事务。"""
 
+from ipaddress import IPv4Address, IPv6Address
 from uuid import UUID
 
 from sqlalchemy import insert, select
@@ -54,4 +55,32 @@ async def insert_account_lock(session: AsyncSession, user_id: UUID) -> None:
         .returning(AuditLog.id)
     )
     # 必需审计即使静默丢行也要让上层回滚。
+    rows.scalar_one()
+
+
+async def insert_refresh_failure(
+    session: AsyncSession,
+    *,
+    user_id: UUID | None,
+    family_id: UUID | None = None,
+    ip: IPv4Address | IPv6Address | None = None,
+    agent: str | None = None,
+) -> None:
+    # 只有已核验的重放才带族号。失败来人不能作为账号本人写入 actor。
+    detail = {"reason": "DEPENDENCY_UNAVAILABLE"}
+    if family_id is not None:
+        detail = {"reason": "REFRESH_TOKEN_REUSED", "family_id": str(family_id)}
+    rows = await session.execute(
+        insert(AuditLog.__table__)
+        .values(
+            action="auth.refresh_replay" if family_id is not None else "auth.refresh",
+            resource_type="user",
+            resource_id=user_id,
+            result="failure",
+            detail=detail,
+            ip_address=ip,
+            user_agent=agent,
+        )
+        .returning(AuditLog.id)
+    )
     rows.scalar_one()

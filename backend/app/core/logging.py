@@ -48,6 +48,8 @@ _OPERATIONS = {
         "backend_started",
         "login_processed",
         "login_unavailable",
+        "refresh_replay",
+        "refresh_unavailable",
         "backend_stopped",
         "api_internal_error",
         "api_response_interrupted",

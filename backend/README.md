@@ -1,6 +1,6 @@
 # backend —— 管理 API
 
-> 文档版本：V1.50
+> 文档版本：V1.51
 > 文档状态：部分实现
 > 最后更新：2026-12-31
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
@@ -15,7 +15,7 @@
 
 [0005](migrations/versions/0005_tenant_members.py) 新增 `tenant_members`。独立 PostgreSQL 已验证[有效成员唯一和移除历史](../docs/TEST_PLAN.md#租户成员迁移验证)。降至 0004 会删除成员和历史记录。后续服务须按目标租户及 `removed_at IS NULL` 查有效关系，校验租户角色，重新加入时显式指定角色并创建新记录。成员接口判权、并发撤权、成员审计和登录接口待实现。
 
-[0006](migrations/versions/0006_refresh_tokens.py) 创建 `refresh_tokens`。独立库已验证[摘要唯一、同用户同族引用和删除约束](../docs/TEST_PLAN.md#刷新令牌迁移验证)。降至 0005 会永久删除刷新记录与重放证据。普通登录已生成摘要和首条记录，轮转、重放整族撤销和到期清理仍待实现。
+[0006](migrations/versions/0006_refresh_tokens.py) 创建 `refresh_tokens`。独立库已验证[摘要唯一、同用户同族引用和删除约束](../docs/TEST_PLAN.md#刷新令牌迁移验证)。降至 0005 会永久删除刷新记录与重放证据。普通登录已生成摘要和首条记录，轮转与重放整族撤销已在服务层实测，到期清理待实现。
 
 [0007](migrations/versions/0007_audit_logs.py) 完成 P1-01 九表。独立库已验证[审计外键、结果、成功批次与索引](../docs/TEST_PLAN.md#审计日志迁移验证)。降至 0006 会永久丢失审计及批次证据。审计表不会自动记录操作。P7 才提供查询。
 
@@ -27,7 +27,9 @@
 
 P1-04 的 `login_with_access` 接收独立的 SecretBytes 密钥，锁内签发，提交成功后返回含 SecretStr 的 SignedIn。拒绝仅返回 LoginOutcome，故障抛 LoginUnavailable。每次 Bearer 请求由后端选定 Action，调用 [authenticate](app/services/access.py) 验签并[查当前账户](app/repositories/access.py)。Identity 只能标识来人和用途，后续仍须判权。禁止序列化内部对象、记录密钥或令牌。无 Cookie 退出动作仅供相应分支，有 Cookie 须先走 CSRF。[真实库结果](../docs/TEST_PLAN.md#访问令牌验证)限服务层，未接部署密钥、HTTP、限流或刷新端点。
 
-P1-05 扩展同一 `login_with_access`。普通登录在用户锁内调用[首发服务](app/services/refresh.py)，把摘要、账号、新族号和起止时间交给[仓储](app/repositories/refresh.py)，登录审计同提交。受限返回的 `refresh_token` 为 None。只有确认成功后才允许把原文设置为 HttpOnly Cookie，禁止放入响应体。摘要冲突不覆盖，返回零行使登录回滚。[独立库实测](../docs/TEST_PLAN.md#刷新凭证首发验证)不含浏览器。后续轮转先锁用户再锁记录，按用户和族号限定重放处置。
+P1-05 扩展同一 `login_with_access`。普通登录在用户锁内调用[首发服务](app/services/refresh.py)，把摘要、账号、新族号和起止时间交给[仓储](app/repositories/refresh.py)，登录审计同提交。受限返回的 `refresh_token` 为 None。只有确认成功后才允许把原文设置为 HttpOnly Cookie，禁止放入响应体。摘要冲突不覆盖，返回零行使登录回滚。[独立库实测](../docs/TEST_PLAN.md#刷新凭证首发验证)不含浏览器。
+
+[P1-05、06 轮转](app/services/refresh.py)由未来的刷新端点在来源与 CSRF 检查后调用。传入会话工厂、SecretStr 凭证、SecretBytes 密钥、可信连接 IP 对象和明确观测的 UA。先锁用户再锁记录，确认提交后返回 Refreshed 或 Rejected，依赖故障抛 RefreshUnavailable。不得序列化凭证对象。重放时保留 rotated 历史，撤销同一用户同一族剩余凭证，与 [auth.refresh_replay 审计](../docs/adr/ADR-005-account-lifecycle-and-audit.md#刷新重放审计)同事务。[双连接验证](../docs/TEST_PLAN.md#刷新轮转与重放验证)已覆盖第五次错密竞争，改密、重置、禁用竞争待验。
 
 ## V1 目标职责
 
@@ -141,6 +143,8 @@ P8 开头按[分版本验证](../docs/TEST_PLAN.md#分版本验证)恢复本节�
 见 [DEVELOPMENT_PLAN](../docs/DEVELOPMENT_PLAN.md) 的 P0-02~P0-05、P1~P7。
 
 ## 变更记录
+
+- 2026-12-31 · V1.51 · 登记轮转服务调用前提、同族撤销和重放审计。
 
 - 2026-12-31 · V1.50 · 说明刷新凭证链首写入、冲突回滚及后续轮转范围。
 

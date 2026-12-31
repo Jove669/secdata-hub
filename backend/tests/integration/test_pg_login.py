@@ -1,10 +1,14 @@
-"""TC-AUTH-042～046、055、065、TC-LOG-013 的服务层部分。每例新建模式 B 独立库。"""
+"""TC-AUTH-006、007、031、042～046、054、055、061、065、067、TC-LOG-013 的服务层部分。
+
+每例新建模式 B 独立库。
+"""
 
 import asyncio
 import secrets
 from collections import Counter
 from datetime import timedelta
 from hashlib import sha256
+from ipaddress import ip_address
 from unittest.mock import AsyncMock, Mock
 from uuid import UUID
 
@@ -23,6 +27,7 @@ from app.services import access, audit, login, refresh
 from app.services.access import AccessError, Action, Identity, authenticate
 from app.services.audit import LoginOutcome
 from app.services.login import LoginUnavailable, Verified
+from app.services.refresh import Refreshed, RefreshUnavailable, Rejected
 from tests.conftest import requires_integration
 from tests.pg_identity import IdentityError, guard_pool
 from tests.pg_migration import check_schema
@@ -80,11 +85,11 @@ async def _prepare(db, secret):
                     ON users TO qa_app;
                 GRANT SELECT(id,user_id,family_id,token_hash,issued_at,expires_at,parent_id,
                              replaced_by_id,revoked_at,revoked_reason),
-                    INSERT(user_id,family_id,token_hash,issued_at,expires_at),
-                    UPDATE(revoked_at,revoked_reason)
+                    INSERT(user_id,family_id,token_hash,issued_at,expires_at,parent_id),
+                    UPDATE(revoked_at,revoked_reason,replaced_by_id)
                     ON refresh_tokens TO qa_app;
                 GRANT SELECT, INSERT
-                    (action,resource_type,resource_id,actor_id,actor_username,result,detail)
+                    (action,resource_type,resource_id,actor_id,actor_username,result,detail,ip_address,user_agent)
                     ON audit_logs TO qa_app;
             """)
 
@@ -148,7 +153,7 @@ async def _verify_access(conn):
             "last_login_at",
             "updated_at",
         },
-        "refresh_tokens": {"revoked_at", "revoked_reason"},
+        "refresh_tokens": {"revoked_at", "revoked_reason", "replaced_by_id"},
     }
     audit_fields = {
         "action",
@@ -158,6 +163,8 @@ async def _verify_access(conn):
         "actor_username",
         "result",
         "detail",
+        "ip_address",
+        "user_agent",
     }
     for table, col, read, add, change, other in rows:
         if (read, add, change, other) != (
@@ -165,7 +172,8 @@ async def _verify_access(conn):
             (table == "audit_logs" and col in audit_fields)
             or (
                 table == "refresh_tokens"
-                and col in {"user_id", "family_id", "token_hash", "issued_at", "expires_at"}
+                and col
+                in {"user_id", "family_id", "token_hash", "issued_at", "expires_at", "parent_id"}
             ),
             col in writes.get(table, set()),
             False,
@@ -642,3 +650,301 @@ async def test_ordinary_login_failure_never_delivers_refresh(
         expected[OTHER, None, None] += 1
         assert tokens == expected and user.last_login_at is not None
         assert logs == [("auth.login", "success", OTHER, OTHER, "other", None, None)]
+
+
+PEER = ip_address("2001:db8::64")
+
+
+async def _refresh(factory, key, token, *, ua=None, peer=PEER):
+    return await refresh.rotate(factory, token, secret=key, peer_ip=peer, user_agent=ua)
+
+
+async def _chain(factory, family):
+    # 不选择原文和摘要。另一用户故意使用相同的族号，单独复查它未被改写。
+    async with factory.begin() as session:
+        return (
+            await session.execute(
+                text("""
+            SELECT id,parent_id,replaced_by_id,revoked_reason,revoked_at,issued_at,expires_at
+            FROM refresh_tokens WHERE user_id=:uid AND family_id=:family
+            ORDER BY issued_at, id
+        """),
+                {"uid": OTHER, "family": family},
+            )
+        ).all()
+
+
+async def _replays(factory):
+    async with factory.begin() as session:
+        return (
+            await session.execute(
+                text("""
+            SELECT resource_type,resource_id,actor_id,actor_username,tenant_id,result,
+                   detail,ip_address,user_agent
+            FROM audit_logs WHERE action='auth.refresh_replay'
+        """)
+            )
+        ).all()
+
+
+async def _ordinary(factory, key):
+    signed = await login.login_with_access(factory, "other", RIGHT, secret=key)
+    return signed.refresh_token, await _initial_record(factory, signed.refresh_token)
+
+
+async def test_rotation_same_cookie_serializes(factory, access_key, monkeypatch):
+    original, family = await _ordinary(factory, access_key)
+    before = await _chain(factory, family)
+    alert = AsyncMock()
+    monkeypatch.setattr(refresh, "_alert", alert)
+    async with asyncio.TaskGroup() as tasks, factory.begin() as blocker:
+        await blocker.execute(text("SELECT id FROM users WHERE username='other' FOR UPDATE"))
+        attempts = [
+            tasks.create_task(
+                _refresh(factory, access_key, original, ua="private-marker\r\nChrome/123")
+            )
+            for _ in range(2)
+        ]
+        await _wait_for_locks(factory, 2)
+        # 两个调用都在等用户，凭证行此刻必须能被第三方直接锁住。
+        await blocker.execute(
+            text("SELECT id FROM refresh_tokens WHERE family_id=:f FOR UPDATE NOWAIT"),
+            {"f": family},
+        )
+        assert await _chain(factory, family) == before
+
+    results = [task.result() for task in attempts]
+    assert results.count(Rejected.REUSED) == 1
+    new = next(item for item in results if isinstance(item, Refreshed))
+    alert.assert_awaited_once_with("refresh_replay")
+    assert await authenticate(factory, new.access_token, access_key, Action.BUSINESS) == Identity(
+        OTHER, 1, False
+    )
+    first, last = await _chain(factory, family)
+    assert first.id == before[0].id and first.replaced_by_id == last.id
+    assert first.revoked_reason == "rotated" and first.revoked_at == last.issued_at
+    assert last.parent_id == first.id and last.replaced_by_id is None
+    assert last.revoked_reason == "reuse_detected" and last.revoked_at >= last.issued_at
+    assert last.expires_at - last.issued_at == timedelta(days=7)
+    assert await _refresh(factory, access_key, new.refresh_token) is Rejected.REVOKED
+    assert await _replays(factory) == [
+        (
+            "user",
+            OTHER,
+            None,
+            None,
+            None,
+            "failure",
+            {"reason": "REFRESH_TOKEN_REUSED", "family_id": str(family)},
+            PEER,
+            "other",
+        )
+    ]
+
+
+async def test_rotation_old_expired_history_and_scope(factory, access_key, monkeypatch):
+    # 给另一用户放入同族号的有效记录。另建一个同用户的独立族。
+    independent, another = await _ordinary(factory, access_key)
+    untouched = await _chain(factory, another)
+    old = SecretStr(secrets.token_urlsafe(32))
+    digest = sha256(old.get_secret_value().encode("ascii")).hexdigest()
+    async with factory.begin() as session:
+        await session.execute(
+            text("""
+            INSERT INTO refresh_tokens(user_id,family_id,token_hash,issued_at,expires_at)
+            VALUES (:uid,:family,:digest,now()-interval '14 days',now()-interval '7 days')
+        """),
+            {"uid": OTHER, "family": LIN, "digest": digest},
+        )
+        await session.execute(
+            text("""
+            UPDATE refresh_tokens SET revoked_reason='rotated',revoked_at=now()-interval '10 days'
+            WHERE token_hash=:digest
+        """),
+            {"digest": digest},
+        )
+    # 测试库已有 OTHER/LIN 和 LIN/LIN 两条未撤销记录。只应撤销前者。
+    prior = await _state(factory)
+    logger = Mock()
+    logger.aerror = AsyncMock(side_effect=OSError("private-marker"))
+    monkeypatch.setattr(refresh, "get_logger", lambda: logger)
+    for count in (1, 2):
+        assert await _refresh(factory, access_key, old) is Rejected.REUSED
+        assert len(await _replays(factory)) == count
+    logger.aerror.assert_awaited_with("refresh_replay")
+    assert all(row.user_agent == "absent" for row in await _replays(factory))
+    assert await _chain(factory, another) == untouched
+    assert [row.revoked_reason for row in await _chain(factory, LIN)] == [
+        "rotated",
+        "reuse_detected",
+    ]
+    remaining = (await _state(factory))[2]
+    assert {k: v for k, v in remaining.items() if k[0] == LIN} == {
+        k: v for k, v in prior[2].items() if k[0] == LIN
+    }
+    rotated = await _refresh(factory, access_key, independent)
+    assert isinstance(rotated, Refreshed)
+    assert isinstance(await _refresh(factory, access_key, rotated.refresh_token), Refreshed)
+    head, middle, tail = await _chain(factory, another)
+    assert (head.replaced_by_id, tail.parent_id) == (middle.id, middle.id)
+    assert (middle.parent_id, middle.replaced_by_id) == (head.id, tail.id)
+    assert tail.revoked_at is None and middle.revoked_reason == "rotated"
+    # 重放链首必须越过已轮转的中间记录撤销链尾，不能只检查直接后继。
+    assert await _refresh(factory, access_key, independent) is Rejected.REUSED
+    a, b, c = await _chain(factory, another)
+    assert a == head and b == middle
+    assert c.id == tail.id and c.revoked_reason == "reuse_detected" and c.revoked_at is not None
+    assert len(await _replays(factory)) == 3
+
+
+@pytest.mark.parametrize("rotate_first", [True, False])
+async def test_rotation_competes_with_fifth_failure(factory, access_key, monkeypatch, rotate_first):
+    token, family = await _ordinary(factory, access_key)
+    async with factory.begin() as prep:
+        await prep.execute(text("UPDATE users SET failed_login_count=4 WHERE username='other'"))
+    before = await _chain(factory, family)
+    module, name = (refresh, "mark_rotated") if rotate_first else (login.store, "revoke_on_lock")
+    write = getattr(module, name)
+    held, release = asyncio.Event(), asyncio.Event()
+
+    async def pause(*args, **kwargs):
+        await write(*args, **kwargs)
+        held.set()
+        await release.wait()
+
+    monkeypatch.setattr(module, name, pause)
+    async with asyncio.timeout(15), asyncio.TaskGroup() as tasks:
+
+        def rotate():
+            return tasks.create_task(_refresh(factory, access_key, token))
+
+        def lock():
+            return tasks.create_task(login.login(factory, "other", WRONG))
+
+        first = rotate() if rotate_first else lock()
+        await held.wait()
+        second = lock() if rotate_first else rotate()
+        await _wait_for_locks(factory, 1)
+        assert await _chain(factory, family) == before
+        release.set()
+    rotation, locking = (first, second) if rotate_first else (second, first)
+    # 第五次错密仍返回凭证错误，但必须已经锁定。下一次请求才返回账户锁定。
+    assert locking.result() is INVALID
+    logs = (await _state(factory, "other"))[1]
+    assert (
+        "user.lock",
+        "success",
+        OTHER,
+        None,
+        None,
+        None,
+        {"reason": "FAILED_LOGIN_LIMIT"},
+    ) in logs
+    assert ("auth.login", "failure", OTHER, None, None, None, {"reason": INVALID.value}) in logs
+    assert await login.login(factory, "other", RIGHT) is LOCKED
+    assert (await _state(factory, "other"))[0][:3] == ("locked", 5, 2)
+    chain = await _chain(factory, family)
+    if rotate_first:
+        signed = rotation.result()
+        assert isinstance(signed, Refreshed)
+        assert [row.revoked_reason for row in chain] == ["rotated", "account_locked"]
+        assert await _refresh(factory, access_key, signed.refresh_token) is Rejected.REVOKED
+        with pytest.raises(AccessError, match="^AUTH_TOKEN_REVOKED$"):
+            await authenticate(factory, signed.access_token, access_key, Action.BUSINESS)
+        assert await _refresh(factory, access_key, token) is Rejected.REUSED
+        assert len(await _replays(factory)) == 1
+        assert await _chain(factory, family) == chain
+    else:
+        assert rotation.result() is Rejected.REVOKED
+        assert [row.revoked_reason for row in chain] == ["account_locked"]
+        assert await _replays(factory) == []
+
+
+@pytest.mark.parametrize("stage", ["sign", "audit", "commit", "replay_commit"])
+async def test_rotation_failure_boundaries(factory, access_key, monkeypatch, stage):
+    token, family = await _ordinary(factory, access_key)
+    if stage in ("audit", "replay_commit"):
+        assert isinstance(await _refresh(factory, access_key, token), Refreshed)
+    before = await _chain(factory, family)
+    alert = AsyncMock()
+    monkeypatch.setattr(refresh, "_alert", alert)
+
+    async def fail_audit(session, **kwargs):
+        await session.execute(text("SELECT 1/0"))
+
+    def lost_ack(session):
+        raise SQLAlchemyError("private-marker")
+
+    if stage == "sign":
+        failure = Mock(side_effect=RuntimeError("private-marker"))
+        monkeypatch.setattr(refresh, "issue_access", failure)
+    elif stage == "audit":
+        failure = AsyncMock(side_effect=fail_audit)
+        monkeypatch.setattr(audit, "insert_refresh_failure", failure)
+    else:
+        event.listen(Session, "after_commit", lost_ack)
+    try:
+        with pytest.raises(RefreshUnavailable, match="^DEPENDENCY_UNAVAILABLE$"):
+            await _refresh(factory, access_key, token, ua="Mozilla/5.0 Firefox/120")
+    finally:
+        if stage in ("commit", "replay_commit"):
+            event.remove(Session, "after_commit", lost_ack)
+    alert.assert_awaited_once_with("refresh_unavailable")
+    after = await _chain(factory, family)
+    logs = (await _state(factory, "other"))[1]
+    if stage == "audit":
+        failure.assert_awaited_once()
+    if stage in ("audit", "sign"):
+        failure.assert_called_once()
+        assert before == after
+    if stage == "sign":
+        assert logs[1:] == [
+            (
+                "auth.refresh",
+                "failure",
+                OTHER,
+                None,
+                None,
+                None,
+                {"reason": "DEPENDENCY_UNAVAILABLE"},
+            )
+        ]
+    elif stage == "replay_commit":
+        assert len(logs) == 2 and logs[-1][0] == "auth.refresh_replay"
+        assert (await _replays(factory))[0].user_agent == "firefox"
+        assert after[-1].revoked_reason == "reuse_detected"
+    else:
+        assert len(logs) == 1
+        if stage == "commit":
+            assert [row.revoked_reason for row in after] == ["rotated", None]
+
+
+async def test_rotation_non_replay_denials(factory, access_key):
+    missing = SecretStr(secrets.token_urlsafe(32))
+    assert await _refresh(factory, access_key, missing) is Rejected.INVALID
+    for name, expected in (
+        ("lin", Rejected.REVOKED),
+        ("gone", Rejected.REVOKED),
+        ("off", Rejected.REVOKED),
+        ("other", Rejected.EXPIRED),
+    ):
+        raw = SecretStr(secrets.token_urlsafe(32))
+        digest = sha256(raw.get_secret_value().encode("ascii")).hexdigest()
+        async with factory.begin() as session:
+            await session.execute(
+                text("""
+                INSERT INTO refresh_tokens(user_id,token_hash,family_id,expires_at)
+                SELECT id,:digest,gen_random_uuid(),CASE WHEN username='other'
+                    THEN now() ELSE now()+interval '1 day' END FROM users WHERE username=:name
+            """),
+                {"digest": digest, "name": name},
+            )
+        before = await _state(factory)
+        assert await _refresh(factory, access_key, raw) is expected
+        assert await _state(factory) == before
+    original, family = await _ordinary(factory, access_key)
+    assert isinstance(await _refresh(factory, access_key, original), Refreshed)
+    prior = await _chain(factory, family)
+    with pytest.raises(RefreshUnavailable):
+        await _refresh(factory, access_key, original, peer=ip_address("fe80::1%private-marker"))
+    assert await _chain(factory, family) == prior and await _replays(factory) == []

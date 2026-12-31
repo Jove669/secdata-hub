@@ -1,6 +1,6 @@
 # frontend —— 管理界面
 
-> 文档版本：V1.19
+> 文档版本：V1.20
 > 文档状态：部分实现
 > 最后更新：2026-12-31
 > 上级索引：[README](../README.md)　｜　接口契约：[API_SPEC](../docs/API_SPEC.md)　｜　页面需求：[PRODUCT_PLAN §11](../docs/PRODUCT_PLAN.md)
@@ -61,7 +61,7 @@ Vue 3 + TypeScript + Element Plus + Pinia + Vite 的管理界面，覆盖计划�
 | L3 结果广播 | `src/auth/channel.ts` | `BroadcastChannel('secdata-hub:auth')`，广播 `{type:'refreshed', epoch, generation, accessToken, expiresAt}` 与 `{type:'logout', epoch, reason}` |
 | L4 降级 | 同 L2 文件 | 无 Web Locks → 意向广播 + `localStorage` 时间戳 + 40–120ms 抖动；两者均无 → 仅 L1 + 0–300ms 抖动，并 `console.warn` + 上报 |
 
-**[DEC-033](../docs/adr/ADR-001-refresh-single-flight.md) 仍待浏览器验证。** 登录、刷新、退出共用同源互斥。分别绑定请求发起账号、登录代次 epoch 和原租户。换号先终止旧代次，丢弃旧响应、广播和重放。每次发出前记录进行中，成功后锁内登记 generation 完成，持久共享标记不含身份、租户、令牌或摘要。后获锁者限时等待同代次广播。只有 Web Locks 或等待超时拿不到 access 时取消等待请求，要求重登，不再轮转。普通登录和刷新同时续发两枚 Cookie，受限登录和退出按各自路径清空。
+**[DEC-033](../docs/adr/ADR-001-refresh-single-flight.md) 仍待浏览器验证。** [后端并发验证](../docs/TEST_PLAN.md#刷新轮转与重放验证)表明两个请求带同一旧值时，后者会使前者刚得到的刷新凭证失效。即使前一个请求成功，也不能据此再次刷新。遇到 REUSED 终止会话，清空内存并提示重新登录。 登录、刷新、退出共用同源互斥。分别绑定请求发起账号、登录代次 epoch 和原租户。换号先终止旧代次，丢弃旧响应、广播和重放。每次发出前记录进行中，成功后锁内登记 generation 完成，持久共享标记不含身份、租户、令牌或摘要。后获锁者限时等待同代次广播。只有 Web Locks 或等待超时拿不到 access 时取消等待请求，要求重登，不再轮转。普通登录和刷新同时续发两枚 Cookie，受限登录和退出按各自路径清空。
 
 ### 失败处理
 
@@ -175,6 +175,8 @@ npx playwright test --headed         # 观察并发时序
 见 [DEVELOPMENT_PLAN](../docs/DEVELOPMENT_PLAN.md) P0-07 与各阶段的前端任务。
 
 ## 变更记录
+
+- 2026-12-31 · V1.20 · 区分后端严格重放实测与前端协调待验。
 
 - 2026-12-31 · V1.19 · 按 DEC-033 对齐换号、延迟广播与网络失败。
 

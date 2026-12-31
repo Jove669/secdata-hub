@@ -1,12 +1,18 @@
-"""登录审计。上层负责认证、核实目标和决定事务结果。"""
+"""登录与刷新审计。上层负责认证、核实目标和决定事务结果。"""
 
 from enum import Enum
+from ipaddress import IPv4Address, IPv6Address
 from uuid import UUID
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.repositories.audit import insert_account_lock, insert_login, lookup_username
+from app.repositories.audit import (
+    insert_account_lock,
+    insert_login,
+    insert_refresh_failure,
+    lookup_username,
+)
 
 
 class LoginOutcome(Enum):
@@ -64,3 +70,60 @@ async def record_account_lock(session: AsyncSession, user_id: UUID) -> None:
         await insert_account_lock(session, user_id)
     except SQLAlchemyError:
         raise AuditWriteError("锁定审计写入失败") from None
+
+
+def _agent_category(value: str | None) -> str:
+    # None 只表示入口已核实请求没有该头。任何外部文字都不能直接写入审计。
+    if value is None:
+        return "absent"
+    if type(value) is not str:
+        raise AuditWriteError("缺少可信请求上下文")
+    if len(value) <= 512 and value.isascii() and value.isprintable():
+        for marker, category in (
+            ("Edg/", "edge"),
+            ("Firefox/", "firefox"),
+            ("Chrome/", "chrome"),
+            ("Safari/", "safari"),
+        ):
+            if marker in value:
+                return category
+    return "other"
+
+
+async def record_replay(
+    session: AsyncSession,
+    *,
+    user_id: UUID,
+    family_id: UUID,
+    peer_ip: IPv4Address | IPv6Address,
+    user_agent: str | None,
+) -> None:
+    if (
+        not session.in_transaction()
+        or not session.is_active
+        or not isinstance(user_id, UUID)
+        or not isinstance(family_id, UUID)
+        or type(peer_ip) not in (IPv4Address, IPv6Address)
+        or (isinstance(peer_ip, IPv6Address) and peer_ip.scope_id is not None)
+    ):
+        raise AuditWriteError("重放审计缺少可信上下文")
+    try:
+        await insert_refresh_failure(
+            session,
+            user_id=user_id,
+            family_id=family_id,
+            ip=peer_ip,
+            agent=_agent_category(user_agent),
+        )
+    except SQLAlchemyError:
+        raise AuditWriteError("重放审计写入失败") from None
+
+
+async def record_refresh_outage(session: AsyncSession, user_id: UUID | None) -> None:
+    # 已确认业务事务回滚时单独留证，不能声称重放处置已生效。
+    if not session.in_transaction() or not session.is_active:
+        raise AuditWriteError("刷新故障审计需要有效事务")
+    try:
+        await insert_refresh_failure(session, user_id=user_id)
+    except SQLAlchemyError:
+        raise AuditWriteError("刷新故障审计写入失败") from None

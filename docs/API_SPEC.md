@@ -1,6 +1,6 @@
 # SecData Hub API 接口规范
 
-> 文档版本：V1.30
+> 文档版本：V1.31
 > 文档状态：部分实现
 > 最后更新：2026-12-31
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　数据结构：[DATA_MODEL.md](DATA_MODEL.md)
@@ -194,7 +194,7 @@
 
 ### 1.7 Cookie 与 CSRF（`DEC-007`）
 
-P1-04 已在服务内签发和验证 access，不写入 Cookie。[P1-05 首发服务](TEST_PLAN.md#刷新凭证首发验证)已为普通登录生成刷新凭证，尚未写入或清除浏览器 Cookie。下列义务在 HTTP 联调时验证。
+P1-04 已在服务内签发和验证 access，不写入 Cookie。[P1-05 首发服务](TEST_PLAN.md#刷新凭证首发验证)已为普通登录生成刷新凭证，[后端轮转与重放](TEST_PLAN.md#刷新轮转与重放验证)已用独立库验证。尚未写入或清除浏览器 Cookie。下列义务在 HTTP 联调时验证。
 
 | 凭证 | 传输方式 | 前端存储 | 说明 |
 |---|---|---|---|
@@ -316,7 +316,7 @@ Cache-Control: no-store
 | **已被轮转的旧 token 再次使用（重放）** | `REFRESH_TOKEN_REUSED` | 跳登录页 + 提示"会话异常，请重新登录" |
 | CSRF/Origin 失败 | `CSRF_TOKEN_INVALID` | 提示并刷新页面（可能跨站配置问题） |
 
-`REFRESH_TOKEN_REUSED` 必须同时：吊销已核验的 `(user_id, family_id)` 下全部尚未撤销的 token 并保留轮转历史、写 `audit_logs`（`auth.refresh_replay`）、记录 `ip_address` 与 `user_agent`。
+`REFRESH_TOKEN_REUSED` 必须同时：吊销已核验的 `(user_id, family_id)` 下全部尚未撤销的 token 并保留轮转历史、写 `audit_logs`（`auth.refresh_replay`）、记录 `ip_address` 与 `user_agent`。按 [DEC-034](adr/ADR-005-account-lifecycle-and-audit.md#刷新重放审计) 使用可信连接 IP 与过滤后的 UA 类别。命中 rotated 即使已过期或全族均已撤销也须审计。确认提交后告警并返回重放拒绝。审计不可用或提交结果不明时返回 503 `DEPENDENCY_UNAVAILABLE`，客户端不得自动重试。
 
 **服务端不设宽限窗口**（`DEC-010`）：旧 token 在轮转成功的那一刻就失效，紧邻的第二次使用同样触发 `REUSED`。这条契约把并发责任明确交给客户端——调用方必须保证同一份 Cookie 不会被两个请求同时使用（浏览器侧的同标签单飞与跨标签互斥见 [ADR-001](adr/ADR-001-refresh-single-flight.md)）。
 
@@ -896,6 +896,7 @@ Syslog 的 `delivered` 仅表示本地发送完成。`lastHttpStatus`、`httpSta
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-31 | V1.31 | 标注刷新服务返回值、重放审计前提与 HTTP 待验项。 |
 | 2026-12-31 | V1.30 | 限定刷新族归属，并明确 Cookie 同步续期、清除及结果未知时的客户端义务。 |
 | 2026-12-31 | V1.29 | 补充访问令牌服务与客户端联调边界。 |
 | 2026-12-31 | V1.28 | §1.7、§2.2 区分已测登录服务和待联调的 HTTP 契约。 |
