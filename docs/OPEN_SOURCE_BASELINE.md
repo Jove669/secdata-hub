@@ -1,8 +1,8 @@
 # 开源门面与初期规范化：实施方案与落地状态
 
-> 文档版本：V1.20
+> 文档版本：V1.21
 > 文档状态：部分实现
-> 最后更新：2026-12-30
+> 最后更新：2026-12-31
 > 上级索引：[INDEX.md](INDEX.md)　｜　定位：[PROJECT_CHARTER.md](PROJECT_CHARTER.md)　｜　版本记录：[CHANGELOG.md](../CHANGELOG.md) 0.2.0
 
 本文解决一个问题：**项目要在明年 3 月收工时能直接作为公开仓库展示，现在缺哪些"门面"和"规矩"，哪些必须现在补、哪些可以等模块开发时再补。**
@@ -115,7 +115,7 @@ remote: - 4 of 4 required status checks are expected.
 | `CHANGELOG.md` | 0.1.0（P0）/ 0.2.0（门面）/ Unreleased |
 | `.github/workflows/ci.yml` | backend（ruff + pytest，3.11/3.12/3.13 矩阵）· frontend（typecheck/format/build） |
 | `.github/ISSUE_TEMPLATE/{bug_report,feature_request}.yml` + `config.yml` | 结构化 issue，禁止空白 issue |
-| `.github/pull_request_template.md` | 阶段、数据/接口变化、验证输出、7 项自查 |
+| `.github/pull_request_template.md` | 阶段、调用方影响、数据/接口变化、正反例证据、7 项自查 |
 | `docs/CONVENTIONS.md` | 目录职责、文件/代码/DB/API/环境变量命名、分支与提交 |
 | `docs/OPEN_SOURCE_BASELINE.md` | 本文（方案 + 状态 + 手动清单） |
 | `scripts/check.sh` | 本地门禁，含本地隐私扫描；`--full` 额外跑前端构建 |
@@ -146,7 +146,7 @@ remote: - 4 of 4 required status checks are expected.
 
 **本地扫描范围**　自定义名单仅保存在本机。当前 CI 不执行 `check.sh` 的隐私或凭证扫描。缺少前端依赖时本地脚本会跳过前端检查，核对结果时须查看各项实际输出。
 
-**协作与备份**　开发会话按 [AGENTS.md §4.1](../AGENTS.md#41-方案与确认) 执行已授权的一轮。高风险任务至少安排一次独立子代理只读评审，技术冲突由至少两名子代理独立只读评审并讨论，主代理裁决。受限时明确说明并由主代理逐项自审。主代理整合后重跑检查，汇总结果，按[每轮备份](CONVENTIONS.md#43-每轮备份)核验暂存内容和远端工作分支。推送成功、CI 通过、人工验收分开记录。
+**协作与备份**　按 [AGENTS.md §0](../AGENTS.md#0-分工与职责) 分工和评审，按 [§4](../AGENTS.md#4-单个任务的工作流) 在授权内推进一轮。贡献者按[本地检查说明](../CONTRIBUTING.md#3-提交前必须通过)隔离运行目录。主代理复验关键行为和反例，按[每轮备份](CONVENTIONS.md#43-每轮备份)核验暂存内容和远端工作分支。推送成功、CI 通过、人工验收分开记录。
 
 **会话移交**　按[恢复规则](../AGENTS.md#11-会话恢复与交接)确认整合负责人、工作区差异和验证依据。临时检查点不得含秘密或进入提交，不能代替验收证据。
 
@@ -182,6 +182,7 @@ python -c "import tomllib;d=tomllib.load(open('pyproject.toml','rb'));print(d['p
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-31 | V1.21 | 对齐本地检查与 PR 证据要求，CI 运行范围不变。 |
 | 2026-12-30 | V1.20 | 补充移交时的整合职责和证据要求。 |
 | 2026-12-29 | V1.19 | 同步计划内任务授权、技术冲突评审和裁决职责。 |
 | 2026-12-27 | V1.18 | 登记按开发任务定位学习导读和检查证据的交接要求。 |
