@@ -1,6 +1,6 @@
 # P1 · 登录与刷新记录
 
-> 文档版本：V1.3
+> 文档版本：V1.4
 > 文档状态：部分实现
 > 最后更新：2026-12-31
 > 上级索引：[学习地图](../README.md)
@@ -94,7 +94,7 @@ def upgrade() -> None:
 
 ## 为什么第五次输错密码还要提交
 
-**P1-03 · 后端服务与 PostgreSQL · 已实测，HTTP 待联调**　[判定与事务](../../../backend/app/services/login.py#L51-L119) · [写入](../../../backend/app/repositories/login.py#L41-L66) · [并发测试](../../../backend/tests/integration/test_pg_login.py#L268) · [测试记录](../../TEST_PLAN.md#登录凭证与锁定验证)
+**P1-03 · 后端服务与 PostgreSQL · 已实测，HTTP 待联调**　[判定与事务](../../../backend/app/services/login.py#L59-L135) · [写入](../../../backend/app/repositories/login.py#L41-L66) · [并发测试](../../../backend/tests/integration/test_pg_login.py#L269) · [测试记录](../../TEST_PLAN.md#登录凭证与锁定验证)
 
 ### 先猜一次数据库里留下了什么
 
@@ -112,7 +112,7 @@ async with session.begin():
 
 ### 重点观看这次 return 回到哪里
 
-先看 [`_decide`](../../../backend/app/services/login.py#L64-L75) 的真实代码，下面只加教学注释。调用它之前，服务在线程内完成 Argon2id 核验，再锁住原用户行，检查状态、密码哈希与认证版本。这样做多读一次数据库，节省了持锁等待密码计算的时间。
+先看 [`_decide`](../../../backend/app/services/login.py#L72-L83) 的真实代码，下面只加教学注释。调用它之前，服务在线程内完成 Argon2id 核验，再锁住原用户行，检查状态、密码哈希与认证版本。这样做多读一次数据库，节省了持锁等待密码计算的时间。
 
 ```python
     # UTC 让本次锁定与撤销使用同一时刻。matched 是密码核验得到的布尔值。
@@ -139,7 +139,7 @@ async with session.begin():
     return LoginOutcome.INVALID_CREDENTIALS
 ```
 
-顺着 [`_attempt`](../../../backend/app/services/login.py#L94-L119) 看，`outcome = await _decide(...)` 接住结果。下一步 `record_login` 写入匿名失败。离开事务且提交确认后，调用者才拿到拒绝。锁定成功和登录失败可以同时成立，分别回答“系统完成了什么”和“来人是否通过核验”。
+顺着 [`_attempt`](../../../backend/app/services/login.py#L105-L135) 看，`outcome = await _decide(...)` 接住结果。下一步 `record_login` 写入匿名失败。离开事务且提交确认后，调用者才拿到拒绝。锁定成功和登录失败可以同时成立，分别回答“系统完成了什么”和“来人是否通过核验”。
 
 ### 用同一行数据检查三个分支
 
@@ -149,13 +149,85 @@ async with session.begin():
 | 两次错密同时等待 | 第一个提交 locked、5、版本 2，撤销两条。第二个等到锁后先看见 locked。共两条登录失败、一次系统锁定 | 一个错密、一个账号不可用，对应未来的 401、403 |
 | 第五次错密，写登录审计时数据库报错 | 回到 active、4、版本 1，刷新记录不变，先写的锁定审计也消失 | 服务不可用，对应未来的 503 |
 
-测试先用第三方事务挡住用户行，查到两个数据库会话都在等锁才放行。无需猜哪台设备先到。还有一种故障要单独看，提交已经发生但调用者没收到确认。这时不能凭异常断言回滚，更不能自动再记一次错密。[故障测试](../../../backend/tests/integration/test_pg_login.py#L343)在提交后注入异常，再开连接核对原记录。真实网络断开和浏览器响应仍待验。
+测试先用第三方事务挡住用户行，查到两个数据库会话都在等锁才放行。无需猜哪台设备先到。还有一种故障要单独看，提交已经发生但调用者没收到确认。这时不能凭异常断言回滚，更不能自动再记一次错密。[故障测试](../../../backend/tests/integration/test_pg_login.py#L344)在提交后注入异常，再开连接核对原记录。真实网络断开和浏览器响应仍待验。
 
 **思考题**　第二个请求发现版本从 1 变成 2。如果先比较版本，再看锁定状态，会给出什么错误结果？
 
 **参考答案**　它会走凭证过时分支，返回普通错密，对应 401。当前用户已经锁定，按契约应得到账号不可用，对应 403。应先判当前状态。若用户仍是 active、只是密码被重置，则旧核验结果不能放行，也不能给新密码加一次错误。
 
+## 密码正确为什么还不能查业务数据
+
+**P1-04 · 后端服务与 PostgreSQL · 签验与用途判断已实测，HTTP 待联调**　[登录签发](../../../backend/app/services/login.py#L115-L135) · [请求认证](../../../backend/app/services/access.py#L111-L142) · [真实库测试](../../../backend/tests/integration/test_pg_login.py#L390) · [实测记录](../../TEST_PLAN.md#访问令牌验证)
+
+### 从小林第一次登录说起
+
+小林输入了正确的初始密码。用户表里是 `active`、认证版本 1、`must_change_password=true`。测试把用户名、密码和独立测试密钥交给 `login_with_access`。服务在锁内确认这三个值，生成有效期 15 分钟的访问令牌，等登录和审计都提交后才返回。令牌里的 `purpose=password_change` 表示这次身份只供改密流程使用。
+
+你在 Vue 里可能先写 `if (mustChangePassword) router.push('/change-password')`。这能引导小林去改密。可是，假如另一个标签页仍停在事件列表，直接发来了查询请求呢？后端如果只检查签名和过期时间，小林就能查到业务数据，强制改密形同虚设。
+
+这里把标签页当作教学场景。实际测试直接调用后端服务，使用同一枚令牌，改变后端指定的动作。页面和 HTTP 路由还没有联调。
+
+### 先核对现在的账号，再判断这次能做什么
+
+```mermaid
+flowchart TD
+    A[已验签且未过期] --> B{账号仍可用且版本和用途一致吗}
+    B -- 否 --> C[拒绝旧令牌]
+    B -- 是 --> D{受限令牌请求业务操作吗}
+    D -- 是 --> E[拒绝本次操作并要求改密]
+    D -- 否 --> F[返回身份，按接口继续判权]
+```
+
+数据库查询失败时服务直接报不可用。每次多查一次库，换来锁定后下一次请求就能拒绝旧令牌。普通会话通过这一步，还要单独检查目标租户和操作权限。
+
+### 重点观看两个判断的顺序
+
+下面摘自 [access.py 的 authenticate](../../../backend/app/services/access.py#L129-L142)。`identity` 是验签后得到的身份，`state` 是本次从用户表读到的当前状态。签名保护的是签发时的内容，无法替代对当前状态的查询。
+
+```python
+    # 多行 if 的括号让条件可以换行。任意一项成立就进入拒绝分支。
+    if (
+        # 找不到账号或已软删除时返回 None。or 短路，后面不会读取空对象的属性。
+        state is None
+        # 只有 active 可用。已锁定和禁用都必须拒绝。
+        or state.status != "active"
+        # 令牌仍写着 1，库里若已经是 2，说明它属于已失效的版本。
+        or state.auth_version != identity.auth_version
+        # 用户表的改密要求必须与令牌用途一致，不能让旧令牌自动升级。
+        or state.must_change_password != identity.must_change_password
+    ):
+        # raise 类似 JS 的 throw，后面的动作判断不会继续。接口约定映射为 401。
+        raise AccessError("AUTH_TOKEN_REVOKED")
+    # action 由后端选择。isinstance 检查枚举类型，避免把前端字符串当成可信动作。
+    if not isinstance(action, Action) or (
+        # 对受限身份，只有集合内的三个动作能继续。
+        identity.must_change_password and action not in _RESTRICTED
+    ):
+        # 条件表达式类似 TS 的 condition ? a : b。受限用户查询业务时走第一项。
+        raise AccessError(
+            "PASSWORD_CHANGE_REQUIRED" if identity.must_change_password else "AUTHZ_FORBIDDEN"
+        )
+    # 返回身份给后续处理。这里没有授予任何租户角色。
+    return identity
+```
+
+### 用同一枚令牌检查结果
+
+| 只改变一个条件 | 服务实际返回或抛出 | 页面将来的处理 |
+|---|---|---|
+| 小林请求查看本人最小信息 | 返回改密标记为真的身份 | 只展示本人必要字段 |
+| 换成查询业务，账号仍正常 | `PASSWORD_CHANGE_REQUIRED` | 按 403 引导改密，不刷新 |
+| 仍查业务，账号已因连续五次错密被锁定 | `AUTH_TOKEN_REVOKED` | 按 401 清理旧会话，不刷新 |
+
+[受限用途测试](../../../backend/tests/integration/test_pg_login.py#L390-L414)还检查改密、无 Cookie 退出可通过用途判断，退出全部会话会被拒绝。测试读取前后数据库，确认这些判断没有改动账号、审计或刷新记录。有 Cookie 的退出仍需独立校验 CSRF。
+
+**思考题**　假设小林仍拿着受限令牌，用户表的改密标记已经变成 false，版本碰巧没变。他能直接查业务数据吗？
+
+**参考答案**　不能。第一组条件已经发现用途不一致，抛出 `AUTH_TOKEN_REVOKED`。这个[单测](../../../backend/tests/unit/test_access.py#L144)故意只改变标记，用来确认后端没有靠版本检查碰巧通过。真正的改密流程还须递增版本并重新登录，留到后续联验。
+
 ## 变更记录
+
+- 2026-12-31 · V1.4 · 用一枚受限令牌讲解失效与越界，更新登录代码位置。
 
 - 2026-12-31 · V1.3 · 用同一用户两次并发错密解释登录拒绝、锁定撤销和回滚。
 

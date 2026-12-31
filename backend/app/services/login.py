@@ -1,20 +1,21 @@
-"""P1-03 凭证判定与安全状态提交。没有 HTTP 入口，不签发凭证。"""
+"""凭证判定与安全状态提交。仅签发访问令牌，不创建刷新记录。"""
 
 import asyncio
 import logging
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import UUID
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from argon2.profiles import RFC_9106_LOW_MEMORY
-from pydantic import SecretStr
+from pydantic import SecretBytes, SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.logging import get_logger
 from app.repositories import login as store
+from app.services.access import Identity, issue_access
 from app.services.audit import AuditWriteError, LoginOutcome, record_account_lock, record_login
 
 _HASHER = PasswordHasher.from_parameters(RFC_9106_LOW_MEMORY)
@@ -27,6 +28,13 @@ class Verified:
     user_id: UUID
     auth_version: int
     must_change_password: bool
+
+
+@dataclass(frozen=True)
+class SignedIn(Verified):
+    """供后续登录响应使用。禁止把凭证放进日志或异常。"""
+
+    access_token: SecretStr = field(repr=False)
 
 
 class LoginUnavailable(RuntimeError):
@@ -76,7 +84,10 @@ async def _decide(
 
 
 async def _attempt(
-    factory: async_sessionmaker[AsyncSession], username: str, password: SecretStr
+    factory: async_sessionmaker[AsyncSession],
+    username: str,
+    password: SecretStr,
+    secret: SecretBytes | None,
 ) -> Verified | LoginOutcome:
     async with factory() as reader:
         snapshot = await store.read_account(reader, username)
@@ -101,6 +112,15 @@ async def _attempt(
             else:
                 target = current.id
                 outcome = await _decide(session, current, snapshot, matched)
+            result: Verified | LoginOutcome = outcome
+            if outcome is LoginOutcome.SUCCESS and current is not None:
+                # 在用户行锁内使用刚复核的状态签发。签发失败时登录时间与计数也须回滚。
+                args = (current.id, current.auth_version, current.must_change_password)
+                if secret is None:
+                    result = Verified(*args)
+                else:
+                    token = issue_access(Identity(*args), secret)
+                    result = SignedIn(*args, token)
             # 错密是已经判定的结果。这里抛异常会让计数和失败审计一起消失。
             await record_login(session, outcome=outcome, user_id=target)
         except AuditWriteError:
@@ -112,16 +132,18 @@ async def _attempt(
                 await record_login(audit, outcome=LoginOutcome.UNAVAILABLE, user_id=target)
             raise
 
-    if outcome is LoginOutcome.SUCCESS and current is not None:
-        return Verified(current.id, current.auth_version, current.must_change_password)
-    return outcome
+    # 不能提前返回。提交确认失败时不得将构造好的令牌交给上层。
+    return result
 
 
-async def login(
-    factory: async_sessionmaker[AsyncSession], username: str, password: SecretStr
+async def _login(
+    factory: async_sessionmaker[AsyncSession],
+    username: str,
+    password: SecretStr,
+    secret: SecretBytes | None,
 ) -> Verified | LoginOutcome:
     try:
-        result = await _attempt(factory, username, password)
+        result = await _attempt(factory, username, password, secret)
     except Exception:
         # 只告警固定事件，不把 SQL 参数、凭证或异常原文传给日志和调用方。
         with suppress(Exception):
@@ -135,3 +157,25 @@ async def login(
     with suppress(Exception):
         await get_logger().ainfo("login_processed")
     return result
+
+
+async def login(
+    factory: async_sessionmaker[AsyncSession], username: str, password: SecretStr
+) -> Verified | LoginOutcome:
+    """保留 P1-03 的纯凭证判定，不签发访问令牌。"""
+    return await _login(factory, username, password, None)
+
+
+async def login_with_access(
+    factory: async_sessionmaker[AsyncSession],
+    username: str,
+    password: SecretStr,
+    *,
+    secret: SecretBytes,
+) -> SignedIn | LoginOutcome:
+    if not isinstance(secret, SecretBytes):
+        raise LoginUnavailable("登录服务不可用")
+    result = await _login(factory, username, password, secret)
+    if isinstance(result, (SignedIn, LoginOutcome)):
+        return result
+    raise LoginUnavailable("登录服务不可用")

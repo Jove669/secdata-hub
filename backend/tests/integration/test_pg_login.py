@@ -1,4 +1,4 @@
-"""TC-AUTH-042～045、TC-LOG-013 的服务层部分。每例新建模式 B 独立库。"""
+"""TC-AUTH-042～046、055、TC-LOG-013 的服务层部分。每例新建模式 B 独立库。"""
 
 import asyncio
 import secrets
@@ -10,14 +10,15 @@ import pytest
 import pytest_asyncio
 from argon2 import PasswordHasher
 from argon2.profiles import RFC_9106_LOW_MEMORY
-from pydantic import SecretStr
+from pydantic import SecretBytes, SecretStr
 from sqlalchemy import event, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
-from app.services import audit, login
+from app.services import access, audit, login
+from app.services.access import AccessError, Action, Identity, authenticate
 from app.services.audit import LoginOutcome
 from app.services.login import LoginUnavailable, Verified
 from tests.conftest import requires_integration
@@ -361,3 +362,124 @@ async def test_bad_digest_not_counted(factory):
     user, logs, _ = await _state(factory, "broken")
     assert user == ("active", 0, 1, None, None)
     assert len(logs) == 1 and logs[0].detail == {"reason": "DEPENDENCY_UNAVAILABLE"}
+
+
+@pytest.fixture
+def access_key():
+    return SecretBytes(secrets.token_bytes(32))
+
+
+async def test_access_checks_current_version_each_request(factory, access_key):
+    result = await login.login_with_access(factory, "other", RIGHT, secret=access_key)
+    assert isinstance(result, login.SignedIn)
+    token = result.access_token
+    assert token.get_secret_value() not in repr(result)
+    assert await authenticate(factory, token, access_key, Action.BUSINESS) == Identity(
+        OTHER, 1, False
+    )
+    # 只改版本，不改令牌、用途或状态。缓存上次认证结果的实现会误放行。
+    async with factory.begin() as change:
+        await change.execute(text("UPDATE users SET auth_version=2 WHERE username='other'"))
+    with pytest.raises(AccessError, match="^AUTH_TOKEN_REVOKED$"):
+        await authenticate(factory, token, access_key, Action.BUSINESS)
+    user, logs, _ = await _state(factory, "other")
+    assert user.auth_version == 2 and user.last_login_at is not None
+    assert logs == [("auth.login", "success", OTHER, OTHER, "other", None, None)]
+
+
+async def test_password_change_scope_and_lock(factory, access_key):
+    _, _, tokens = await _state(factory)
+    result = await login.login_with_access(factory, "lin", RIGHT, secret=access_key)
+    assert isinstance(result, login.SignedIn)
+    before = await _state(factory)
+    assert before[2] == tokens
+    for action in (Action.ME, Action.CHANGE_PASSWORD, Action.LOGOUT_WITHOUT_COOKIE):
+        assert await authenticate(factory, result.access_token, access_key, action) == Identity(
+            LIN, 1, True
+        )
+    for action in (Action.BUSINESS, Action.LOGOUT_ALL):
+        with pytest.raises(AccessError, match="^PASSWORD_CHANGE_REQUIRED$"):
+            await authenticate(factory, result.access_token, access_key, action)
+    assert await _state(factory) == before
+    # 复用真实登录失败路径，确认第 5 次的提交让之前仍在时效内的令牌失效。
+    for _ in range(5):
+        assert await login.login_with_access(factory, "lin", WRONG, secret=access_key) is INVALID
+    with pytest.raises(AccessError, match="^AUTH_TOKEN_REVOKED$"):
+        await authenticate(factory, result.access_token, access_key, Action.ME)
+    with pytest.raises(AccessError, match="^AUTH_TOKEN_REVOKED$"):
+        await authenticate(factory, result.access_token, access_key, Action.BUSINESS)
+    user, _, _ = await _state(factory)
+    assert user[:3] == ("locked", 5, 2)
+
+
+async def test_signed_claims_cannot_override_account(factory, access_key):
+    async with factory.begin() as session:
+        ids = dict((await session.execute(text("SELECT username,id FROM users"))).all())
+    # 合成签名正确但与现态矛盾的令牌，隔离用途、停用与软删除各自的影响。
+    for name, restricted in [("other", True), ("lin", False), ("off", False), ("gone", False)]:
+        token = access.issue_access(Identity(ids[name], 1, restricted), access_key)
+        with pytest.raises(AccessError, match="^AUTH_TOKEN_REVOKED$"):
+            await authenticate(factory, token, access_key, Action.ME)
+
+
+async def test_access_query_failure_does_not_reuse_identity(factory, access_key, monkeypatch):
+    token = access.issue_access(Identity(OTHER, 1, False), access_key)
+    assert await authenticate(factory, token, access_key, Action.ME) == Identity(OTHER, 1, False)
+
+    async def fail(session, user_id):
+        await session.execute(text("SELECT 1/0"))
+
+    monkeypatch.setattr(access, "read_state", fail)
+    with pytest.raises(AccessError, match="^DEPENDENCY_UNAVAILABLE$"):
+        await authenticate(factory, token, access_key, Action.ME)
+    assert (await _state(factory))[1] == []
+
+
+@pytest.mark.parametrize("stage", ["sign", "audit", "commit"])
+async def test_no_token_on_failed_or_unconfirmed_login(factory, access_key, monkeypatch, stage):
+    before = await _state(factory)
+    sign = Mock(wraps=login.issue_access)
+    monkeypatch.setattr(login, "issue_access", sign)
+
+    async def reject(session, **kwargs):
+        await session.execute(text("SELECT 1/0"))
+
+    def lost_ack(session):
+        raise SQLAlchemyError("lost acknowledgement")
+
+    if stage == "sign":
+        sign.side_effect = AccessError("DEPENDENCY_UNAVAILABLE")
+    elif stage == "audit":
+        monkeypatch.setattr(audit, "insert_login", reject)
+    else:
+        event.listen(Session, "after_commit", lost_ack)
+    try:
+        with pytest.raises(LoginUnavailable):
+            await login.login_with_access(factory, "lin", RIGHT, secret=access_key)
+    finally:
+        if stage == "commit":
+            event.remove(Session, "after_commit", lost_ack)
+    sign.assert_called_once()
+    user, logs, tokens = await _state(factory)
+    assert tokens == before[2]
+    if stage == "commit":
+        assert user.failed_login_count == 0 and user.last_login_at is not None
+        assert logs == [("auth.login", "success", LIN, LIN, "lin", None, None)]
+    else:
+        assert user == before[0]
+        expected = (
+            []
+            if stage == "audit"
+            else [
+                (
+                    "auth.login",
+                    "failure",
+                    LIN,
+                    None,
+                    None,
+                    None,
+                    {"reason": "DEPENDENCY_UNAVAILABLE"},
+                )
+            ]
+        )
+        assert logs == expected

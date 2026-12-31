@@ -1,6 +1,6 @@
 # backend —— 管理 API
 
-> 文档版本：V1.48
+> 文档版本：V1.49
 > 文档状态：部分实现
 > 最后更新：2026-12-31
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
@@ -23,7 +23,9 @@
 
 [P1-15 登录审计](app/services/audit.py) 接收调用方的活动事务、内部判定结果和已定位账号编号。成功按编号读取用户名，拒绝不填操作人，未定位账号时目标也留空。[数据访问层](app/repositories/audit.py) 只追加并返回编号。调用方须在成功或预期拒绝时提交，写入错误须停止操作并回滚。已用[真实 PostgreSQL](../docs/TEST_PLAN.md#登录审计写入验证)验证提交前后及回滚。HTTP 错误映射与其他业务动作仍待接入。
 
-[P1-03 登录服务](app/services/login.py)接收会话工厂、用户名和 SecretStr。先读快照并释放连接，在线程内核验，再由[仓储](app/repositories/login.py)按原编号和用户名锁定未删除用户。先看状态，再比较哈希与版本。拒绝结果正常提交。仅返回内部判定，Verified 携带用户编号、认证版本和改密标记，不能作为授权凭证。接入签发时在同一锁内完成必要写入，提交确认后才可发送响应。[实测](../docs/TEST_PLAN.md#登录凭证与锁定验证)含并发、回滚及提交后异常，未接限流、令牌或 HTTP。
+[P1-03 登录服务](app/services/login.py)接收会话工厂、用户名和 SecretStr。先读快照并释放连接，在线程内核验，再由[仓储](app/repositories/login.py)按原编号和用户名锁定未删除用户。先看状态，再比较哈希与版本。拒绝结果正常提交。仅返回内部判定，Verified 携带用户编号、认证版本和改密标记，不能作为授权凭证。接入签发时在同一锁内完成必要写入，提交确认后才可发送响应。[实测](../docs/TEST_PLAN.md#登录凭证与锁定验证)含并发、回滚及提交后异常，该入口不发凭证。
+
+P1-04 的 `login_with_access` 接收独立的 SecretBytes 密钥，锁内签发，提交成功后返回含 SecretStr 的 SignedIn。拒绝仅返回 LoginOutcome，故障抛 LoginUnavailable。每次 Bearer 请求由后端选定 Action，调用 [authenticate](app/services/access.py) 验签并[查当前账户](app/repositories/access.py)。Identity 只能标识来人和用途，后续仍须判权。禁止序列化内部对象、记录密钥或令牌。无 Cookie 退出动作仅供相应分支，有 Cookie 须先走 CSRF。[真实库结果](../docs/TEST_PLAN.md#访问令牌验证)限服务层，未接部署密钥、HTTP、限流或刷新。
 
 ## V1 目标职责
 
@@ -137,6 +139,8 @@ P8 开头按[分版本验证](../docs/TEST_PLAN.md#分版本验证)恢复本节�
 见 [DEVELOPMENT_PLAN](../docs/DEVELOPMENT_PLAN.md) 的 P0-02~P0-05、P1~P7。
 
 ## 变更记录
+
+- 2026-12-31 · V1.49 · 登记 P1-04 签发、认证和受限操作边界。
 
 - 2026-12-31 · V1.48 · 说明登录服务的输入、锁序、拒绝提交和待验接口。
 
