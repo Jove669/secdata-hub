@@ -140,3 +140,9 @@ async def authenticate(
             "PASSWORD_CHANGE_REQUIRED" if identity.must_change_password else "AUTHZ_FORBIDDEN"
         )
     return identity
+
+
+def recheck_token(token: SecretStr, secret: SecretBytes, identity: Identity) -> None:
+    """调用方持锁复核账户，另验等待期间的令牌时效，不再借第二条数据库连接。"""
+    if _verify(token, secret) != identity:
+        raise AccessError("AUTH_TOKEN_REVOKED")

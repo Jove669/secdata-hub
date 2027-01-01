@@ -1,6 +1,6 @@
 # SecData Hub 测试规范与验收
 
-> 文档版本：V1.67
+> 文档版本：V1.68
 > 文档状态：部分实现
 > 最后更新：2027-01-01
 > 上级索引：[INDEX.md](INDEX.md)　｜　要求来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 14 章　｜　关键行为：[ARCHITECTURE.md](ARCHITECTURE.md) §5–6
@@ -85,7 +85,7 @@ P0.6-07 排至 P8 开头，按[验收记录模板](#真实环境验收记录模�
 | TC-AUTH-007 | 用已轮转的旧 refresh 再次刷新（**重放**） | 401 `REFRESH_TOKEN_REUSED`；仅撤销该用户该族的剩余记录，保留原有撤销证据；写 `auth.refresh_replay` 审计 | [服务部分，联验待办](#刷新轮转与重放验证) |
 | TC-AUTH-008 | 登出后使用该 refresh | 401 `REFRESH_TOKEN_REVOKED`，Cookie 被清除 | [服务已测，HTTP 待验](#登出撤销验证) |
 | TC-AUTH-009 | 登出后使用原 access token | 在 15 分钟窗口内**仍可用**（`DEC-006` 已知限制，断言"确实仍可用"以固化文档口径） | [服务已测，HTTP 待验](#登出撤销验证) |
-| TC-AUTH-010 | 改密后旧 refresh 刷新 | 401 `REFRESH_TOKEN_REVOKED`；`revoked_reason='password_change'` | ⬜ |
+| TC-AUTH-010 | 改密后旧 refresh 刷新 | 401 `REFRESH_TOKEN_REVOKED`；`revoked_reason='password_change'` | [服务已测，HTTP 待验](#本人改密验证) |
 | TC-AUTH-011 | 管理员禁用用户后其会话 | 该用户全部 refresh 撤销；已签发 access 至多 15 分钟内失效 | ⬜ |
 | TC-AUTH-012 | Cookie 属性 | `HttpOnly` 为真、`SameSite=Lax`、`Path=/api/v1/auth`、生产环境 `Secure` 为真、JS 读不到 refresh | ⬜ |
 | TC-AUTH-013 | `/auth/refresh` 缺 `X-CSRF-Token` | 403 `CSRF_TOKEN_INVALID` | ⬜ |
@@ -143,14 +143,14 @@ P1 已验证迁移与登录审计写入，登录接口、账户状态流转和�
 | TC-AUTH-044 | PG · 审计写入失败与业务回滚 | 必需审计失败返回 503，成功变更不提交且不发凭证。业务异常先回滚，独立失败审计可查，无虚假成功记录。存储离线只报告故障 | [服务已测，联调待验](#登录凭证与锁定验证) |
 | TC-AUTH-045 | PG · 创建及重置后的首次登录 | 200，仅签发 15 分钟受限 access，`mustChangePassword=true`。无新 refresh 行，清除遗留 Cookie，响应不含租户和角色 | [服务已测，联调待验](#登录凭证与锁定验证) |
 | TC-AUTH-046 | 单元 + PG · 受限用途白名单 | 本人最小信息、改密与退出可用。直接调业务接口和 logout-all 均为 403 `PASSWORD_CHANGE_REQUIRED`。仅有受限 Bearer 无法刷新，带 Cookie 退出缺 CSRF 返回 403，不能借 Bearer 绕过校验，不产生业务写入 | [服务已测，联调待验](#访问令牌验证) |
-| TC-AUTH-047 | PG · 错误旧密码、新旧相同、策略失败 | 分别为 401、400、400，无密码回显。哈希、版本和改密要求不变，失败有审计 | ⬜ |
-| TC-AUTH-048 | PG · 本人改密及并发改密 | 一次提交返回 204，清除标记、递增版本、撤销全部有效 refresh。旧 access 与下一次旧令牌提交均为 401，新密码重新登录才获普通会话 | ⬜ |
+| TC-AUTH-047 | PG · 错误旧密码、新旧相同、策略失败 | 分别为 401、400、400，无密码回显。哈希、版本和改密要求不变，失败有审计 | [服务已测，HTTP 待验](#本人改密验证) |
+| TC-AUTH-048 | PG · 本人改密及并发改密 | 一次提交返回 204，清除标记、递增版本、撤销全部有效 refresh。旧 access 与下一次旧令牌提交均为 401，新密码重新登录才获普通会话 | [服务已测，HTTP 待验](#本人改密验证) |
 | TC-AUTH-049 | PG · 管理员重置及旧会话复用 | 旧 access 返回 401 `AUTH_TOKEN_REVOKED`，有效 refresh 被撤销。新登录受限，锁定或禁用状态不会被重置绕过 | ⬜ |
 | TC-AUTH-050 | PG · 锁定、禁用、启用与解锁 | 锁定和禁用各使先前 access 从下一请求起失效。启用和解锁不回退版本、不恢复凭证、不清除改密要求 | ⬜ |
 | TC-AUTH-051 | 单元 + PG · 解锁权限与状态 | 普通成员及租户管理员 403，目标不存在 404，空原因、已解锁或禁用状态 400。授权平台管理员解锁 204，计数与时间清零，审计包含操作人、原因和目标 | ⬜ |
 | TC-AUTH-052 | PG · 并发解锁与最后管理员保护 | 同一目标解锁只成功一次，另一次 400。并发降级或禁用不能移除最后可用管理员，冲突为 409。最后管理员达到阈值照常锁定 | ⬜ |
 | TC-AUTH-053 | 受控演练 + PG · 无可用管理员 | 缺核验、复核或审计能力时拒绝恢复。满足 ADR-005 前提时只解锁指定账户，恢复记录可追溯，旧凭证仍失效，重新登录受原改密规则约束 | ⬜ |
-| TC-AUTH-054 | PG · 刷新与改密、重置、锁定或禁用竞争 | 分别控制两种提交顺序。刷新先提交时新旧凭证均不能跨越后续撤销，撤销先提交时不产生新会话。已轮转记录重放仍触发整族吊销与审计 | [服务部分，联验待办](#刷新轮转与重放验证) |
+| TC-AUTH-054 | PG · 刷新与改密、重置、锁定或禁用竞争 | 分别控制两种提交顺序。刷新先提交时新旧凭证均不能跨越后续撤销，撤销先提交时不产生新会话。已轮转记录重放仍触发整族吊销与审计 | [锁定](#刷新轮转与重放验证)、[改密](#本人改密验证)已测，重置与禁用待验 |
 | TC-AUTH-055 | 单元 + PG · 版本缺失、用途错配与查库失败 | 签名有效但缺版本、版本过旧或用途不符均为 401 `AUTH_TOKEN_REVOKED`。存储不可用为 503，禁止用缓存放行 | [服务已测，联调待验](#访问令牌验证) |
 | TC-AUTH-056 | PG · 移除、重复移除和旧 ID 修改 | 首次 204，核验移除人、时间及角色历史。列表、总数和权限排除该行，重复删除与修改旧 ID 均为 404，不影响另一租户 | ⬜ |
 | TC-AUTH-057 | PG · 重加与历史保护 | 缺少明确角色返回 400。合法重加生成新 ID，旧行不改，仅新角色生效。移除字段只填一项、移除时间早于创建均被数据库拒绝 | ⬜ |
@@ -165,6 +165,7 @@ P1 已验证迁移与登录审计写入，登录接口、账户状态流转和�
 | TC-AUTH-066 | Playwright Chromium · 只有 Web Locks、刷新时换号及跨七天续期 | 等待方拿不到结果时重登，查库只轮转一次。旧刷新响应不能覆盖新登录。第 6 天同时换两枚 Cookie，第 8 天仍可刷新和退出，退出和受限登录均清除两枚 | ⬜ |
 | TC-AUTH-067 | P1 · Pytest + PG · 轮转与重放服务 | 锁内复核、双向关联、重放按用户和族号隔离、锁定竞争、审计和确认异常 | 🟩 [刷新轮转与重放验证](#刷新轮转与重放验证) |
 | TC-AUTH-068 | P1 · Pytest + PG · 当前登录退出 | Cookie 优先、无 Cookie Bearer、幂等退出、轮转竞争、双审计与确认故障 | 🟩 [登出撤销验证](#登出撤销验证) |
+| TC-AUTH-069 | P1 · Pytest + PG · 本人改密服务 | 受限与普通会话、输入拒绝、并发改密、刷新竞争、旧凭证失效与事务故障 | 🟩 [本人改密验证](#本人改密验证) |
 
 ### 3.2 租户隔离负向测试 `TC-TEN`
 
@@ -443,7 +444,7 @@ TC-SEC-001 已通过进程内单测，其余待验。PG 表示隔离的真实 Po
 |---|---|---|---|
 | TC-SEC-001 | P0.6-06 · Pytest 单元 | 注入嵌套数组、混合大小写凭证键、异常文本及格式错误输入。JSON 与控制台输出、堆栈均无敏感标记，保留安全定位信息 | ✅ [日志字段过滤](#日志字段过滤验证) |
 | TC-SEC-002 | P1 · Pytest + PG | 登录、刷新、登出、认证失败与重放。仅成功签发响应含 access，refresh 仅在指定 Cookie，CSRF 按双提交契约传递。核对 no-store、严格轮转、数据库仅存 refresh 哈希 | ⬜ |
-| TC-SEC-003 | P1 · Pytest + PG | 创建用户、重置及本人改密，覆盖缺值、策略失败和重名。响应均无密码、哈希或片段。成功后验证带盐 Argon2id 哈希、重置撤销全部 refresh，失败不改原密码 | ⬜ |
+| TC-SEC-003 | P1 · Pytest + PG | 创建用户、重置及本人改密，覆盖缺值、策略失败和重名。响应均无密码、哈希或片段。成功后验证带盐 Argon2id 哈希、重置撤销全部 refresh，失败不改原密码 | [本人改密服务部分](#本人改密验证) |
 | TC-SEC-004 | P1 · Pytest + PG | 检查创建、重置、登录失败与重放审计，操作、结果和对象可追溯，不含输入、Cookie、令牌或凭证摘要 | ⬜ |
 | TC-SEC-005 | P1 起 · Pytest 接口 | 带合成敏感标记触发 400、401、403、404、500。错误和应用日志无框架输入、SQL、真实路径或堆栈原文，错误码与安全请求 ID 可用 | ⬜ |
 | TC-SEC-006 | P2 · Pytest + PG | HTTP 端点首次启用缺值、格式错、跨端点重复分别返回 400、400、409。库中只存唯一 SHA-256 摘要，设备、端点及写入响应均无原值、摘要或完整 URL | ⬜ |
@@ -1349,9 +1350,9 @@ $ python -m pytest -q
 2026-12-31 第 62 轮 P1-04。两名独立只读评审核对凭证和权限，交换依据后按 DEC-032 实施。单独确认并登记 PyJWT 2.x 后安装，D 盘项目虚拟环境核对为 2.15.1、MIT，pip check 通过。
 
 - **声明与时间**　[单测](../backend/tests/unit/test_access.py)使用临时密钥真实签验。普通与受限声明只含 sub、iat、exp、auth_version、purpose。第 899 秒通过，第 900 秒拒绝。缺少必要字段、布尔版本、未来签发、错误寿命、附带平台标记及错误密钥均拒绝。只改变改密标记，旧受限令牌从用途受限变为已失效。TC-AUTH-005 的 HTTP 响应与 TC-AUTH-018 的客户端篡改场景仍待联验。
-- **TC-AUTH-046**　[模式 B](../backend/tests/integration/test_pg_login.py#L418)用登录服务取得真实受限令牌。本人信息、改密、无 Cookie 退出可通过身份检查，业务与 logout-all 得到 PASSWORD_CHANGE_REQUIRED。独立连接对照账号、审计和刷新记录不变。五次错密实际锁定后，同一枚令牌访问本人或业务均得到 AUTH_TOKEN_REVOKED。
-- **TC-AUTH-055**　[普通令牌](../backend/tests/integration/test_pg_login.py#L400)先通过，再仅提交用户版本变化，下一次请求即被拒。另验禁用、软删除及用途双向不匹配。查库阶段注入 PostgreSQL 除零错误，得到 DEPENDENCY_UNAVAILABLE，不能用此前成功结果兜底。未演练真实断网。
-- **异常复验**　首次注入 PyJWT InvalidKeyError 时原异常直接传出，已单独映射为 DEPENDENCY_UNAVAILABLE。复验未查库且格式化异常无输入标记。另在[签发、审计和提交后](../backend/tests/integration/test_pg_login.py#L468)注入故障，均未交付令牌。签发故障回滚并独立记失败，审计故障整笔回滚。提交后异常保留原成功记录，不补写失败。
+- **TC-AUTH-046**　[模式 B](../backend/tests/integration/test_pg_login.py#L421)用登录服务取得真实受限令牌。本人信息、改密、无 Cookie 退出可通过身份检查，业务与 logout-all 得到 PASSWORD_CHANGE_REQUIRED。独立连接对照账号、审计和刷新记录不变。五次错密实际锁定后，同一枚令牌访问本人或业务均得到 AUTH_TOKEN_REVOKED。
+- **TC-AUTH-055**　[普通令牌](../backend/tests/integration/test_pg_login.py#L403)先通过，再仅提交用户版本变化，下一次请求即被拒。另验禁用、软删除及用途双向不匹配。查库阶段注入 PostgreSQL 除零错误，得到 DEPENDENCY_UNAVAILABLE，不能用此前成功结果兜底。未演练真实断网。
+- **异常复验**　首次注入 PyJWT InvalidKeyError 时原异常直接传出，已单独映射为 DEPENDENCY_UNAVAILABLE。复验未查库且格式化异常无输入标记。另在[签发、审计和提交后](../backend/tests/integration/test_pg_login.py#L471)注入故障，均未交付令牌。签发故障回滚并独立记失败，审计故障整笔回滚。提交后异常保留原成功记录，不补写失败。
 - **实测**　专项 `28 passed in 0.13s`。沿用上一节十套件命令与独立集成开关，按 CONTRIBUTING §3 单独分配临时目录与缓存。`r62-07e2ef9227` 得到 `105 passed in 237.99s`，含新增 7 项，临时目录剩余 0 项。`r62-eb09c99855` 的 `./scripts/check.sh --full` 通过，`480 passed, 108 deselected in 63.96s`。108 项中另跑上述 105 项，三项 PostgreSQL 与 Redis 联合探活留到 P8。Vite 保留大于 500 kB 的提示。
 - **限制**　服务内部错误码已验证。没有部署密钥、HTTP 端点、刷新签发、Cookie 来源与 CSRF 联调。未执行浏览器、密钥轮换和跨租户授权验收。通过身份检查不能代表具备资源权限。
 
@@ -1359,9 +1360,9 @@ $ python -m pytest -q
 
 **第 63 轮 · P1-05 · TC-AUTH-065**　[首发](../backend/app/services/refresh.py)由普通登录在用户锁内调用。[单测](../backend/tests/unit/test_refresh.py)核对 32 字节随机输入、摘要、七天 UTC 有效期、事务前置条件和敏感字段隐藏。独立 PostgreSQL 16 模式 B 使用受限应用连接，逐列核对读写授权。
 
-- [两次普通登录](../backend/tests/integration/test_pg_login.py#L537)分别用返回值计算 SHA-256 查库，同用户的两条首记录族号不同，均无前后指针或撤销标记。纯判定、错密及[受限登录](../backend/tests/integration/test_pg_login.py#L418)不新增。另一连接在[提交前后](../backend/tests/integration/test_pg_login.py#L559)分别看到原状态和同时可见的成功审计、刷新记录与登录时间。
-- [注入重复摘要](../backend/tests/integration/test_pg_login.py#L583)复现普通 INSERT 触发驱动异常，事件监听只记是否报错。`r63-55c94c7a13` 得到 `1 failed in 3.07s`。错误详情可能包含摘要，未验证服务端日志实际泄露。仅改为冲突时不写并要求恰好返回一行，`r63-75eed6b72b` 原例 `1 passed in 3.16s`。未触发驱动错误，原记录与失败计数不变，只生成一次随机值，补记依赖失败，不交付凭证。
-- [故障注入](../backend/tests/integration/test_pg_login.py#L617)在成功审计写入时触发 SQL 错误，整笔回滚。另在提交后注入确认异常，复查成功审计和新行都在，不追加失败。两例调用方均得到 LoginUnavailable，未模拟真实断网。
+- [两次普通登录](../backend/tests/integration/test_pg_login.py#L540)分别用返回值计算 SHA-256 查库，同用户的两条首记录族号不同，均无前后指针或撤销标记。纯判定、错密及[受限登录](../backend/tests/integration/test_pg_login.py#L421)不新增。另一连接在[提交前后](../backend/tests/integration/test_pg_login.py#L562)分别看到原状态和同时可见的成功审计、刷新记录与登录时间。
+- [注入重复摘要](../backend/tests/integration/test_pg_login.py#L586)复现普通 INSERT 触发驱动异常，事件监听只记是否报错。`r63-55c94c7a13` 得到 `1 failed in 3.07s`。错误详情可能包含摘要，未验证服务端日志实际泄露。仅改为冲突时不写并要求恰好返回一行，`r63-75eed6b72b` 原例 `1 passed in 3.16s`。未触发驱动错误，原记录与失败计数不变，只生成一次随机值，补记依赖失败，不交付凭证。
+- [故障注入](../backend/tests/integration/test_pg_login.py#L620)在成功审计写入时触发 SQL 错误，整笔回滚。另在提交后注入确认异常，复查成功审计和新行都在，不追加失败。两例调用方均得到 LoginUnavailable，未模拟真实断网。
 - **复验**　每次按 CONTRIBUTING §3 单独分配临时目录和缓存。设置 SECDATA_INTEGRATION=1 后执行 `python -m pytest -q -x --tb=short -m integration backend/tests/integration --ignore=backend/tests/integration/test_dependencies.py --pg-bin=.venv/pg16-tc002/pgsql/bin`。`r63-9dd0c7230f` 得到 `110 passed in 254.25s`，含新增 5 项，临时目录剩余 0 项。`r63-d840062d1a` 的 `./scripts/check.sh --full` 通过，`483 passed, 113 deselected in 63.52s`，含新增 3 项单测。113 项中另跑上述 110 项，三项 PostgreSQL 与 Redis 联合探活保留到 P8。Vite 仍提示分块大于 500 kB。
 - **待验**　[DEC-033](adr/ADR-001-refresh-single-flight.md) 已明确协调与同步续期要求。未实现轮转、重放整族处置、HTTP、Cookie、CSRF 和前端协调。TC-AUTH-054、066 与浏览器验收仍开放。
 
@@ -1369,24 +1370,36 @@ $ python -m pytest -q
 
 **第 64 轮 · P1-05、06 · TC-AUTH-067**　[轮转入口](../backend/app/services/refresh.py#L137)与[仓储](../backend/app/repositories/refresh.py)沿用模式 B 一次性 PostgreSQL 16。每次连接复核授权，补充前驱插入、后继更新、审计 IP 和 UA 列写入。以下均为服务结果，未发送 HTTP 请求。
 
-- **006、007、031 服务部分**　[两次使用相同凭证](../backend/tests/integration/test_pg_login.py#L695)时，确认两条连接均等待用户锁，第三方仍可用 NOWAIT 锁定凭证。放行后一次成功、一次 REUSED。查库确认同族双向指针、旧行 rotated、后继七天有效期和 reuse_detected。新 refresh 再用得到 REVOKED。普通访问令牌通过独立验签和查库，重放处置未改变认证版本。[静态检查](../backend/tests/unit/test_refresh.py)只覆盖后端应用 Python 和 deploy 根目录 yml、example 的宽限命名，结合代码复审和即时双请求测试判断。
-- **061、TC-SEC-004 服务部分**　[合成旧行](../backend/tests/integration/test_pg_login.py#L745)过期七天仍按 rotated 处理。先后两次重放均留匿名失败审计，普通日志故障不改变结果。同号另一用户、同用户其他登录保持原样。再沿独立族连续轮转两次，重放链首撤销链尾，历史指针与原因不变。审计只含已核验目标、族号、固定原因、可信 IP 和受控 UA 类别。未执行整族到期清理。
-- **054 锁定部分**　[控制两种顺序](../backend/tests/integration/test_pg_login.py#L801)，轮转先提交时，锁定撤销新凭证并使新 access 失效，旧值再用仍触发重放。锁定先提交时不新增行。首次专项 `r64-41dcc53806` 得到 `1 failed, 2 passed, 22 deselected`。测试误将第五次错密预期为 ACCOUNT_LOCKED。按 API §2.2 核对，实际为 AUTH_INVALID_CREDENTIALS，账号已锁，后续登录才返回 ACCOUNT_LOCKED。修正预期并加查两条审计和下一次登录，`r64-38e40e0e00` 得到 `9 passed, 22 deselected in 26.71s`。随后加强链尾与故障调用断言，完整复验见下。
-- **故障与拒绝**　[签发故障](../backend/tests/integration/test_pg_login.py#L864)使两端变更回滚，独立写入依赖失败。重放审计 SQL 错误使撤销回滚。轮转或重放提交后分别注入确认异常，原事务保留，不补写、不交付。[无效、过期、受限、软删除、禁用与异常来源](../backend/tests/integration/test_pg_login.py#L922)均未取得凭证。确认异常由 after_commit 模拟，未实际断网。两种日志格式在 CRITICAL 门槛下验证固定事件与异常脱敏。
+- **006、007、031 服务部分**　[两次使用相同凭证](../backend/tests/integration/test_pg_login.py#L698)时，确认两条连接均等待用户锁，第三方仍可用 NOWAIT 锁定凭证。放行后一次成功、一次 REUSED。查库确认同族双向指针、旧行 rotated、后继七天有效期和 reuse_detected。新 refresh 再用得到 REVOKED。普通访问令牌通过独立验签和查库，重放处置未改变认证版本。[静态检查](../backend/tests/unit/test_refresh.py)只覆盖后端应用 Python 和 deploy 根目录 yml、example 的宽限命名，结合代码复审和即时双请求测试判断。
+- **061、TC-SEC-004 服务部分**　[合成旧行](../backend/tests/integration/test_pg_login.py#L748)过期七天仍按 rotated 处理。先后两次重放均留匿名失败审计，普通日志故障不改变结果。同号另一用户、同用户其他登录保持原样。再沿独立族连续轮转两次，重放链首撤销链尾，历史指针与原因不变。审计只含已核验目标、族号、固定原因、可信 IP 和受控 UA 类别。未执行整族到期清理。
+- **054 锁定部分**　[控制两种顺序](../backend/tests/integration/test_pg_login.py#L804)，轮转先提交时，锁定撤销新凭证并使新 access 失效，旧值再用仍触发重放。锁定先提交时不新增行。首次专项 `r64-41dcc53806` 得到 `1 failed, 2 passed, 22 deselected`。测试误将第五次错密预期为 ACCOUNT_LOCKED。按 API §2.2 核对，实际为 AUTH_INVALID_CREDENTIALS，账号已锁，后续登录才返回 ACCOUNT_LOCKED。修正预期并加查两条审计和下一次登录，`r64-38e40e0e00` 得到 `9 passed, 22 deselected in 26.71s`。随后加强链尾与故障调用断言，完整复验见下。
+- **故障与拒绝**　[签发故障](../backend/tests/integration/test_pg_login.py#L867)使两端变更回滚，独立写入依赖失败。重放审计 SQL 错误使撤销回滚。轮转或重放提交后分别注入确认异常，原事务保留，不补写、不交付。[无效、过期、受限、软删除、禁用与异常来源](../backend/tests/integration/test_pg_login.py#L925)均未取得凭证。确认异常由 after_commit 模拟，未实际断网。两种日志格式在 CRITICAL 门槛下验证固定事件与异常脱敏。
 - **最终代码复验**　按 CONTRIBUTING §3 分配独立临时目录与缓存。单测专项 `14 passed in 0.17s`。沿用上一节 PostgreSQL 命令，`r64-0cbfe6dd30` 得到 `119 passed in 273.80s`，新增 9 项，临时目录剩余 0 项。`r64-769be677c4` 的 `./scripts/check.sh --full` 通过，`494 passed, 122 deselected in 63.47s`，新增 11 项单测。122 项中 119 项另跑，3 项 PostgreSQL 与 Redis 联合探活留到 P8。Vite 提示存在大于 500 kB 的分块。
-- **未验**　改密、重置、禁用与刷新竞争，登出撤销、真实代理下来源可信性、HTTP、Cookie、CSRF、跨标签与生产告警送达。
+- **第 64 轮当时未验**　改密、重置、禁用与刷新竞争，登出撤销、真实代理下来源可信性、HTTP、Cookie、CSRF、跨标签与生产告警送达。
 
 #### 登出撤销验证
 
 **第 65 轮 · P1-05 · TC-AUTH-068**　[退出入口](../backend/app/services/logout.py#L94)使用服务端校验结果。[DEC-035](adr/ADR-005-account-lifecycle-and-audit.md#当前登录退出) 区分退出结果和重放处置。使用模式 B 的一次性 PostgreSQL 16 及独立连接，未发送 HTTP 请求。
 
-- **008、009 服务部分**　[当前退出](../backend/tests/integration/test_pg_login.py#L983)后原 refresh 得到 REVOKED，另一登录仍能刷新。原 access 继续通过验签与查库，未等待 15 分钟。重复退出不改原撤销时间。[双请求同时退出](../backend/tests/integration/test_pg_login.py#L1218)验证两条连接等待用户锁，最终仅一次撤销，两次审计，无重放。
-- **046 服务部分**　[普通及受限 Bearer](../backend/tests/integration/test_pg_login.py#L1010)无 Cookie 退出均不撤销刷新记录。空 Cookie 仍须检查来源和 CSRF，任一拒绝时即使同时带有效 Bearer 也不改会话。过期或未认证身份不冒充操作人。[等锁期间版本变化](../backend/tests/integration/test_pg_login.py#L1046)时按匿名无变化记录。
-- **历史与竞争**　[非轮转过期行](../backend/tests/integration/test_pg_login.py#L1057)不变，已过期的 rotated 仍撤销同用户同族余项，其他用户同族号记录保持原样。[两种锁序](../backend/tests/integration/test_pg_login.py#L1101)均查到另一连接等待。退出先提交则刷新被拒，无后继。刷新先提交则原行保持 rotated，后继标为 reuse_detected，双向指针不变，重放和退出审计同提交。退出完成均返回 None。
-- **事务故障**　[注入 SQL 错误](../backend/tests/integration/test_pg_login.py#L1149)验证业务失败回滚后独立记失败。退出审计、重放审计、重放后第二条审计分别失败均回滚。提交后用 after_commit 注入确认异常，另一连接仍能查到两条记录和实际撤销，不补写或重试。未真实断网。
-- **评审复验**　[短测试密钥](../backend/tests/integration/test_pg_login.py#L1206)使 Bearer 核验在退出事务前失败。审计库可用却缺少失败记录，`r65-0ef078923d` 得到 `1 failed, 42 deselected in 3.03s`。仅在确认退出事务尚未启动的分支补记匿名失败，原例 `r65-d52e4fa7e0` 得到 `1 passed, 42 deselected in 2.93s`。日志测试首次误命中回溯内测试源码的标记字面量，改由变量传入，保留对日志与完整格式化异常的检查。未观察到运行日志泄露。
+- **008、009 服务部分**　[当前退出](../backend/tests/integration/test_pg_login.py#L986)后原 refresh 得到 REVOKED，另一登录仍能刷新。原 access 继续通过验签与查库，未等待 15 分钟。重复退出不改原撤销时间。[双请求同时退出](../backend/tests/integration/test_pg_login.py#L1221)验证两条连接等待用户锁，最终仅一次撤销，两次审计，无重放。
+- **046 服务部分**　[普通及受限 Bearer](../backend/tests/integration/test_pg_login.py#L1013)无 Cookie 退出均不撤销刷新记录。空 Cookie 仍须检查来源和 CSRF，任一拒绝时即使同时带有效 Bearer 也不改会话。过期或未认证身份不冒充操作人。[等锁期间版本变化](../backend/tests/integration/test_pg_login.py#L1049)时按匿名无变化记录。
+- **历史与竞争**　[非轮转过期行](../backend/tests/integration/test_pg_login.py#L1060)不变，已过期的 rotated 仍撤销同用户同族余项，其他用户同族号记录保持原样。[两种锁序](../backend/tests/integration/test_pg_login.py#L1104)均查到另一连接等待。退出先提交则刷新被拒，无后继。刷新先提交则原行保持 rotated，后继标为 reuse_detected，双向指针不变，重放和退出审计同提交。退出完成均返回 None。
+- **事务故障**　[注入 SQL 错误](../backend/tests/integration/test_pg_login.py#L1152)验证业务失败回滚后独立记失败。退出审计、重放审计、重放后第二条审计分别失败均回滚。提交后用 after_commit 注入确认异常，另一连接仍能查到两条记录和实际撤销，不补写或重试。未真实断网。
+- **评审复验**　[短测试密钥](../backend/tests/integration/test_pg_login.py#L1209)使 Bearer 核验在退出事务前失败。审计库可用却缺少失败记录，`r65-0ef078923d` 得到 `1 failed, 42 deselected in 3.03s`。仅在确认退出事务尚未启动的分支补记匿名失败，原例 `r65-d52e4fa7e0` 得到 `1 passed, 42 deselected in 2.93s`。日志测试首次误命中回溯内测试源码的标记字面量，改由变量传入，保留对日志与完整格式化异常的检查。未观察到运行日志泄露。
 - **完整复验**　各次按 CONTRIBUTING §3 独立分配临时目录和缓存。专项单测 `25 passed in 0.17s`。沿用[首发验证](#刷新凭证首发验证)的命令与集成开关，`r65-3b1ca6621b` 得到 `132 passed in 318.36s`，新增 13 项，临时目录剩余 0 项。`r65-489c485762` 的 `./scripts/check.sh --full` 通过，`505 passed, 135 deselected in 62.46s`，新增 11 项单测。135 项中 132 项另跑，3 项 PostgreSQL 与 Redis 联合探活留到 P8。Vite 提示存在大于 500 kB 的分块。
 - **边界**　未验真实来源、CSRF 双提交、代理可信性、HTTP 状态与 Cookie 清除、跨标签退出。退出所有设备留到 P1-14。
+
+#### 本人改密验证
+
+**第 66 轮 · P1-07 · TC-AUTH-069**　[本人改密服务](../backend/app/services/password_change.py#L138)按 [DEC-036](adr/ADR-005-account-lifecycle-and-audit.md#本人改密与登录计数)执行。模式 B 一次性 PostgreSQL 16 的测试应用角色新增 users.password_hash、must_change_password 两列更新权并核对授权范围。无表结构变更。
+
+- **010、048、SEC-003 服务部分**　[普通和受限账户](../backend/tests/integration/test_pg_login.py#L1295)改密后独立查库，核验带盐 Argon2id 参数和新值，版本从 1 到 2，清除改密标记，保留四次登录失败及原登录时间。普通账户两族的旧 refresh 均被拒，轮转历史与其他用户记录保留。旧 access 认证和再次提交均为 AUTH_TOKEN_REVOKED。新密码重新登录才得到普通会话。旧密码随后登录失败。
+- **047、048**　[拒绝用例](../backend/tests/integration/test_pg_login.py#L1350)核对缺值、相同值、非法字符、弱密码与错误旧密码的结果、审计和原账户状态。缺令牌或无效令牌无操作人。[两次改密](../backend/tests/integration/test_pg_login.py#L1378)确认两条连接都在等锁后放行，只有一个新密码可用。[只改原哈希](../backend/tests/integration/test_pg_login.py#L1511)不动版本也能阻止过时提交。
+- **054**　[刷新竞争](../backend/tests/integration/test_pg_login.py#L1406)控制两种提交顺序，核实锁等待和提交前不可见。刷新先提交则后继也撤销，重放旧记录仍触发审计并保留指针。改密先提交则刷新被拒，不生成后继。
+- **事务与审计**　[故障用例](../backend/tests/integration/test_pg_login.py#L1460)中撤销失败明确回滚后另记失败，改密审计失败时整笔回滚。损坏哈希和密钥配置故障不改账户。after_commit 注入确认异常后仍能查到新状态及成功审计，不补记或重试。未模拟真实断网。
+- **评审复验**　用一次性随机哈希和孤立代理码调用验证库，`r66-9abe12084f` 复现 UnicodeEncodeError。改为先识别无法编码的旧值，按 VALIDATION_ERROR 处理，保留历史短密码。[单测](../backend/tests/unit/test_password_change.py)使用明确合规的相同新旧值，核对随机盐、空格、锁内过期、单字段变化、取消、审计和日志。专项 `17 passed in 0.35s`。补例后独立库专项 `r66-836f66ce1b` 得到 `12 passed, 44 deselected in 40.15s`，临时目录剩余 0 项。
+- **完整复验**　按 CONTRIBUTING §3 隔离每次临时目录与缓存，沿用[首发验证](#刷新凭证首发验证)命令。`r66-bc9e6956cc` 运行 `./scripts/check.sh --full` 通过，`522 passed, 147 deselected in 71.30s`，新增 17 项单测。Vite 提示有分块超过 500 kB。单独运行真实数据库回归，`r66-fb726caecb` 得到 `144 passed in 378.99s`，新增 12 项，临时目录剩余 0 项。3 项 PostgreSQL 与 Redis 联合探活留到 P8。
+- **待验**　管理员操作、HTTP 状态码与响应脱敏、限流、来源与 CSRF、Cookie 清除、跨标签和浏览器。此处只核对服务返回值与数据库结果。
 
 ### 8.2 前端（P1-21 计划，Playwright + Chromium）
 
@@ -1657,6 +1670,7 @@ python -m pytest -p no:cacheprovider -q -x --tb=short -m integration backend/tes
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2027-01-01 | V1.68 | 登记本人改密的输入、失效、竞争、审计和提交故障验证。 |
 | 2027-01-01 | V1.67 | 登记当前登录退出服务、竞争、回滚与签验配置异常复验。 |
 | 2026-12-31 | V1.66 | 登记轮转与严格重放服务的并发、审计、确认异常及待验边界。 |
 | 2026-12-31 | V1.65 | 登记普通登录首发与冲突复验，补充同租户换号、仅有锁与双 Cookie 续期用例。 |

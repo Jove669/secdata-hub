@@ -1,6 +1,6 @@
 # backend —— 管理 API
 
-> 文档版本：V1.52
+> 文档版本：V1.53
 > 文档状态：部分实现
 > 最后更新：2027-01-01
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
@@ -29,7 +29,9 @@ P1-04 的 `login_with_access` 接收独立的 SecretBytes 密钥，锁内签发�
 
 P1-05 扩展同一 `login_with_access`。普通登录在用户锁内调用[首发服务](app/services/refresh.py)，把摘要、账号、新族号和起止时间交给[仓储](app/repositories/refresh.py)，登录审计同提交。受限返回的 `refresh_token` 为 None。只有确认成功后才允许把原文设置为 HttpOnly Cookie，禁止放入响应体。摘要冲突不覆盖，返回零行使登录回滚。[独立库实测](../docs/TEST_PLAN.md#刷新凭证首发验证)不含浏览器。
 
-[P1-05、06 轮转](app/services/refresh.py)由未来的刷新端点在来源与 CSRF 检查后调用。传入会话工厂、SecretStr 凭证、SecretBytes 密钥、可信连接 IP 对象和明确观测的 UA。先锁用户再锁记录，确认提交后返回 Refreshed 或 Rejected，依赖故障抛 RefreshUnavailable。不得序列化凭证对象。重放时保留 rotated 历史，撤销同一用户同一族剩余凭证，与 [auth.refresh_replay 审计](../docs/adr/ADR-005-account-lifecycle-and-audit.md#刷新重放审计)同事务。[双连接验证](../docs/TEST_PLAN.md#刷新轮转与重放验证)已覆盖第五次错密竞争，改密、重置、禁用竞争待验。
+[P1-05、06 轮转](app/services/refresh.py)由未来的刷新端点在来源与 CSRF 检查后调用。传入会话工厂、SecretStr 凭证、SecretBytes 密钥、可信连接 IP 对象和明确观测的 UA。先锁用户再锁记录，确认提交后返回 Refreshed 或 Rejected，依赖故障抛 RefreshUnavailable。不得序列化凭证对象。重放时保留 rotated 历史，撤销同一用户同一族剩余凭证，与 [auth.refresh_replay 审计](../docs/adr/ADR-005-account-lifecycle-and-audit.md#刷新重放审计)同事务。[双连接验证](../docs/TEST_PLAN.md#刷新轮转与重放验证)已覆盖第五次错密竞争，本人改密竞争也已验证，重置和禁用待验。
+
+[P1-07 本人改密](app/services/password_change.py)由未来的 /auth/change-password 调用。传入会话工厂、Bearer 和新旧密码（SecretStr）、服务端签验密钥（SecretBytes）。身份只取自令牌。释放读连接后在线程里核验旧值和计算新哈希，持用户锁重查令牌和快照。成功提交后返回 None，要求重新登录。失败抛固定码 PasswordChangeError，依赖失败不得自动重试。见[并发与回滚实测](../docs/TEST_PLAN.md#本人改密验证)。
 
 [P1-05 退出当前登录](app/services/logout.py)使用 None 表示没有 refresh Cookie。空值仍走 Cookie 分支。来源和双提交结果只能由服务端入口计算，缺一即拒绝。入口还须提供可信连接 IP 与明确观测的 UA。无 Cookie 只核验退出用途的 Bearer，不撤销数据库凭证。退出完成返回 None，失败抛带固定码的 LogoutError。提交确认前不得向客户端报告成功。普通退出不变更认证版本。[真实库测试](../docs/TEST_PLAN.md#登出撤销验证)已覆盖轮转竞争、重复退出和双审计回滚。HTTP、Cookie 清除、CSRF 和退出所有设备尚未联验。
 
@@ -145,6 +147,8 @@ P8 开头按[分版本验证](../docs/TEST_PLAN.md#分版本验证)恢复本节�
 见 [DEVELOPMENT_PLAN](../docs/DEVELOPMENT_PLAN.md) 的 P0-02~P0-05、P1~P7。
 
 ## 变更记录
+
+- 2027-01-01 · V1.53 · 说明改密调用方、持锁复核、错误与事务边界。
 
 - 2027-01-01 · V1.52 · 说明当前登录退出服务的调用前提、失败和并发边界。
 

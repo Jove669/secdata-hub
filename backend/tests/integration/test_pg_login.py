@@ -1,6 +1,6 @@
 """TC-AUTH-006、007、031、042～046、054、055、061、065、067、TC-LOG-013 的服务层部分。
 
-含当前登录退出 TC-AUTH-068，每例新建模式 B 独立库。
+含退出 TC-AUTH-068、本人改密 TC-AUTH-069，每例新建模式 B 独立库。
 """
 
 import asyncio
@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
-from app.services import access, audit, login, logout, refresh
+from app.services import access, audit, login, logout, password_change, refresh
 from app.services.access import AccessError, Action, Identity, authenticate
 from app.services.audit import LoginOutcome
 from app.services.login import LoginUnavailable, Verified
@@ -81,7 +81,8 @@ async def _prepare(db, secret):
             await conn.execute("""
                 GRANT SELECT(id,username,password_hash,must_change_password,auth_version,status,
                     failed_login_count,deleted_at,locked_at,last_login_at),
-                    UPDATE(failed_login_count,locked_at,status,auth_version,last_login_at,updated_at)
+                    UPDATE(failed_login_count,locked_at,status,auth_version,last_login_at,updated_at,
+                           password_hash,must_change_password)
                     ON users TO qa_app;
                 GRANT SELECT(id,user_id,family_id,token_hash,issued_at,expires_at,parent_id,
                              replaced_by_id,revoked_at,revoked_reason),
@@ -146,6 +147,8 @@ async def _verify_access(conn):
     }
     writes = {
         "users": {
+            "password_hash",
+            "must_change_password",
             "failed_login_count",
             "locked_at",
             "status",
@@ -1231,3 +1234,295 @@ async def test_concurrent_logouts(factory, access_key):
     assert _logged("CURRENT_REVOKED", OTHER, OTHER, "other") in records
     assert _logged("NO_CHANGE", OTHER) in records
     assert await _replays(factory) == []
+
+
+def _new_password():
+    # 随机部分本身并不保证涵盖三类字符。
+    return SecretStr("Aa7!" + secrets.token_urlsafe(24))
+
+
+async def _change(factory, key, token, new, old=RIGHT):
+    return await password_change.change_password(
+        factory, token=token, secret=key, old_password=old, new_password=new
+    )
+
+
+async def _credentials(factory, uid=OTHER):
+    async with factory.begin() as check:
+        row = (
+            await check.execute(
+                text("""
+            SELECT password_hash,must_change_password,auth_version,failed_login_count,
+                   last_login_at,status FROM users WHERE id=:uid
+        """),
+                {"uid": uid},
+            )
+        ).one()
+    # 断言失败也不能将哈希放进 pytest 输出。
+    return (SecretStr(row.password_hash), *row[1:])
+
+
+async def _changes(factory):
+    async with factory.begin() as check:
+        return (
+            await check.execute(
+                text("""
+            SELECT resource_id,actor_id,actor_username,result,detail,resource_type,tenant_id
+            FROM audit_logs WHERE action='auth.change_password' ORDER BY created_at
+        """)
+            )
+        ).all()
+
+
+def _change_log(reason, uid=OTHER, actor="other"):
+    return (
+        uid,
+        uid if actor is not None else None,
+        actor,
+        "success" if reason == "PASSWORD_CHANGED" else "failure",
+        {"reason": reason},
+        "user",
+        None,
+    )
+
+
+async def _expect_invalid_access(factory, key, token):
+    with pytest.raises(AccessError, match="^AUTH_TOKEN_REVOKED$"):
+        await authenticate(factory, token, key, Action.ME)
+
+
+@pytest.mark.parametrize("name,uid", [("lin", LIN), ("other", OTHER)])
+async def test_personal_change_all_sessions(factory, access_key, name, uid):
+    signed = await login.login_with_access(factory, name, RIGHT, secret=access_key)
+    if uid == OTHER:
+        # 先形成轮转历史，再创建另一登录族。两台设备都有有效凭证。
+        rotated = await _refresh(factory, access_key, signed.refresh_token)
+        second, family = await _ordinary(factory, access_key)
+    async with factory.begin() as prep:
+        await prep.execute(
+            text("UPDATE users SET failed_login_count=4 WHERE id=:uid"), {"uid": uid}
+        )
+    before = await _credentials(factory, uid)
+    assert before[1] is (uid == LIN)
+    original = (await _state(factory))[2]
+    new = _new_password()
+    assert await _change(factory, access_key, signed.access_token, new) is None
+    after = await _credentials(factory, uid)
+    assert after[0] != before[0] and after[1:] == (False, 2, 4, before[4], "active")
+    # 独立验证参数与实际密码，同时检查原文未直接落库。
+    hasher = PasswordHasher.from_parameters(RFC_9106_LOW_MEMORY)
+    assert not hasher.check_needs_rehash(after[0].get_secret_value())
+    verified = await asyncio.to_thread(
+        hasher.verify, after[0].get_secret_value(), new.get_secret_value()
+    )
+    assert verified
+    assert await _changes(factory) == [_change_log("PASSWORD_CHANGED", uid, name)]
+    remaining = (await _state(factory))[2]
+    preserved = Counter({k: v for k, v in original.items() if k[0] != uid or k[1] is not None})
+    changed = [k for k in remaining if k[0] == uid and k[2] == "password_change"]
+    assert len(changed) == 1 and changed[0][1] is not None
+    preserved[changed[0]] = original[uid, None, None]
+    assert remaining == preserved
+    await _expect_invalid_access(factory, access_key, signed.access_token)
+    # 即使用正确的新密码再次提交，旧令牌也不能再改一次。
+    with pytest.raises(password_change.PasswordChangeError, match="^AUTH_TOKEN_REVOKED$"):
+        await _change(factory, access_key, signed.access_token, _new_password(), new)
+    assert await _credentials(factory, uid) == after
+    assert (await _state(factory))[2] == remaining
+    assert await _changes(factory) == [
+        _change_log("PASSWORD_CHANGED", uid, name),
+        _change_log("AUTH_TOKEN_REVOKED", None, None),
+    ]
+    if uid == OTHER:
+        await _expect_invalid_access(factory, access_key, rotated.access_token)
+        for refresh_token in (rotated.refresh_token, second):
+            assert await _refresh(factory, access_key, refresh_token) is Rejected.REVOKED
+        assert (await _chain(factory, family))[0].revoked_reason == "password_change"
+    # 先用新口令成功登录，避免初值为 4 时用旧口令误触发锁定。
+    again = await login.login_with_access(factory, name, new, secret=access_key)
+    assert again.must_change_password is False and again.refresh_token is not None
+    assert await authenticate(factory, again.access_token, access_key, Action.BUSINESS) == Identity(
+        uid, 2, False
+    )
+    assert await login.login(factory, name, RIGHT) is INVALID
+
+
+async def test_personal_change_rejections(factory, access_key):
+    signed = await login.login_with_access(factory, "lin", RIGHT, secret=access_key)
+    async with factory.begin() as prep:
+        await prep.execute(text("UPDATE users SET failed_login_count=4 WHERE id=:id"), {"id": LIN})
+    before = await _credentials(factory, LIN)
+    original = (await _state(factory))[2]
+    logs = []
+    for old, new, code in (
+        (WRONG, _new_password(), "AUTH_INVALID_CREDENTIALS"),
+        (RIGHT, RIGHT, "VALIDATION_ERROR"),
+        (SecretStr(chr(0xD800)), _new_password(), "VALIDATION_ERROR"),
+        (None, _new_password(), "VALIDATION_ERROR"),
+        (RIGHT, None, "VALIDATION_ERROR"),
+        (RIGHT, SecretStr("short"), "VALIDATION_ERROR"),
+    ):
+        with pytest.raises(password_change.PasswordChangeError, match=f"^{code}$"):
+            await _change(factory, access_key, signed.access_token, new, old)
+        logs.append(_change_log(code, LIN, "lin"))
+        assert await _credentials(factory, LIN) == before
+        assert (await _state(factory))[2] == original and await _changes(factory) == logs
+    for token, code in ((None, "AUTH_REQUIRED"), (SecretStr("invalid"), "AUTH_TOKEN_REVOKED")):
+        with pytest.raises(password_change.PasswordChangeError, match=f"^{code}$"):
+            await _change(factory, access_key, token, _new_password())
+        logs.append(_change_log(code, None, None))
+    assert await _changes(factory) == logs
+    assert await _credentials(factory, LIN) == before
+
+
+async def test_personal_change_concurrent(factory, access_key):
+    signed = await login.login_with_access(factory, "other", RIGHT, secret=access_key)
+    choices = [_new_password(), _new_password()]
+
+    async def attempt(index):
+        try:
+            await _change(factory, access_key, signed.access_token, choices[index])
+        except password_change.PasswordChangeError as exc:
+            return str(exc)
+        return None
+
+    async with asyncio.timeout(20), asyncio.TaskGroup() as tasks, factory.begin() as blocker:
+        await blocker.execute(text("SELECT id FROM users WHERE username='other' FOR UPDATE"))
+        calls = [tasks.create_task(attempt(i)) for i in range(2)]
+        await _wait_for_locks(factory, 2)
+        assert not await _changes(factory)
+    results = [task.result() for task in calls]
+    assert results.count(None) == 1 and results.count("AUTH_TOKEN_REVOKED") == 1
+    logs = await _changes(factory)
+    assert len(logs) == 2 and _change_log("PASSWORD_CHANGED") in logs
+    assert _change_log("AUTH_TOKEN_REVOKED", OTHER, None) in logs
+    assert (await _credentials(factory))[2] == 2
+    for value, result in zip(choices, results, strict=True):
+        logged = await login.login(factory, "other", value)
+        assert logged == (Verified(OTHER, 2, False) if result is None else INVALID)
+
+
+@pytest.mark.parametrize("refresh_first", [True, False])
+async def test_personal_change_vs_refresh(factory, access_key, monkeypatch, refresh_first):
+    signed = await login.login_with_access(factory, "other", RIGHT, secret=access_key)
+    family = await _initial_record(factory, signed.refresh_token)
+    before = await _chain(factory, family)
+    module, name = (
+        (refresh, "mark_rotated") if refresh_first else (password_change.store, "revoke_all")
+    )
+    write = getattr(module, name)
+    held, release = asyncio.Event(), asyncio.Event()
+
+    async def pause(*args, **kwargs):
+        await write(*args, **kwargs)
+        held.set()
+        await release.wait()
+
+    monkeypatch.setattr(module, name, pause)
+    async with asyncio.timeout(20), asyncio.TaskGroup() as tasks:
+
+        def renew():
+            return tasks.create_task(_refresh(factory, access_key, signed.refresh_token))
+
+        def change():
+            return tasks.create_task(
+                _change(factory, access_key, signed.access_token, _new_password())
+            )
+
+        first = renew() if refresh_first else change()
+        await held.wait()
+        second = change() if refresh_first else renew()
+        await _wait_for_locks(factory, 1)
+        assert await _chain(factory, family) == before and (await _credentials(factory))[2] == 1
+        assert await _changes(factory) == []
+        release.set()
+
+    renewal, changed = (first, second) if refresh_first else (second, first)
+    assert changed.result() is None and (await _credentials(factory))[2] == 2
+    await _expect_invalid_access(factory, access_key, signed.access_token)
+    chain = await _chain(factory, family)
+    if refresh_first:
+        result = renewal.result()
+        assert isinstance(result, Refreshed)
+        assert [row.revoked_reason for row in chain] == ["rotated", "password_change"]
+        assert chain[0].replaced_by_id == chain[1].id and chain[1].parent_id == chain[0].id
+        await _expect_invalid_access(factory, access_key, result.access_token)
+        assert await _refresh(factory, access_key, result.refresh_token) is Rejected.REVOKED
+        assert await _refresh(factory, access_key, signed.refresh_token) is Rejected.REUSED
+        assert len(await _replays(factory)) == 1 and await _chain(factory, family) == chain
+    else:
+        assert renewal.result() is Rejected.REVOKED
+        assert [row.revoked_reason for row in chain] == ["password_change"]
+    assert await _changes(factory) == [_change_log("PASSWORD_CHANGED")]
+
+
+@pytest.mark.parametrize("stage", ["revoke", "audit", "commit", "hash", "key"])
+async def test_personal_change_failure_boundaries(factory, access_key, monkeypatch, stage):
+    signed = await login.login_with_access(factory, "lin", RIGHT, secret=access_key)
+    before = await _credentials(factory, LIN)
+    tokens = (await _state(factory))[2]
+    new = _new_password()
+
+    async def fail(session, *args, **kwargs):
+        await session.execute(text("SELECT 1/0"))
+
+    def lost_ack(session):
+        raise SQLAlchemyError("private-marker")
+
+    failure = AsyncMock(side_effect=fail)
+    key = access_key
+    if stage == "audit":
+        monkeypatch.setattr(audit, "insert_password_change", failure)
+    elif stage == "revoke":
+        monkeypatch.setattr(password_change.store, "revoke_all", failure)
+    elif stage == "commit":
+        event.listen(Session, "after_commit", lost_ack)
+    elif stage == "hash":
+        async with factory.begin() as prep:
+            await prep.execute(
+                text("UPDATE users SET password_hash='invalid' WHERE id=:id"), {"id": LIN}
+            )
+        before = await _credentials(factory, LIN)
+    elif stage == "key":
+        key = SecretBytes(secrets.token_bytes(16))
+
+    try:
+        with pytest.raises(password_change.PasswordChangeError, match="^DEPENDENCY_UNAVAILABLE$"):
+            await _change(factory, key, signed.access_token, new)
+    finally:
+        if stage == "commit":
+            event.remove(Session, "after_commit", lost_ack)
+    if stage in ("audit", "revoke"):
+        failure.assert_awaited_once()
+    after = await _credentials(factory, LIN)
+    logs = await _changes(factory)
+    if stage == "commit":
+        assert after[0] != before[0] and after[1:3] == (False, 2)
+        assert (await _state(factory))[2][LIN, None, None] == 0
+        assert logs == [_change_log("PASSWORD_CHANGED", LIN, "lin")]
+        assert await login.login(factory, "lin", new) == Verified(LIN, 2, False)
+    else:
+        assert before == after and (await _state(factory))[2] == tokens
+        target = None if stage == "key" else LIN
+        expected = [] if stage == "audit" else [_change_log("DEPENDENCY_UNAVAILABLE", target, None)]
+        assert logs == expected
+
+
+async def test_personal_change_rechecks_hash_while_waiting(factory, access_key):
+    signed = await login.login_with_access(factory, "other", RIGHT, secret=access_key)
+    # 故意只变哈希，不改版本，捕获仅比较版本的错误实现。
+    async with asyncio.TaskGroup() as tasks, factory.begin() as blocker:
+        await blocker.execute(
+            text("UPDATE users SET password_hash='changed' WHERE id=:id"), {"id": OTHER}
+        )
+
+        async def attempt():
+            with pytest.raises(password_change.PasswordChangeError, match="^AUTH_TOKEN_REVOKED$"):
+                await _change(factory, access_key, signed.access_token, _new_password())
+
+        tasks.create_task(attempt())
+        await _wait_for_locks(factory, 1)
+    state = await _credentials(factory)
+    assert state[0] == SecretStr("changed") and state[2] == 1
+    assert await _changes(factory) == [_change_log("AUTH_TOKEN_REVOKED", OTHER, None)]
+    await _initial_record(factory, signed.refresh_token)

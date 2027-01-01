@@ -1,6 +1,6 @@
 # SecData Hub 数据库详细设计
 
-> 文档版本：V1.29
+> 文档版本：V1.30
 > 文档状态：部分实现
 > 最后更新：2027-01-01
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　实体来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 9 章
@@ -86,7 +86,7 @@ erDiagram
 | locked_at | timestamptz | NULL | 进入 locked 的 UTC 时间，离开 locked 时清空，历史保留在审计表 |
 | is_platform_admin | boolean | NOT NULL DEFAULT false | 平台角色的冗余标记。授予与收回时和 `user_roles` 同事务更新，标记与关系不一致时拒绝平台访问 |
 | last_login_at | timestamptz | NULL | |
-| failed_login_count | smallint | NOT NULL DEFAULT 0，CHECK BETWEEN 0 AND 5 | 连续密码错误次数，达到 5 时与锁定状态一起提交 |
+| failed_login_count | smallint | NOT NULL DEFAULT 0，CHECK BETWEEN 0 AND 5 | 连续登录密码错误次数，达到 5 时与锁定状态一起提交 |
 | created_at / updated_at | timestamptz | NOT NULL DEFAULT now() | |
 | deleted_at | timestamptz | NULL | 软删除，不允许物理删除有审计记录的用户 |
 
@@ -161,7 +161,7 @@ erDiagram
 
 ### 3.5 密码与登录安全
 
-以 [ADR-005](adr/ADR-005-account-lifecycle-and-audit.md) 为准。已存在的 active 账户密码验证失败时原子递增计数，普通或受限登录验证成功时清零。第 5 次连续失败转为 `locked` 并写入 `locked_at`。已锁定或禁用账户不再累加。解锁、禁用和启用清零计数并清空锁定时间。重置密码不能代替解锁或启用。
+以 [ADR-005](adr/ADR-005-account-lifecycle-and-audit.md) 为准。已存在的 active 账户仅在登录密码验证失败时原子递增计数，普通或受限登录验证成功时清零。第 5 次连续失败转为 `locked` 并写入 `locked_at`。已锁定或禁用账户不再累加。解锁、禁用和启用清零计数并清空锁定时间。重置密码不能代替解锁或启用。[本人改密](TEST_PLAN.md#本人改密验证)不改变登录计数和最后登录时间。成功时同事务替换哈希、执行下表变更并记录 auth.change_password。保留已撤销行的原始原因和轮转指针。
 
 | 已提交的操作 | 版本变化 | 撤销有效 Refresh Token 的原因 | 改密要求 |
 |---|---|---|---|
@@ -891,6 +891,7 @@ ALTER TABLE device_endpoints
 
 | 日期 | 版本 | 变更 | 关联迁移 |
 |---|---|---|---|
+| 2027-01-01 | V1.30 | 明确登录计数和改密对刷新记录的影响。 | 无结构变更 |
 | 2027-01-01 | V1.29 | 核对退出当前凭证和命中已轮转记录的处置范围。 | 无结构变更 |
 | 2026-12-31 | V1.28 | 同步刷新记录双向关联与同用户同族撤销的服务验证。 | 无结构变更 |
 | 2026-12-31 | V1.27 | 刷新凭证链首写入已验。按 0006 复合外键和同号异用户实测限定整族处置范围。 | 无结构变更 |

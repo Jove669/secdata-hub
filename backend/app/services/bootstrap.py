@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.repositories import bootstrap as store
 from app.repositories.role_seed import acquire_seed_lock, read_catalog
+from app.services.password_policy import eligible
 from app.services.role_seed import SeedBusy, expected_catalog
 
 _HASHER = PasswordHasher.from_parameters(RFC_9106_LOW_MEMORY)
@@ -32,25 +33,13 @@ class _RolledBack(Exception):
 
 
 def validate_credentials(username: str, password: SecretStr) -> None:
-    # 首建专用策略，不修改口令（例如 strip 会造成输入与实际保存的口令不同）。
+    # 用户名限制仅用于首建，密码规则与本人改密共用。strip 会改变口令。
     value = password.get_secret_value()
-    classes = sum(
-        any(check(c) for c in value)
-        for check in (
-            str.islower,
-            str.isupper,
-            str.isdecimal,
-            lambda c: not c.isalnum() and not c.isspace(),
-        )
-    )
     if (
         not 1 <= len(username) <= 64
         or not username.isprintable()
         or any(c.isspace() for c in username)
-        or not 15 <= len(value) <= 128
-        or not value.isprintable()
-        or classes < 3
-        or value.casefold() == username.casefold()
+        or not eligible(username, value)
     ):
         raise ValueError("首建凭证不符合要求")
 

@@ -109,3 +109,22 @@ async def insert_logout(
         .returning(AuditLog.id)
     )
     rows.scalar_one()
+
+
+async def insert_password_change(
+    session: AsyncSession, *, user_id: UUID | None, username: str | None, result: str, reason: str
+) -> None:
+    rows = await session.execute(
+        insert(AuditLog.__table__)
+        .values(
+            action="auth.change_password",
+            resource_type="user",
+            resource_id=user_id,
+            actor_id=user_id if username is not None else None,
+            actor_username=username,
+            result=result,
+            detail={"reason": reason},
+        )
+        .returning(AuditLog.id)
+    )
+    rows.scalar_one()

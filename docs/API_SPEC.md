@@ -1,6 +1,6 @@
 # SecData Hub API 接口规范
 
-> 文档版本：V1.32
+> 文档版本：V1.33
 > 文档状态：部分实现
 > 最后更新：2027-01-01
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　数据结构：[DATA_MODEL.md](DATA_MODEL.md)
@@ -211,7 +211,7 @@ P1-04 已在服务内签发和验证 access，不写入 Cookie。[P1-05 首发�
 
 [DEC-015 / ADR-004](adr/ADR-004-sensitive-data-boundary.md) 限定签发渠道。仅登录、刷新成功响应的 `data.accessToken` 可携带 Access Token。Refresh Token 只随 `Set-Cookie` 下发，由浏览器自动携带。CSRF 值按上表传递。失败、业务响应、跳转 URL、审计与日志均不回显。普通登录和刷新成功同时换发独立随机的 refresh_token 与 csrf_token，两者 Max-Age 均为 604800 秒。前者 HttpOnly、Path=/api/v1/auth，后者可由前端读取、Path=/。两者均 SameSite=Lax，生产启用 Secure。退出和受限登录成功按各自原 Path 及域范围清除两者，Max-Age=0。失败不得续发。生产管理面与 Webhook 必须走 HTTPS。
 
-[DEC-016 / ADR-005](adr/ADR-005-account-lifecycle-and-audit.md) 规定，受限登录只签发仅供改密流程使用的 Access Token，禁止签发 Refresh Token。清空旧 Cookie 时用原 Path 并设置 `Max-Age=0`。签发与错误分支均须在相应事务完成后响应。
+[DEC-016 / ADR-005](adr/ADR-005-account-lifecycle-and-audit.md) 规定，受限登录只签发仅供改密流程使用的 Access Token，禁止签发 Refresh Token。本人改密使用 Bearer，成功后须清除两项 Cookie，不签发替代凭证。清空旧 Cookie 时用原 Path 并设置 `Max-Age=0`。签发与错误分支均须在相应事务完成后响应。
 
 [DEC-021](DATA_MODEL.md#清理顺序) 只调整服务端历史记录的清理时间，不延长 Cookie 或凭证有效期。客户端不得根据保留策略延长会话。
 
@@ -362,7 +362,9 @@ Cache-Control: no-store
 - `tenants[].permissions` 对应单个租户，平台能力与成员角色分开表达。前端按标签页选择目标，仅向表中指定的位置传参。切换时隔离缓存，刷新后保留原请求目标，不将权限并集或租户列表回传作为授权依据。
 - 受限 `/auth/me` 的 `data` 仅含 `id`、`username`、`mustChangePassword: true`。不返回角色、权限、平台标记或租户集合。
 
-**本人改密**　普通与受限会话均需提交 `oldPassword` 和 `newPassword`。旧密码错误返回 401 `AUTH_INVALID_CREDENTIALS`，不触发静默刷新。新旧相同、输入缺失或策略不满足返回 400 `VALIDATION_ERROR`。失败不修改密码或解除改密要求，禁止回显输入。
+**本人改密**　普通与受限会话均需提交 `oldPassword` 和 `newPassword`。旧密码错误返回 401 `AUTH_INVALID_CREDENTIALS`，不触发静默刷新。新旧相同、输入缺失或策略不满足返回 400 `VALIDATION_ERROR`。校验失败不修改密码或解除改密要求，禁止回显输入。
+
+按 [DEC-036](adr/ADR-005-account-lifecycle-and-audit.md#本人改密与登录计数)，认证通过后先核对输入与新密码策略，再核验旧密码。保留首尾空格，新旧按原值比较。新密码为 15～128 个可打印 Unicode 字符，小写、大写、十进制数字、非字母数字且非空白的符号至少三类，casefold 后不得与用户名相同。成功与拒绝均须审计，不改变登录计数。依赖、审计或提交确认异常返回 503 `DEPENDENCY_UNAVAILABLE`，不能断定未提交，不自动重试。[服务已测](TEST_PLAN.md#本人改密验证)，HTTP 与浏览器待验。
 
 成功时更新密码哈希、清除改密标记、递增认证版本、撤销全部有效 refresh 并写审计，提交后清空两个 Cookie，返回 204。客户端清空各标签旧会话并跳转登录，必须用新密码重新认证。并发改密在锁内重验版本，后到的旧令牌返回 401 `AUTH_TOKEN_REVOKED`。
 
@@ -386,7 +388,7 @@ Cache-Control: no-store
 
 规则：
 
-- 创建用户要求 `username` 全局唯一（冲突返回 409 `CONFLICT`），平台管理员在请求体提交 `initialPassword`。重置接口由平台管理员提交 `newPassword`，本人改密提交 `oldPassword` 与 `newPassword`。新密码必须满足长度与复杂度要求，缺失或不符合策略返回 400 `VALIDATION_ERROR`，不得自动生成替代密码。
+- 创建用户要求 `username` 全局唯一（冲突返回 409 `CONFLICT`），平台管理员在请求体提交 `initialPassword`。重置接口由平台管理员提交 `newPassword`，本人改密提交 `oldPassword` 与 `newPassword`。新密码必须满足长度与复杂度要求，缺失或不符合策略返回 400 `VALIDATION_ERROR`，不得自动生成替代密码。本人改密规则见 §2.5，管理员创建及重置仍须独立验证授权。
 - 密码仅作写入或验证输入。管理员另行安全交付，服务端不返回初始密码、重置密码、哈希或提示片段。审计只记操作、对象与结果。新建和重置均设为必须改密，按 §2.2 进入受限会话。重置不能解除锁定或禁用。
 - 禁止禁用自己、禁用或降级最后一名可用的 `platform_admin`。并发操作须串行复核，违反最后管理员保护时返回 `409 LAST_ADMIN_PROTECTED`。
 - 本人改密、管理员重置、禁用、锁定均递增 `auth_version` 并撤销全部有效 refresh。提交后新请求使用旧 access 返回 401 `AUTH_TOKEN_REVOKED`。普通登出保留 DEC-006 的剩余窗口。启用和解锁均不恢复旧会话。
@@ -898,6 +900,7 @@ Syslog 的 `delivered` 仅表示本地发送完成。`lastHttpStatus`、`httpSta
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2027-01-01 | V1.33 | 补充本人改密的密码条件与失效、失败和前端约定。 |
 | 2027-01-01 | V1.32 | 明确退出时空 Cookie、重放、无效 Bearer 和必需审计边界。 |
 | 2026-12-31 | V1.31 | 标注刷新服务返回值、重放审计前提与 HTTP 待验项。 |
 | 2026-12-31 | V1.30 | 限定刷新族归属，并明确 Cookie 同步续期、清除及结果未知时的客户端义务。 |

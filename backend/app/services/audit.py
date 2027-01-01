@@ -1,4 +1,4 @@
-"""登录、刷新与退出审计。上层负责认证、核实目标和决定事务结果。"""
+"""登录、刷新、退出与改密审计。上层负责认证、核实目标和决定事务结果。"""
 
 from enum import Enum
 from ipaddress import IPv4Address, IPv6Address
@@ -11,6 +11,7 @@ from app.repositories.audit import (
     insert_account_lock,
     insert_login,
     insert_logout,
+    insert_password_change,
     insert_refresh_failure,
     lookup_username,
 )
@@ -176,3 +177,42 @@ async def record_logout(
         )
     except SQLAlchemyError:
         raise AuditWriteError("退出审计写入失败") from None
+
+
+class PasswordOutcome(Enum):
+    CHANGED = "PASSWORD_CHANGED"
+    INVALID = "VALIDATION_ERROR"
+    WRONG = "AUTH_INVALID_CREDENTIALS"
+    MISSING = "AUTH_REQUIRED"
+    REVOKED = "AUTH_TOKEN_REVOKED"
+    EXPIRED = "AUTH_TOKEN_EXPIRED"
+    UNAVAILABLE = "DEPENDENCY_UNAVAILABLE"
+
+
+async def record_password_change(
+    session: AsyncSession, *, outcome: PasswordOutcome, user_id: UUID | None
+) -> None:
+    if (
+        not session.in_transaction()
+        or not session.is_active
+        or type(outcome) is not PasswordOutcome
+        or (user_id is not None and not isinstance(user_id, UUID))
+    ):
+        raise AuditWriteError("改密审计上下文无效")
+    success = outcome is PasswordOutcome.CHANGED
+    try:
+        # 只有锁内复核通过的请求才记录操作人。失效或不可确认的身份不从输入补齐。
+        username = None
+        if outcome in (PasswordOutcome.CHANGED, PasswordOutcome.INVALID, PasswordOutcome.WRONG):
+            username = await lookup_username(session, user_id) if user_id is not None else None
+            if username is None:
+                raise AuditWriteError("无法确认改密操作人")
+        await insert_password_change(
+            session,
+            user_id=user_id,
+            username=username,
+            result="success" if success else "failure",
+            reason=outcome.value,
+        )
+    except SQLAlchemyError:
+        raise AuditWriteError("改密审计写入失败") from None
