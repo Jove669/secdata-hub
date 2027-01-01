@@ -1,6 +1,6 @@
 # SecData Hub
 
-> 文档版本：V1.42
+> 文档版本：V1.43
 > 文档状态：部分实现
 > 最后更新：2027-01-01
 > 上级索引：[文档地图](docs/INDEX.md)
@@ -17,7 +17,7 @@
 
 > **English**: A multi-tenant security-log ingestion and normalization platform built as a **portfolio project** — demonstrating engineering process (requirement breakdown, module boundaries, reliability, testing, documentation) rather than commercial readiness. Asynchronous FastAPI + PostgreSQL + Redis Streams, four cooperating processes, single-machine Docker Compose deployment.
 
-> **P1-01 已完成 9/9 张表。** [用户与租户](docs/TEST_PLAN.md#用户与租户迁移验证)、[角色与权限](docs/TEST_PLAN.md#角色与权限迁移验证)、[角色关联](docs/TEST_PLAN.md#角色关联迁移验证)、[租户成员](docs/TEST_PLAN.md#租户成员迁移验证)、[刷新令牌](docs/TEST_PLAN.md#刷新令牌迁移验证)、[审计日志](docs/TEST_PLAN.md#审计日志迁移验证)已在独立 PostgreSQL 16 验证。[登录审计写入](docs/TEST_PLAN.md#登录审计写入验证)已用两条连接验证，登录接口待开发。[预置权限](scripts/README.md#预置权限初始化)与[首个管理员初始化](scripts/README.md#首个平台管理员)已在一次性库验证，未操作部署库。[登录服务](docs/TEST_PLAN.md#登录凭证与锁定验证)已验证密码核验、并发锁定与撤销，尚无可登录的页面或端点。[访问令牌签验](docs/TEST_PLAN.md#访问令牌验证)已在服务层实测。[普通登录刷新凭证首发](docs/TEST_PLAN.md#刷新凭证首发验证)已查库验证。[轮转与重放处置](docs/TEST_PLAN.md#刷新轮转与重放验证)已在服务层验证，尚无 Cookie 或 CSRF 联调。[退出当前登录](docs/TEST_PLAN.md#登出撤销验证)已用独立库验证，普通退出后原访问令牌最多仍可用 15 分钟。[本人改密](docs/TEST_PLAN.md#本人改密验证)已验证提交后所有旧会话失效。[下一步是来源与 CSRF 校验](docs/DEVELOPMENT_PLAN.md#下一轮开发交接)。完整部署与平台验收安排在 P8 开头。
+> **P1-01 已完成 9/9 张表。** [用户与租户](docs/TEST_PLAN.md#用户与租户迁移验证)、[角色与权限](docs/TEST_PLAN.md#角色与权限迁移验证)、[角色关联](docs/TEST_PLAN.md#角色关联迁移验证)、[租户成员](docs/TEST_PLAN.md#租户成员迁移验证)、[刷新令牌](docs/TEST_PLAN.md#刷新令牌迁移验证)、[审计日志](docs/TEST_PLAN.md#审计日志迁移验证)已在独立 PostgreSQL 16 验证。[登录审计写入](docs/TEST_PLAN.md#登录审计写入验证)已用两条连接验证，登录接口待开发。[预置权限](scripts/README.md#预置权限初始化)与[首个管理员初始化](scripts/README.md#首个平台管理员)已在一次性库验证，未操作部署库。[登录服务](docs/TEST_PLAN.md#登录凭证与锁定验证)已验证密码核验、并发锁定与撤销，尚无可登录的页面或端点。[访问令牌签验](docs/TEST_PLAN.md#访问令牌验证)已在服务层实测。[普通登录刷新凭证首发](docs/TEST_PLAN.md#刷新凭证首发验证)已查库验证。[轮转与重放处置](docs/TEST_PLAN.md#刷新轮转与重放验证)已在服务层验证，尚无 Cookie 或 CSRF 联调。[退出当前登录](docs/TEST_PLAN.md#登出撤销验证)已用独立库验证，普通退出后原访问令牌最多仍可用 15 分钟。[本人改密](docs/TEST_PLAN.md#本人改密验证)已验证提交后所有旧会话失效。[来源与 CSRF 校验](docs/TEST_PLAN.md#请求来源与双提交验证)已接到刷新和退出的请求适配器，正式路由待接。[下一步是请求级授权上下文](docs/DEVELOPMENT_PLAN.md#下一轮开发交接)。完整部署与平台验收安排在 P8 开头。
 > 已交付后端探针、异步 DB/Redis 基础设施、Alembic 空基线、前端骨架和三个数据面进程入口。已核实 [PR 与主分支基础 CI 均通过](docs/TEST_PLAN.md#83-ci)。
 > [测试库隔离](docs/TEST_PLAN.md#数据库隔离验收)已部分实现，独立 PostgreSQL 实例已验证分权、回滚和跨连接提交。现有应用日志已通过[字段筛选](docs/TEST_PLAN.md#日志字段过滤验证)和[输入边界](docs/TEST_PLAN.md#日志输入边界验证)单测。[四个进程的启停与配置故障](docs/TEST_PLAN.md#独立进程启停验证)和 [Uvicorn HTTP 日志](docs/TEST_PLAN.md#http-输出验证)已验，代理日志待验。启动脚本已受控验证容器健康和 API 就绪判断，真实启动待验，见[快速开始](#快速开始)。
 > [P0 真实环境验收](docs/TEST_PLAN.md#真实环境验收流程)已完成设计。Compose 起栈、P0 历史基线迁移、三条联合探活、实际 HTTP 端口、Vite 代理与故障恢复均待实测。
@@ -138,6 +138,8 @@ cd secdata-hub
 ```
 
 ### 1. 配置
+
+认证来源单独使用 `ALLOWED_ORIGINS`。本地模板为 `http://localhost:5173`。已有环境文件需按实际页面来源填写，多个来源用逗号分隔，不带路径、末尾斜杠或默认端口。生产仅允许 HTTPS。缺省拒绝 Cookie 认证，勿借用 CORS 白名单。见[部署说明](deploy/README.md)。
 
 ```bash
 test -f .env || cp .env.example .env
@@ -304,6 +306,8 @@ cd frontend && npm install && npm run dev
 | 本地跑门禁 | `./scripts/check.sh`，与 CI 的覆盖差异见 [开源基线 §4](docs/OPEN_SOURCE_BASELINE.md#4-门禁说明) |
 
 ## 变更记录
+
+- 2027-01-01 · V1.43 · 说明认证来源配置、请求校验和授权前置任务。
 
 - 2027-01-01 · V1.42 · 同步本人改密与全设备旧会话失效的服务验证。
 

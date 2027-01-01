@@ -1,8 +1,8 @@
 # deploy —— 部署与运维配置
 
-> 文档版本：V1.12
+> 文档版本：V1.13
 > 文档状态：部分实现
-> 最后更新：2026-12-30
+> 最后更新：2027-01-01
 > 上级索引：[README](../README.md)　｜　拓扑：[ARCHITECTURE §10](../docs/ARCHITECTURE.md)
 
 当前 Compose 定义 PostgreSQL、Redis 和 backend，起栈与在线迁移尚未验证。其余服务见 [目标拓扑](../docs/ARCHITECTURE.md#10-部署拓扑)。
@@ -106,9 +106,11 @@ SDH_WORKSPACE=config-check docker compose --env-file .env --env-file .env.postgr
 | `COOKIE_SECURE` | `true`（HTTPS） | `false`（HTTP） |
 | `COOKIE_SAMESITE` | `lax` | `lax` |
 | `COOKIE_DOMAIN` | 留空（同域） | 留空 |
-| `ALLOWED_ORIGINS` | 实际访问域名（CSRF 的 Origin 校验白名单） | `http://localhost:5173` |
+| `ALLOWED_ORIGINS` | 实际 HTTPS 页面来源，独立于 CORS | `http://localhost:5173` |
 
-生产前置 Nginx 必须：终止 TLS、同域反代 `/api/v1`（让 Cookie 是同站 Cookie）、不透传客户端 `Origin` 的伪造值以外的任何改写。**本地 HTTP 配置不得直接用于生产**——`Secure=false` 上线等于把 refresh token 放在明文信道里。
+ALLOWED_ORIGINS 使用逗号分隔的浏览器规范来源，缺失时拒绝所有需要来源校验的请求。生产设置 APP_ENV=prod，禁止 HTTP。不要填路径、默认端口、通配符或末尾斜杠。其余三项 Cookie 属性仍待 HTTP 接入。见[离线配置验证](../docs/TEST_PLAN.md#请求来源与双提交验证)。
+
+生产前置 Nginx 须终止 TLS、同域反代 `/api/v1`，原样保留 Origin、Referer 和 X-CSRF-Token，不得根据 Host 补写来源。拒绝重复的安全头，保留重复 Cookie 字段或按分号连接，禁止用逗号合并或静默覆盖同名值。**本地 HTTP 配置不得直接用于生产**——`Secure=false` 上线等于把 refresh token 放在明文信道里。
 
 **生产必须启用 HTTPS**（[ADR-004](../docs/adr/ADR-004-sensitive-data-boundary.md)）。覆盖管理面、Webhook 入口和携带凭证的 HTTP 下游。禁止外部绕过 TLS 终止层直连明文端口。仅受控本地开发与演练可用 HTTP 和合成数据。非安全上下文可能缺少 Web Locks，多标签刷新有强制重登风险，详见 [ADR-001](../docs/adr/ADR-001-refresh-single-flight.md)。
 
@@ -134,6 +136,8 @@ SDH_WORKSPACE=config-check docker compose --env-file .env --env-file .env.postgr
 - 常见故障排查（依赖不可用、端口占用、卷权限）
 
 ## 变更记录
+
+- 2027-01-01 · V1.13 · 落实独立认证来源配置，明确请求头透传及部署限制。
 
 - 2026-12-30 · V1.12 · 明确管理员首建独占窗口与凭证隔离。
 

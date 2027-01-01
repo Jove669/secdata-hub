@@ -77,6 +77,7 @@ def _services():
                 "DB_ECHO": "false",
                 "LOG_LEVEL": "INFO",
                 "LOG_FORMAT": "console",
+                "ALLOWED_ORIGINS": "",
                 "CORS_ALLOW_ORIGINS": "http://localhost:5173",
                 "REDIS_URL": "redis://redis:6379/0",
             }
@@ -94,6 +95,7 @@ def _services():
         "app_override",
         "pg_override",
         "log_override",
+        "csrf_override",
         "missing_password",
         "wrong_host",
         "legacy_file",
@@ -129,6 +131,9 @@ def test_dev_script_checks_before_start(tmp_path, case):
         env["APP_DB_USER"] = "other"
     if case == "pg_override":
         env["PGPASSWORD"] = "sample-inherited"
+    if case == "csrf_override":
+        app["ALLOWED_ORIGINS"] = "https://console.example"
+        env["ALLOWED_ORIGINS"] = backend["ALLOWED_ORIGINS"] = "https://other.example"
     if case == "log_override":
         app["LOG_LEVEL"] = "INFO"
         env["LOG_LEVEL"] = backend["LOG_LEVEL"] = "DEBUG"

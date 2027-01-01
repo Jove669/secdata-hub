@@ -11,7 +11,7 @@ import re
 from functools import lru_cache
 from typing import Literal, Self
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
+from pydantic import AliasChoices, Field, HttpUrl, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     # ---- 管理 API ----
     api_host: str = "0.0.0.0"
     api_port: int = 8000
+    allowed_origins: str = ""
     cors_allow_origins: str = "http://localhost:5173"
 
     # ---- 数据库 ----
@@ -68,6 +69,23 @@ class Settings(BaseSettings):
 
     # ---- Redis ----
     redis_url: str = Field(default="redis://localhost:6379/0", repr=False, exclude=True)
+
+    @property
+    def csrf_origins(self) -> frozenset[str]:
+        # 旧环境未配置时拒绝所有 Cookie 认证请求，不能借用 CORS 的默认来源。
+        return frozenset(item.strip() for item in self.allowed_origins.split(",") if item.strip())
+
+    @model_validator(mode="after")
+    def _check_csrf_origins(self) -> Self:
+        for origin in self.csrf_origins:
+            # 仅接受浏览器序列化后的源。拒绝路径、用户信息、通配符及显式默认端口。
+            if (
+                not re.fullmatch(r"https?://[a-z0-9.\[\]:-]+", origin)
+                or str(HttpUrl(origin)) != origin + "/"
+                or (self.app_env == "prod" and not origin.startswith("https://"))
+            ):
+                raise ValueError("认证来源配置无效")
+        return self
 
     @model_validator(mode="after")
     def _application_database(self) -> Self:

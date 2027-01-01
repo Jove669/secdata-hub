@@ -1,6 +1,6 @@
 # SecData Hub API 接口规范
 
-> 文档版本：V1.33
+> 文档版本：V1.34
 > 文档状态：部分实现
 > 最后更新：2027-01-01
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　数据结构：[DATA_MODEL.md](DATA_MODEL.md)
@@ -194,7 +194,9 @@
 
 ### 1.7 Cookie 与 CSRF（`DEC-007`）
 
-P1-04 已在服务内签发和验证 access，不写入 Cookie。[P1-05 首发服务](TEST_PLAN.md#刷新凭证首发验证)已为普通登录生成刷新凭证，[后端轮转与重放](TEST_PLAN.md#刷新轮转与重放验证)已用独立库验证。尚未写入或清除浏览器 Cookie。下列义务在 HTTP 联调时验证。
+P1-04 已在服务内签发和验证 access，不写入 Cookie。[P1-05 首发服务](TEST_PLAN.md#刷新凭证首发验证)已为普通登录生成刷新凭证，[后端轮转与重放](TEST_PLAN.md#刷新轮转与重放验证)已用独立库验证。[请求适配器](TEST_PLAN.md#请求来源与双提交验证)已在独立库验证。尚未写入或清除浏览器 Cookie。下列义务在 HTTP 联调时验证。
+
+[DEC-037](adr/ADR-004-sensitive-data-boundary.md#请求来源与双提交) 要求完整来源匹配 ALLOWED_ORIGINS。Origin 为空、null、重复或不匹配时不回退。仅在缺失时读取唯一的绝对 Referer，按来源完整匹配。为拒绝合并头，Referer 中原始逗号也不接受。CSRF 值使用独立的 32 字节随机数，无填充 URL 安全编码为 43 个字符。头与 Cookie 均须唯一且一致。重复认证 Cookie 或用逗号错误合并的 Cookie 不能通过双提交。
 
 | 凭证 | 传输方式 | 前端存储 | 说明 |
 |---|---|---|---|
@@ -296,7 +298,7 @@ Cache-Control: no-store
 
 ### 2.3 `POST /auth/refresh`
 
-请求：无请求体，凭 `refresh_token` Cookie + `X-CSRF-Token` 头。
+请求不带请求体，凭 `refresh_token` Cookie 和 §1.7 的双提交值。先检查来源和双提交，失败返回 403，不进入轮转或重放处置。两项通过后再区分刷新凭证缺失、无效或重放。
 
 响应 200：
 
@@ -335,7 +337,7 @@ Cache-Control: no-store
 
 [后端服务](TEST_PLAN.md#登出撤销验证)已验，HTTP、来源检查、双提交和浏览器清除待验。按 [DEC-035](adr/ADR-005-account-lifecycle-and-audit.md#当前登录退出)，未知、过期或已经退出不改历史。若命中 rotated，按 §2.3 撤销同用户同族剩余凭证，重放与退出审计同事务，退出完成仍为 204。每次请求必记 auth.logout。依赖或审计失败、提交结果不明返回 503 `DEPENDENCY_UNAVAILABLE`，不得自动重试。
 
-- 有 refresh Cookie 时先执行 §1.7 的来源与 CSRF 校验，通过后仅撤销当前有效记录（`revoked_reason=logout`）并清除两个 Cookie。空值也算携带，不能改走 Bearer。校验失败返回 403，不改变会话。
+- 有 refresh Cookie 时先执行 §1.7 的来源与 CSRF 校验，通过后仅撤销当前有效记录（`revoked_reason=logout`）并清除两个 Cookie。空值也算携带，不能改走 Bearer。校验失败不改变会话，提交匿名失败审计后返回 403。无法完成必需审计时按依赖故障处理。
 - 无 Cookie 但带 Bearer 时仅返回幂等 204，不据此执行 Cookie 撤销，也不能绕过已有 Cookie 的 CSRF 校验。失效 Bearer 按匿名无变化处理。两种凭证均缺失返回 401 `AUTH_REQUIRED`。
 - 受限退出同样清除前端内存与相关标签状态。无 Cookie 时没有可撤销的刷新记录，受限 access 仍遵守普通登出的剩余时效和用途限制。
 - 响应：`204 No Content`。**不返回"已登出"以外的信息**，避免泄露 token 是否存在。
@@ -900,6 +902,7 @@ Syslog 的 `delivered` 仅表示本地发送完成。`lastHttpStatus`、`httpSta
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2027-01-01 | V1.34 | 明确校验次序、歧义字段和退出拒绝的审计要求。 |
 | 2027-01-01 | V1.33 | 补充本人改密的密码条件与失效、失败和前端约定。 |
 | 2027-01-01 | V1.32 | 明确退出时空 Cookie、重放、无效 Bearer 和必需审计边界。 |
 | 2026-12-31 | V1.31 | 标注刷新服务返回值、重放审计前提与 HTTP 待验项。 |

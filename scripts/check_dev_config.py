@@ -74,6 +74,7 @@ def check_delivery(services: dict) -> None:
         "APP_NAME": app.app_name,
         "LOG_LEVEL": app.log_level,
         "LOG_FORMAT": app.log_format,
+        "ALLOWED_ORIGINS": app.allowed_origins,
         "CORS_ALLOW_ORIGINS": app.cors_allow_origins,
     } or any(password in value for value in backend.values()):
         raise ValueError

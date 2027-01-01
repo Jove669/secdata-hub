@@ -1,6 +1,6 @@
 """TC-AUTH-006、007、031、042～046、054、055、061、065、067、TC-LOG-013 的服务层部分。
 
-含退出 TC-AUTH-068、本人改密 TC-AUTH-069，每例新建模式 B 独立库。
+含退出 TC-AUTH-068、本人改密 TC-AUTH-069、请求来源 TC-AUTH-070，每例新建模式 B 独立库。
 """
 
 import asyncio
@@ -16,6 +16,7 @@ import pytest
 import pytest_asyncio
 from argon2 import PasswordHasher
 from argon2.profiles import RFC_9106_LOW_MEMORY
+from fastapi import Request
 from pydantic import SecretBytes, SecretStr
 from sqlalchemy import event, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -23,6 +24,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
+from app.api.v1 import csrf as csrf_api
+from app.core.config import Settings
 from app.services import access, audit, login, logout, password_change, refresh
 from app.services.access import AccessError, Action, Identity, authenticate
 from app.services.audit import LoginOutcome
@@ -1526,3 +1529,118 @@ async def test_personal_change_rechecks_hash_while_waiting(factory, access_key):
     assert state[0] == SecretStr("changed") and state[2] == 1
     assert await _changes(factory) == [_change_log("AUTH_TOKEN_REVOKED", OTHER, None)]
     await _initial_record(factory, signed.refresh_token)
+
+
+def _browser_request(token, csrf_value, *, origin="https://console.example", header=True):
+    cookies = "csrf_token=" + csrf_value.get_secret_value()
+    if token is not None:
+        cookies += "; refresh_token=" + token.get_secret_value()
+    headers = [(b"cookie", cookies.encode()), (b"origin", origin.encode())]
+    if header:
+        headers.append((b"x-csrf-token", csrf_value.get_secret_value().encode()))
+    return Request({"type": "http", "method": "POST", "headers": headers})
+
+
+async def test_csrf_rotation_boundary(factory, access_key):
+    settings = Settings(
+        _env_file=None,
+        database_url="postgresql+asyncpg://qa@localhost/test",
+        allowed_origins="https://console.example",
+    )
+    args = dict(secret=access_key, peer_ip=PEER, user_agent=None)
+    signed = await login.login_with_access(factory, "other", RIGHT, secret=access_key)
+    original = signed.refresh_token
+    family = await _initial_record(factory, original)
+    csrf_value = csrf_api.issue_csrf_token()
+    # 合法双提交先完成一次真实轮转，留下可观察的后继。
+    valid = _browser_request(original, csrf_value)
+    result = await csrf_api.refresh_request(valid, settings, factory, **args)
+    assert isinstance(result, Refreshed)
+    chain = await _chain(factory, family)
+    assert [row.revoked_reason for row in chain] == ["rotated", None]
+    before = await _state(factory, "other")
+    for index, bad in enumerate(
+        (
+            _browser_request(original, csrf_value, origin="https://other.example"),
+            _browser_request(original, csrf_value, header=False),
+        ),
+        1,
+    ):
+        with pytest.raises(csrf_api.CsrfError, match="^CSRF_TOKEN_INVALID$"):
+            await csrf_api.refresh_request(bad, settings, factory, **args)
+        assert await _logout_logs(factory) == [_logged("CSRF_TOKEN_INVALID", result="failure")] * (
+            index - 1
+        )
+        with pytest.raises(logout.LogoutError, match="^CSRF_TOKEN_INVALID$"):
+            await csrf_api.logout_request(
+                bad, settings, factory, bearer=signed.access_token, **args
+            )
+        assert await _chain(factory, family) == chain and await _replays(factory) == []
+        after = await _state(factory, "other")
+        assert after[::2] == before[::2] and len(after[1]) == len(before[1]) + index
+        assert (
+            await _logout_logs(factory) == [_logged("CSRF_TOKEN_INVALID", result="failure")] * index
+        )
+
+    # 同一份历史凭证通过校验后必须进入严格重放处置，不能因为前面的拒绝被放宽。
+    assert await csrf_api.refresh_request(valid, settings, factory, **args) is Rejected.REUSED
+    assert [row.revoked_reason for row in await _chain(factory, family)] == [
+        "rotated",
+        "reuse_detected",
+    ]
+    assert len(await _replays(factory)) == 1
+    assert await _refresh(factory, access_key, result.refresh_token) is Rejected.REVOKED
+
+
+async def test_csrf_logout_cookie_precedence(factory, access_key):
+    settings = Settings(
+        _env_file=None,
+        database_url="postgresql+asyncpg://qa@localhost/test",
+        allowed_origins="https://console.example",
+    )
+    restricted = await login.login_with_access(factory, "lin", RIGHT, secret=access_key)
+    args = dict(secret=access_key, peer_ip=PEER, user_agent=None, bearer=restricted.access_token)
+    token, family = await _ordinary(factory, access_key)
+    before = await _chain(factory, family)
+    value = csrf_api.issue_csrf_token()
+    # 仅带 csrf_token 不属于携带刷新凭证，受限 Bearer 仍可退出。
+    bare = _browser_request(None, value, origin="null", header=False)
+    await csrf_api.logout_request(bare, settings, factory, **args)
+    empty = _browser_request(SecretStr(""), value, header=False)
+    duplicate = _browser_request(token, value)
+    duplicate.scope["headers"].append((b"cookie", b"refresh_token="))
+    merged = _browser_request(None, value)
+    merged.scope["headers"].append((b"cookie", b"other=a, refresh_token="))
+    for bad in (empty, duplicate, merged):
+        with pytest.raises(logout.LogoutError, match="^CSRF_TOKEN_INVALID$"):
+            await csrf_api.logout_request(bad, settings, factory, **args)
+        assert await _chain(factory, family) == before
+    await csrf_api.logout_request(_browser_request(token, value), settings, factory, **args)
+    assert (await _chain(factory, family))[0].revoked_reason == "logout"
+    assert await _logout_logs(factory) == [
+        _logged("BEARER_ONLY", LIN, LIN, "lin"),
+        _logged("CSRF_TOKEN_INVALID", result="failure"),
+        _logged("CSRF_TOKEN_INVALID", result="failure"),
+        _logged("CSRF_TOKEN_INVALID", result="failure"),
+        _logged("CURRENT_REVOKED", OTHER, OTHER, "other"),
+    ]
+
+
+async def test_csrf_denial_requires_logout_audit(factory, access_key, monkeypatch):
+    settings = Settings(
+        _env_file=None,
+        database_url="postgresql+asyncpg://qa@localhost/test",
+        allowed_origins="https://console.example",
+    )
+    token, family = await _ordinary(factory, access_key)
+    before = await _chain(factory, family)
+    bad = _browser_request(token, csrf_api.issue_csrf_token(), header=False)
+    failure = AsyncMock(side_effect=SQLAlchemyError("audit failure"))
+    monkeypatch.setattr(audit, "insert_logout", failure)
+    with pytest.raises(logout.LogoutError, match="^DEPENDENCY_UNAVAILABLE$"):
+        await csrf_api.logout_request(
+            bad, settings, factory, bearer=None, secret=access_key, peer_ip=PEER, user_agent=None
+        )
+    failure.assert_awaited_once()
+    assert await _chain(factory, family) == before
+    assert await _logout_logs(factory) == [] and await _replays(factory) == []

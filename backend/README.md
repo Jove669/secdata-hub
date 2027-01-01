@@ -1,6 +1,6 @@
 # backend —— 管理 API
 
-> 文档版本：V1.53
+> 文档版本：V1.54
 > 文档状态：部分实现
 > 最后更新：2027-01-01
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
@@ -77,7 +77,8 @@ tests/                 # unit / integration / e2e
 - 按 API_SPEC §1.6 区分路径、查询和资源归属。管理请求体声明租户归属返回 400，显式越权返回 403，不可见资源返回 404。禁止默认首个租户或全量。
 - 成员移除或角色变更提交后，新请求即使沿用旧令牌也必须重算。平台跨租户访问写审计，报告下载单独验导出权。 移除时保留历史，查询只取 `removed_at IS NULL` 的关系。重加须创建新 ID 并重新指定角色。
 - 普通会话使用 access token 15 分钟（Bearer），refresh token 7 天（HttpOnly Cookie，库里只存 SHA-256 哈希，轮转 + 重放吊销），**不引入 Redis 黑名单**（`DEC-006`）。
-- `/auth/refresh` 与携带 refresh Cookie 的 `/auth/logout` 必须通过来源与双提交 CSRF 校验。无 Cookie 的 Bearer 退出不执行 Cookie 撤销。其余受保护的管理接口只认 `Authorization` 头。
+- `/auth/refresh` 与携带 refresh Cookie 的 `/auth/logout` 必须通过来源与双提交 CSRF 校验。无 Cookie 的 Bearer 退出不执行 Cookie 撤销。
+- 未来路由应调用[请求适配器](app/api/v1/csrf.py)的 refresh_request 和 logout_request，交给它原始 FastAPI Request 与服务端 Settings、数据库工厂、签验密钥、可信连接 IP 和观测到的 UA。退出另传服务端提取的 Bearer。禁止从参数接收校验结论或绕开适配器调用轮转服务。刷新来源或双提交失败抛 CsrfError，退出沿用 LogoutError。两者按固定码映射，审计故障优先。普通登录与刷新成功后另用 issue_csrf_token 生成新值。[校验实测](../docs/TEST_PLAN.md#请求来源与双提交验证)尚未覆盖生产路由、代理或 Set-Cookie。其余受保护的管理接口只认 `Authorization` 头。
 - 管理 API 错误返回 `error.code`、安全 `message`、可选 `details` 和 `meta.requestId`。校验错误过滤输入，未知异常按 500 处理，不泄漏堆栈。
 - 按 [ADR-004](../docs/adr/ADR-004-sensitive-data-boundary.md) 实施。初始和重置密码只写入，使用 Argon2id。仅成功登录、刷新按契约签发令牌，Webhook 凭证只存摘要。下游密钥加密，响应仅返回配置状态。
 - 按 [ADR-005](../docs/adr/ADR-005-account-lifecycle-and-audit.md) 逐请求查 PostgreSQL 核对账户状态、用途和认证版本。首次及重置后只发受限 access，仅允许本人最小信息、改密、退出。改密、重置、禁用、锁定均递增版本并撤销全部有效 refresh。先锁用户再锁刷新记录，保留轮转历史。
@@ -147,6 +148,8 @@ P8 开头按[分版本验证](../docs/TEST_PLAN.md#分版本验证)恢复本节�
 见 [DEVELOPMENT_PLAN](../docs/DEVELOPMENT_PLAN.md) 的 P0-02~P0-05、P1~P7。
 
 ## 变更记录
+
+- 2027-01-01 · V1.54 · 列出刷新与退出请求适配器、配置来源和调用边界。
 
 - 2027-01-01 · V1.53 · 说明改密调用方、持锁复核、错误与事务边界。
 

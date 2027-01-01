@@ -73,6 +73,7 @@ services:
       APP_NAME: ${APP_NAME:-SecData Hub}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_FORMAT: ${LOG_FORMAT:-console}
+      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-}"
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:5173}
     ports:
       - "8000:8000"

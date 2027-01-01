@@ -1,6 +1,6 @@
 # P1 · 登录与刷新记录
 
-> 文档版本：V1.8
+> 文档版本：V1.9
 > 文档状态：部分实现
 > 最后更新：2027-01-01
 > 上级索引：[学习地图](../README.md)
@@ -94,7 +94,7 @@ def upgrade() -> None:
 
 ## 为什么第五次输错密码还要提交
 
-**P1-03 · 后端服务与 PostgreSQL · 已实测，HTTP 待联调**　[判定与事务](../../../backend/app/services/login.py#L61-L141) · [写入](../../../backend/app/repositories/login.py#L41-L66) · [并发测试](../../../backend/tests/integration/test_pg_login.py#L300) · [测试记录](../../TEST_PLAN.md#登录凭证与锁定验证)
+**P1-03 · 后端服务与 PostgreSQL · 已实测，HTTP 待联调**　[判定与事务](../../../backend/app/services/login.py#L61-L141) · [写入](../../../backend/app/repositories/login.py#L41-L66) · [并发测试](../../../backend/tests/integration/test_pg_login.py#L303) · [测试记录](../../TEST_PLAN.md#登录凭证与锁定验证)
 
 ### 先猜一次数据库里留下了什么
 
@@ -149,7 +149,7 @@ async with session.begin():
 | 两次错密同时等待 | 第一个提交 locked、5、版本 2，撤销两条。第二个等到锁后先看见 locked。共两条登录失败、一次系统锁定 | 一个错密、一个账号不可用，对应未来的 401、403 |
 | 第五次错密，写登录审计时数据库报错 | 回到 active、4、版本 1，刷新记录不变，先写的锁定审计也消失 | 服务不可用，对应未来的 503 |
 
-测试先用第三方事务挡住用户行，查到两个数据库会话都在等锁才放行。无需猜哪台设备先到。还有一种故障要单独看，提交已经发生但调用者没收到确认。这时不能凭异常断言回滚，更不能自动再记一次错密。[故障测试](../../../backend/tests/integration/test_pg_login.py#L375)在提交后注入异常，再开连接核对原记录。真实网络断开和浏览器响应仍待验。
+测试先用第三方事务挡住用户行，查到两个数据库会话都在等锁才放行。无需猜哪台设备先到。还有一种故障要单独看，提交已经发生但调用者没收到确认。这时不能凭异常断言回滚，更不能自动再记一次错密。[故障测试](../../../backend/tests/integration/test_pg_login.py#L378)在提交后注入异常，再开连接核对原记录。真实网络断开和浏览器响应仍待验。
 
 **思考题**　第二个请求发现版本从 1 变成 2。如果先比较版本，再看锁定状态，会给出什么错误结果？
 
@@ -157,7 +157,7 @@ async with session.begin():
 
 ## 密码正确为什么还不能查业务数据
 
-**P1-04 · 后端服务与 PostgreSQL · 签验与用途判断已实测，HTTP 待联调**　[登录签发](../../../backend/app/services/login.py#L117-L141) · [请求认证](../../../backend/app/services/access.py#L111-L142) · [真实库测试](../../../backend/tests/integration/test_pg_login.py#L421) · [实测记录](../../TEST_PLAN.md#访问令牌验证)
+**P1-04 · 后端服务与 PostgreSQL · 签验与用途判断已实测，HTTP 待联调**　[登录签发](../../../backend/app/services/login.py#L117-L141) · [请求认证](../../../backend/app/services/access.py#L111-L142) · [真实库测试](../../../backend/tests/integration/test_pg_login.py#L424) · [实测记录](../../TEST_PLAN.md#访问令牌验证)
 
 ### 从小林第一次登录说起
 
@@ -219,7 +219,7 @@ flowchart TD
 | 换成查询业务，账号仍正常 | `PASSWORD_CHANGE_REQUIRED` | 按 403 引导改密，不刷新 |
 | 仍查业务，账号已因连续五次错密被锁定 | `AUTH_TOKEN_REVOKED` | 按 401 清理旧会话，不刷新 |
 
-[受限用途测试](../../../backend/tests/integration/test_pg_login.py#L421-L445)还检查改密、无 Cookie 退出可通过用途判断，退出全部会话会被拒绝。测试读取前后数据库，确认这些判断没有改动账号、审计或刷新记录。有 Cookie 的退出仍需独立校验 CSRF。
+[受限用途测试](../../../backend/tests/integration/test_pg_login.py#L424-L448)还检查改密、无 Cookie 退出可通过用途判断，退出全部会话会被拒绝。测试读取前后数据库，确认这些判断没有改动账号、审计或刷新记录。有 Cookie 的退出仍需独立校验 CSRF。
 
 **思考题**　假设小林仍拿着受限令牌，用户表的改密标记已经变成 false，版本碰巧没变。他能直接查业务数据吗？
 
@@ -269,9 +269,9 @@ flowchart TD
 
 ### 把手机这一次换成失败
 
-- **成功**　[两次登录测试](../../../backend/tests/integration/test_pg_login.py#L540)用同一账号调用两次，分别用返回值计算摘要查库。每次新增一行，用户相同、族号不同，有效期都为七天。[另一条连接](../../../backend/tests/integration/test_pg_login.py#L562)在提交前看不到新增记录和成功审计，提交后两者一起出现。
-- **失败**　[冲突测试](../../../backend/tests/integration/test_pg_login.py#L586)故意让第二次拿到第一次的随机值。仓储遇到重复摘要不覆盖，插入返回零行。`scalar_one()` 要求恰好一行，零行会抛异常。登录回滚，原族 A 还在，B 没有建立，也不向调用方交付凭证。
-- **再看提交时机**　[故障测试](../../../backend/tests/integration/test_pg_login.py#L620)中，成功审计写入失败会撤销同一事务的新增记录。若提交后才丢失确认，记录已存在，调用方仍拿不到凭证。以上都是服务调用结果，尚未用浏览器验证 Cookie。
+- **成功**　[两次登录测试](../../../backend/tests/integration/test_pg_login.py#L543)用同一账号调用两次，分别用返回值计算摘要查库。每次新增一行，用户相同、族号不同，有效期都为七天。[另一条连接](../../../backend/tests/integration/test_pg_login.py#L565)在提交前看不到新增记录和成功审计，提交后两者一起出现。
+- **失败**　[冲突测试](../../../backend/tests/integration/test_pg_login.py#L589)故意让第二次拿到第一次的随机值。仓储遇到重复摘要不覆盖，插入返回零行。`scalar_one()` 要求恰好一行，零行会抛异常。登录回滚，原族 A 还在，B 没有建立，也不向调用方交付凭证。
+- **再看提交时机**　[故障测试](../../../backend/tests/integration/test_pg_login.py#L623)中，成功审计写入失败会撤销同一事务的新增记录。若提交后才丢失确认，记录已存在，调用方仍拿不到凭证。以上都是服务调用结果，尚未用浏览器验证 Cookie。
 
 **思考题**　如果把 `family_id=uuid4()` 换成 `family_id=user_id`，同一个小林登录两次，单查新增行数能发现错误吗？
 
@@ -326,8 +326,8 @@ flowchart TD
 
 ### 用测试找证据
 
-- [双请求测试](../../../backend/tests/integration/test_pg_login.py#L698)先让两条连接都等在用户行上。放行后恰好一次得到新凭证，一次返回重放。再拿 B 刷新得到 REVOKED。这里撤销的是刷新链，已经签发的访问令牌仍需按账户状态、认证版本和到期时间检查。
-- [故障测试](../../../backend/tests/integration/test_pg_login.py#L867)在审计写入时制造 SQL 错误，另一连接看到 B 没有被撤销。改为提交后注入异常时，B 已撤销，审计也在。两次都没有向调用方交付新凭证。
+- [双请求测试](../../../backend/tests/integration/test_pg_login.py#L701)先让两条连接都等在用户行上。放行后恰好一次得到新凭证，一次返回重放。再拿 B 刷新得到 REVOKED。这里撤销的是刷新链，已经签发的访问令牌仍需按账户状态、认证版本和到期时间检查。
+- [故障测试](../../../backend/tests/integration/test_pg_login.py#L870)在审计写入时制造 SQL 错误，另一连接看到 B 没有被撤销。改为提交后注入异常时，B 已撤销，审计也在。两次都没有向调用方交付新凭证。
 
 **思考题**　同事把最后一行换成抛异常，并在事务外把异常翻译成同一个 REUSED。只测返回值能看出区别吗？
 
@@ -378,11 +378,11 @@ flowchart TD
 
 ### 再走三次
 
-- **正常退出**　[实测](../../../backend/tests/integration/test_pg_login.py#L986)里，电脑用 101 再刷新得到 REVOKED，手机仍能用 202 续期。原 access 的版本没变，未过期时仍通过认证，最多保留 15 分钟。因此前端也要清空内存和对应缓存。
-- **重复点击**　第二次拿到 101 时已看到 logout，服务跳过更新。两次退出都完成，审计分别记录撤销和无变化。[并发双退出](../../../backend/tests/integration/test_pg_login.py#L1221)同样只撤销一次。
-- **写审计失败**　[故障测试](../../../backend/tests/integration/test_pg_login.py#L1152)里，写完 101 后审计报错，另一条连接仍读到退出前的状态。服务返回依赖故障。若是提交后丢失确认，则变更可能已经生效，不能自动重试。
+- **正常退出**　[实测](../../../backend/tests/integration/test_pg_login.py#L989)里，电脑用 101 再刷新得到 REVOKED，手机仍能用 202 续期。原 access 的版本没变，未过期时仍通过认证，最多保留 15 分钟。因此前端也要清空内存和对应缓存。
+- **重复点击**　第二次拿到 101 时已看到 logout，服务跳过更新。两次退出都完成，审计分别记录撤销和无变化。[并发双退出](../../../backend/tests/integration/test_pg_login.py#L1224)同样只撤销一次。
+- **写审计失败**　[故障测试](../../../backend/tests/integration/test_pg_login.py#L1155)里，写完 101 后审计报错，另一条连接仍读到退出前的状态。服务返回依赖故障。若是提交后丢失确认，则变更可能已经生效，不能自动重试。
 
-若刷新先完成，101 已是 rotated，退出改走[严格重放处置](../../../backend/tests/integration/test_pg_login.py#L1104)，撤掉 A 族的后继，B 族不受影响。没有 Cookie 的普通或受限 Bearer 退出只记审计。退出所有设备要撤销本人全部有效刷新凭证，留到 P1-14。
+若刷新先完成，101 已是 rotated，退出改走[严格重放处置](../../../backend/tests/integration/test_pg_login.py#L1107)，撤掉 A 族的后继，B 族不受影响。没有 Cookie 的普通或受限 Bearer 退出只记审计。退出所有设备要撤销本人全部有效刷新凭证，留到 P1-14。
 
 **思考题**　假如实现错误地撤销了用户 7 的所有刷新凭证，只验证电脑退出后不能续期，测试能发现问题吗？
 
@@ -438,15 +438,77 @@ flowchart TD
 
 ### 用相同的两台设备验证
 
-- **成功**　[两台设备测试](../../../backend/tests/integration/test_pg_login.py#L1295)中，版本从 1 变成 2，101 和 202 都失效，其他用户不受影响。调用方在提交后得到 None。旧令牌再次提交也被拒绝。小林用新密码登录才得到普通会话。首次登录的受限用户同样要重新登录。
+- **成功**　[两台设备测试](../../../backend/tests/integration/test_pg_login.py#L1298)中，版本从 1 变成 2，101 和 202 都失效，其他用户不受影响。调用方在提交后得到 None。旧令牌再次提交也被拒绝。小林用新密码登录才得到普通会话。首次登录的受限用户同样要重新登录。
 - **旧密码错误**　输入的新密码符合规则，但旧密码不对。结果是 AUTH_INVALID_CREDENTIALS，版本仍为 1，刷新记录不变，写一条失败审计。即使小林已有四次登录失败，改密失败也不算第五次登录。
-- **手机正好在刷新**　[两种顺序](../../../backend/tests/integration/test_pg_login.py#L1406)都用独立连接验证过。若 202 已换成 203，改密会撤销 203 并保留 202 的轮转历史。若改密先提交，202 已失效，根本不会生成 203。真实浏览器如何清理 Cookie 和跨标签通知还没验证。
+- **手机正好在刷新**　[两种顺序](../../../backend/tests/integration/test_pg_login.py#L1409)都用独立连接验证过。若 202 已换成 203，改密会撤销 203 并保留 202 的轮转历史。若改密先提交，202 已失效，根本不会生成 203。真实浏览器如何清理 Cookie 和跨标签通知还没验证。
 
 **思考题**　如果只把 101 和 202 都撤销，忘了把版本从 1 加到 2，测试只检查“手机刷新失败”够吗？
 
 **参考答案**　不够。手机仍可能用尚未过期的版本 1 直接请求本人信息。必须在提交后用旧 access 发起一次新的认证，检查得到 AUTH_TOKEN_REVOKED，再验证新密码登录成功。前者能发现漏改版本，后者能排除误把账户禁用的情况。
 
+## 为什么刷新要先检查请求来自哪里
+
+**P1-08 · 登录与刷新记录 · FastAPI 请求校验与 PostgreSQL · 适配器已测，正式路由和浏览器待验**　[请求入口](../../../backend/app/api/v1/csrf.py#L78) · [实测记录](../../TEST_PLAN.md#请求来源与双提交验证)
+
+### 浏览器知道带什么，服务端还要判断什么
+
+小林在电脑上打开管理台。刷新记录 A 已经换成 B。假如一个请求又带来 A，后端就要决定是否按重放撤销 B。
+
+直观写法是收到 A 立刻查库。问题在于浏览器可能自动带上 Cookie，光凭它无法说明请求由哪个页面发起。假如来路不明的请求也能触发重放处置，小林手里有效的 B 就会被撤销。跨站请求伪造简称 CSRF，利用的正是浏览器自动携带身份凭证的行为。SameSite=Lax 能减少这类请求，仍须核验来源。
+
+下面用教学数据推演。管理台来源是 `https://console.example`。用 C 代指独立的 43 字符随机值，A 和 B 也只是代号。
+
+1. 浏览器按 Cookie 属性自动携带 refresh_token 和 csrf_token。前者有 HttpOnly，Vue 读不到。后者允许页面读取。
+2. Vue 取最新的 C 放入 X-CSRF-Token 请求头。其他来源的页面通常读不到这个值。把同一值通过 Cookie 和请求头交来核对，就是双提交。
+3. 服务端要检查浏览器给出的 Origin 是否在独立名单里。只有这个头完全缺失，才提取 Referer 中的来源。协议、主机和非默认端口都要吻合。还要核对双提交。两项都通过才允许进入刷新服务。
+
+### 从请求头读到数据库之前
+
+未来的刷新和退出路由将 FastAPI Request 与服务器配置交给适配器。[函数 _check 的末段](../../../backend/app/api/v1/csrf.py#L63-L75)如下，保留源码语句，补充教学注释。上半段已按分号拆分 Cookie 并标记重复或错误合并的字段。
+
+```python
+    # dict.get 类似从 JS 对象读属性。没有键时返回 None，空字符串仍是有这个键。
+    raw = cookies.get("refresh_token")
+    # 条件表达式相当于 JS 的三元表达式。SecretStr 隐藏打印值，内存里仍有原文。
+    cookie = SecretStr(raw) if raw is not None else None
+    # 第二个参数是缺失时的默认值。空串会在后面的长度检查中被拒绝。
+    csrf = cookies.get("csrf_token", "")
+    # getlist 保留同名头，后面可以判断到底交了几份。
+    headers = request.headers.getlist("x-csrf-token")
+    # and 遇到假值就停止。没有唯一的头时不会访问 headers[0]。
+    valid = (
+        not ambiguous
+        and len(headers) == 1
+        # fullmatch 要求整个值恰好有 43 个允许的字符。两份相同的空串也过不了。
+        and re.fullmatch(r"[A-Za-z0-9_-]{43}", csrf) is not None
+        and re.fullmatch(r"[A-Za-z0-9_-]{43}", headers[0]) is not None
+        # 使用标准库核对两份值是否相同，减少比较耗时随相同前缀长度变化的影响。
+        and secrets.compare_digest(headers[0], csrf)
+    )
+    # 返回刷新凭证、来源判断、双提交判断。此时尚未查询刷新记录。
+    return _Checks(cookie, _trusted_source(request, settings.csrf_origins), valid)
+```
+
+`_check` 会分别算出两项判断。刷新入口要求两项都为真。退出入口把判断交给退出服务，因为即使拒绝也必须写失败审计。若只有 Bearer 且确实没有 refresh_token，退出服务不会撤销数据库里的刷新凭证。
+
+### 保持 A 不变再试一次
+
+| 请求 | 可以观察到的结果 |
+|---|---|
+| 合法来源，A 首次使用，两份 C 一致 | 轮转成功，A 标为 rotated，产生 B |
+| 旧 A，来源换成另一网站，两份 C 仍一致 | 拒绝，B 保持有效，无重放审计 |
+| 旧 A，合法来源，缺少请求头 | 拒绝，B 仍有效，同样条件用于退出会多一条匿名失败审计 |
+| 旧 A，合法来源，两份 C 都正确 | 确认重放，撤销 B，出现一条重放审计 |
+
+[真实库测试](../../../backend/tests/integration/test_pg_login.py#L1544)直接构造请求头并使用真实数据库连接。它能证明拒绝发生在轮转之前，无法证明浏览器真的会按预期写入和发送 Cookie。实际客户端应在成功刷新后读取新值。表里重复提交 A 仅用于对照测试。
+
+**思考题**　如果 Origin 明确写着其他网站，Referer 却来自管理台，两份 C 也相同，能让请求进入刷新服务吗？只检查“没有拿到新令牌”够吗？
+
+**参考答案**　不能。Origin 已存在，不能再用 Referer 覆盖它。只看没拿到令牌也不够，真正的重放同样拿不到新令牌。还要核对错误码是 CSRF_TOKEN_INVALID、B 没被撤销、重放审计没有增加。
+
 ## 变更记录
+
+- 2027-01-01 · V1.9 · 用同一枚已轮转凭证解释来源、双提交与重放处置的顺序。
 
 - 2027-01-01 · V1.8 · 用两台设备解释改密后的访问令牌与刷新凭证失效。
 

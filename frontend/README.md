@@ -1,6 +1,6 @@
 # frontend —— 管理界面
 
-> 文档版本：V1.22
+> 文档版本：V1.23
 > 文档状态：部分实现
 > 最后更新：2027-01-01
 > 上级索引：[README](../README.md)　｜　接口契约：[API_SPEC](../docs/API_SPEC.md)　｜　页面需求：[PRODUCT_PLAN §11](../docs/PRODUCT_PLAN.md)
@@ -50,7 +50,7 @@ Vue 3 + TypeScript + Element Plus + Pinia + Vite 的管理界面，覆盖计划�
 |---|---|
 | Access Token | 只放内存（Pinia store）。普通会话重载时须有 CSRF Cookie 且能确认同代次安全状态才尝试协调刷新。受限会话重载丢失内存后须重新登录 |
 | Refresh Token | 由 HttpOnly Cookie 承载，前端**读不到、也不得尝试读取**；任何接口都不传 refresh 明文 |
-| CSRF | 刷新及携带 refresh Cookie 退出时，将 `csrf_token` 写入 `X-CSRF-Token`。无 Cookie 的受限退出仅带 Bearer。是否携带 HttpOnly Cookie 由服务端判断 |
+| CSRF | 刷新及携带 refresh Cookie 退出时，将 `csrf_token` 写入 `X-CSRF-Token`。无 Cookie 的受限退出仅带 Bearer。是否携带 HttpOnly Cookie 由服务端判断。每次读取最新值，不缓存、不广播，勿自行拼接 Origin 或 Referer |
 
 ### 四层协调（缺一层就是没实现）
 
@@ -73,7 +73,7 @@ Vue 3 + TypeScript + Element Plus + Pinia + Vite 的管理界面，覆盖计划�
 | `PASSWORD_CHANGE_REQUIRED` | 只显示改密流程，禁止自动重试业务请求 |
 | `REFRESH_TOKEN_INVALID` / `EXPIRED` / `REVOKED` | 清空会话 → 跳登录页，**不重试** |
 | `REFRESH_TOKEN_REUSED` | 同上 + 提示"会话异常，请重新登录"；**禁止任何自动重试** |
-| `CSRF_TOKEN_INVALID` | 不重试，提示并刷新页面（多半是 Origin/Cookie 配置问题） |
+| `CSRF_TOKEN_INVALID` | 不重发原请求，提示核对页面来源与 Cookie。重新加载不得造成刷新循环。见[服务端实测](../docs/TEST_PLAN.md#请求来源与双提交验证)，浏览器待验 |
 | 刷新时网络失败 | 清理 `refreshPromise`、释放锁。仅明确未发出时允许下次再试，结果未知则终止该代次并要求重登 |
 
 刷新链整体清理后查无记录沿用 `REFRESH_TOKEN_INVALID`。记录保留时间不延长登录态。
@@ -178,6 +178,8 @@ npx playwright test --headed         # 观察并发时序
 见 [DEVELOPMENT_PLAN](../docs/DEVELOPMENT_PLAN.md) P0-07 与各阶段的前端任务。
 
 ## 变更记录
+
+- 2027-01-01 · V1.23 · 说明双提交取值、失败后处理及待验范围。
 
 - 2027-01-01 · V1.22 · 记录改密后跨标签清理义务与设计协作安排。
 
