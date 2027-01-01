@@ -1,8 +1,8 @@
 # P1 · 登录与刷新记录
 
-> 文档版本：V1.6
+> 文档版本：V1.7
 > 文档状态：部分实现
-> 最后更新：2026-12-31
+> 最后更新：2027-01-01
 > 上级索引：[学习地图](../README.md)
 
 ## 为什么电脑上的刷新记录不能接到手机上
@@ -227,7 +227,7 @@ flowchart TD
 
 ## 为什么同一个人登录两次要分成两组
 
-**P1-05 · 登录与刷新记录 · 后端服务与 PostgreSQL · 首发和轮转已实测，HTTP 待验**　[服务源码](../../../backend/app/services/refresh.py#L35-L47) · [登录调用方](../../../backend/app/services/login.py#L122-L141) · [实测记录](../../TEST_PLAN.md#刷新凭证首发验证)
+**P1-05 · 登录与刷新记录 · 后端服务与 PostgreSQL · 首发和轮转已实测，HTTP 待验**　[服务源码](../../../backend/app/services/refresh.py#L36-L48) · [登录调用方](../../../backend/app/services/login.py#L122-L141) · [实测记录](../../TEST_PLAN.md#刷新凭证首发验证)
 
 ### 一个人，两次普通登录
 
@@ -279,7 +279,7 @@ flowchart TD
 
 ## 为什么拒绝第二次刷新还要提交
 
-**P1-05、06 · 登录与刷新记录 · 后端服务与 PostgreSQL · 轮转和重放已实测，HTTP 待验**　[轮转判断](../../../backend/app/services/refresh.py#L76-L87) · [事务入口](../../../backend/app/services/refresh.py#L126) · [实测记录](../../TEST_PLAN.md#刷新轮转与重放验证)
+**P1-05、06 · 登录与刷新记录 · 后端服务与 PostgreSQL · 轮转和重放已实测，HTTP 待验**　[轮转判断](../../../backend/app/services/refresh.py#L77-L88) · [事务入口](../../../backend/app/services/refresh.py#L137) · [实测记录](../../TEST_PLAN.md#刷新轮转与重放验证)
 
 ### 一个旧值，两个请求
 
@@ -299,7 +299,7 @@ flowchart TD
 
 ### 读一遍真实判断
 
-[服务文件](../../../backend/app/services/refresh.py#L67)的 `_rotate_locked` 接收当前事务会话、锁内用户和旧记录等参数。以下保留真实语句和缩进，补充教学注释。
+[服务文件](../../../backend/app/services/refresh.py#L68)的 `_rotate_locked` 接收当前事务会话、锁内用户和旧记录等参数。以下保留真实语句和缩进，补充教学注释。
 
 ```python
     # 在拿到两把锁之后读 UTC 时间，避免沿用排队前的时刻。
@@ -333,7 +333,64 @@ flowchart TD
 
 **参考答案**　看不出。异常穿过事务边界时会触发回滚。要再查 B 的撤销原因和失败审计，并实际用 B 刷新一次。正确实现应查到 reuse_detected 和一条重放审计，B 也不能再换到新凭证。
 
+## 为什么退出电脑后手机还能刷新
+
+**P1-05 · 登录与刷新记录 · 后端服务与 PostgreSQL · 当前登录退出已实测，HTTP 待联调**　[入口](../../../backend/app/services/logout.py#L94) · [写入](../../../backend/app/repositories/refresh.py#L148) · [真实库验证](../../TEST_PLAN.md#登出撤销验证)
+
+### 从两条登录记录开始
+
+小林分别在电脑、手机登录。下面用短编号代替真实 UUID。退出前，电脑的刷新记录是 101，手机的是 202，用户都是 7。两次登录的族号分别为 A 和 B。
+
+如果在 Vue 的列表里用 `rows.filter(row => row.userId !== 7)`，两行都会消失。类似地，SQL 只用 `WHERE user_id = 7` 撤销，会让两台设备都无法续期。用户点的是电脑上的「退出当前登录」。应该只改 101，还要保留这条记录，以便下次识别它已经退出。Vue 的过滤只影响页面，撤销要靠后端写入数据库。
+
+### 服务怎样找到 101
+
+未来的退出接口把 refresh Cookie 和来源、CSRF 检查结果交给 `logout`。有 Cookie 时，即使值为空，也不能改用 Bearer 身份。检查通过后，服务算摘要定位记录，按用户、凭证的顺序加锁，复核当前状态。有效记录才交给 [revoke_current](../../../backend/app/repositories/refresh.py#L150-L164)。下面是这次更新的真实语句，补了教学注释。
+
+```python
+    # await 等数据库执行完这条 SQL。session 仍由退出服务管理，还没提交。
+    rows = await session.execute(
+        # 用 SQLAlchemy 构造 UPDATE，目标表是 refresh_tokens。
+        update(RefreshToken)
+        # where 中的条件用 AND 连接，必须同时成立。
+        .where(
+            # current 来自锁内查询。三个编号分别是 101、7、A。
+            RefreshToken.id == current.id,
+            RefreshToken.user_id == current.user_id,
+            RefreshToken.family_id == current.family_id,
+            # is_(None) 生成 IS NULL。已经撤销或已被替换的记录不能改写。
+            RefreshToken.revoked_at.is_(None),
+            RefreshToken.revoked_reason.is_(None),
+            RefreshToken.replaced_by_id.is_(None),
+            # 取锁后的时间必须早于过期时刻。
+            RefreshToken.expires_at > now,
+        )
+        # 记录撤销时刻和原因，原行仍在。
+        .values(revoked_at=now, revoked_reason="logout")
+        # 让数据库返回实际更新的行号，避免把零行更新当成成功。
+        .returning(RefreshToken.id)
+    )
+    # 取唯一一行的第一列。零行或多行都抛异常，外层回滚。
+    rows.scalar_one()
+```
+
+更新成功后，同一个事务还要写 `auth.logout` 审计。等提交确认，调用方才得到 None。后续接口按约定返回 204 并清 Cookie。这里用数据库锁换来确定的执行顺序，代价是同一账号的并发操作可能排队。
+
+### 再走三次
+
+- **正常退出**　[实测](../../../backend/tests/integration/test_pg_login.py#L983)里，电脑用 101 再刷新得到 REVOKED，手机仍能用 202 续期。原 access 的版本没变，未过期时仍通过认证，最多保留 15 分钟。因此前端也要清空内存和对应缓存。
+- **重复点击**　第二次拿到 101 时已看到 logout，服务跳过更新。两次退出都完成，审计分别记录撤销和无变化。[并发双退出](../../../backend/tests/integration/test_pg_login.py#L1218)同样只撤销一次。
+- **写审计失败**　[故障测试](../../../backend/tests/integration/test_pg_login.py#L1149)里，写完 101 后审计报错，另一条连接仍读到退出前的状态。服务返回依赖故障。若是提交后丢失确认，则变更可能已经生效，不能自动重试。
+
+若刷新先完成，101 已是 rotated，退出改走[严格重放处置](../../../backend/tests/integration/test_pg_login.py#L1101)，撤掉 A 族的后继，B 族不受影响。没有 Cookie 的普通或受限 Bearer 退出只记审计。退出所有设备要撤销本人全部有效刷新凭证，留到 P1-14。
+
+**思考题**　假如实现错误地撤销了用户 7 的所有刷新凭证，只验证电脑退出后不能续期，测试能发现问题吗？
+
+**参考答案**　不能。错误实现也会撤销 101。还要在手机刷新前核对 202 保持原样，再实际用手机的凭证刷新成功。这样才能证明目标设备失效，同时保留其他登录。
+
 ## 变更记录
+
+- 2027-01-01 · V1.7 · 用电脑和手机两次登录解释当前退出、重复退出与回滚。
 
 - 2026-12-31 · V1.6 · 用两个请求解释拒绝重放为何要提交，更新首发和登录测试入口。
 

@@ -48,6 +48,7 @@ _OPERATIONS = {
         "backend_started",
         "login_processed",
         "login_unavailable",
+        "logout_unavailable",
         "refresh_replay",
         "refresh_unavailable",
         "backend_stopped",

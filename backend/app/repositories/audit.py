@@ -84,3 +84,28 @@ async def insert_refresh_failure(
         .returning(AuditLog.id)
     )
     rows.scalar_one()
+
+
+async def insert_logout(
+    session: AsyncSession,
+    *,
+    user_id: UUID | None,
+    username: str | None,
+    result: str,
+    reason: str,
+) -> None:
+    # user_id 是已核实的目标。只有同时核实了身份才会提供用户名快照。
+    rows = await session.execute(
+        insert(AuditLog.__table__)
+        .values(
+            action="auth.logout",
+            resource_type="user",
+            resource_id=user_id,
+            actor_id=user_id if username is not None else None,
+            actor_username=username,
+            result=result,
+            detail={"reason": reason},
+        )
+        .returning(AuditLog.id)
+    )
+    rows.scalar_one()

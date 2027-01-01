@@ -1,4 +1,4 @@
-"""登录与刷新审计。上层负责认证、核实目标和决定事务结果。"""
+"""登录、刷新与退出审计。上层负责认证、核实目标和决定事务结果。"""
 
 from enum import Enum
 from ipaddress import IPv4Address, IPv6Address
@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.repositories.audit import (
     insert_account_lock,
     insert_login,
+    insert_logout,
     insert_refresh_failure,
     lookup_username,
 )
@@ -90,6 +91,16 @@ def _agent_category(value: str | None) -> str:
     return "other"
 
 
+def check_peer(peer_ip: IPv4Address | IPv6Address, user_agent: str | None) -> None:
+    # 退出入口在查 Cookie 前就检查上下文，避免只有命中重放时才因缺少来源而报错。
+    if (
+        type(peer_ip) not in (IPv4Address, IPv6Address)
+        or (isinstance(peer_ip, IPv6Address) and peer_ip.scope_id is not None)
+        or (user_agent is not None and type(user_agent) is not str)
+    ):
+        raise AuditWriteError("缺少可信请求上下文")
+
+
 async def record_replay(
     session: AsyncSession,
     *,
@@ -103,10 +114,9 @@ async def record_replay(
         or not session.is_active
         or not isinstance(user_id, UUID)
         or not isinstance(family_id, UUID)
-        or type(peer_ip) not in (IPv4Address, IPv6Address)
-        or (isinstance(peer_ip, IPv6Address) and peer_ip.scope_id is not None)
     ):
         raise AuditWriteError("重放审计缺少可信上下文")
+    check_peer(peer_ip, user_agent)
     try:
         await insert_refresh_failure(
             session,
@@ -127,3 +137,42 @@ async def record_refresh_outage(session: AsyncSession, user_id: UUID | None) -> 
         await insert_refresh_failure(session, user_id=user_id)
     except SQLAlchemyError:
         raise AuditWriteError("刷新故障审计写入失败") from None
+
+
+class LogoutOutcome(Enum):
+    CURRENT = "CURRENT_REVOKED"
+    BEARER = "BEARER_ONLY"
+    UNCHANGED = "NO_CHANGE"
+    REPLAY = "REPLAY_HANDLED"
+    CSRF = "CSRF_TOKEN_INVALID"
+    MISSING = "AUTH_REQUIRED"
+    UNAVAILABLE = "DEPENDENCY_UNAVAILABLE"
+
+
+async def record_logout(
+    session: AsyncSession, *, outcome: LogoutOutcome, user_id: UUID | None
+) -> None:
+    """只记录内部分类。重复退出可成功完成，但不能冒充本人或宣称再次撤销。"""
+    if (
+        not session.in_transaction()
+        or not session.is_active
+        or type(outcome) is not LogoutOutcome
+        or (user_id is not None and not isinstance(user_id, UUID))
+    ):
+        raise AuditWriteError("退出审计上下文无效")
+    failed = outcome in (LogoutOutcome.CSRF, LogoutOutcome.MISSING, LogoutOutcome.UNAVAILABLE)
+    try:
+        username = None
+        if outcome in (LogoutOutcome.CURRENT, LogoutOutcome.BEARER):
+            username = await lookup_username(session, user_id) if user_id is not None else None
+            if username is None:
+                raise AuditWriteError("退出审计缺少已核验身份")
+        await insert_logout(
+            session,
+            user_id=user_id,
+            username=username,
+            result="failure" if failed else "success",
+            reason=outcome.value,
+        )
+    except SQLAlchemyError:
+        raise AuditWriteError("退出审计写入失败") from None

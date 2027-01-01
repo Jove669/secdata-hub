@@ -1,8 +1,8 @@
 # SecData Hub API 接口规范
 
-> 文档版本：V1.31
+> 文档版本：V1.32
 > 文档状态：部分实现
-> 最后更新：2026-12-31
+> 最后更新：2027-01-01
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　数据结构：[DATA_MODEL.md](DATA_MODEL.md)
 
 本文件是**对外契约**。接口行为一旦实现，本文件必须与代码一致；行为变更先改本文件并记录，再改代码。FastAPI 自动生成的 OpenAPI 是本文档的机械视图，**业务语义、错误码、权限要求以本文件为准**。
@@ -333,8 +333,10 @@ Cache-Control: no-store
 
 ### 2.4 `POST /auth/logout`
 
-- 有 refresh Cookie 时先执行 §1.7 的来源与 CSRF 校验，通过后撤销该条（`revoked_reason=logout`）并清除两个 Cookie。校验失败返回 403，不改变会话。
-- 无 Cookie 但带 Bearer 时仅返回幂等 204，不据此执行 Cookie 撤销，也不能绕过已有 Cookie 的 CSRF 校验。
+[后端服务](TEST_PLAN.md#登出撤销验证)已验，HTTP、来源检查、双提交和浏览器清除待验。按 [DEC-035](adr/ADR-005-account-lifecycle-and-audit.md#当前登录退出)，未知、过期或已经退出不改历史。若命中 rotated，按 §2.3 撤销同用户同族剩余凭证，重放与退出审计同事务，退出完成仍为 204。每次请求必记 auth.logout。依赖或审计失败、提交结果不明返回 503 `DEPENDENCY_UNAVAILABLE`，不得自动重试。
+
+- 有 refresh Cookie 时先执行 §1.7 的来源与 CSRF 校验，通过后仅撤销当前有效记录（`revoked_reason=logout`）并清除两个 Cookie。空值也算携带，不能改走 Bearer。校验失败返回 403，不改变会话。
+- 无 Cookie 但带 Bearer 时仅返回幂等 204，不据此执行 Cookie 撤销，也不能绕过已有 Cookie 的 CSRF 校验。失效 Bearer 按匿名无变化处理。两种凭证均缺失返回 401 `AUTH_REQUIRED`。
 - 受限退出同样清除前端内存与相关标签状态。无 Cookie 时没有可撤销的刷新记录，受限 access 仍遵守普通登出的剩余时效和用途限制。
 - 响应：`204 No Content`。**不返回"已登出"以外的信息**，避免泄露 token 是否存在。
 
@@ -896,6 +898,7 @@ Syslog 的 `delivered` 仅表示本地发送完成。`lastHttpStatus`、`httpSta
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2027-01-01 | V1.32 | 明确退出时空 Cookie、重放、无效 Bearer 和必需审计边界。 |
 | 2026-12-31 | V1.31 | 标注刷新服务返回值、重放审计前提与 HTTP 待验项。 |
 | 2026-12-31 | V1.30 | 限定刷新族归属，并明确 Cookie 同步续期、清除及结果未知时的客户端义务。 |
 | 2026-12-31 | V1.29 | 补充访问令牌服务与客户端联调边界。 |

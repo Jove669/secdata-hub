@@ -1,8 +1,8 @@
 # frontend —— 管理界面
 
-> 文档版本：V1.20
+> 文档版本：V1.21
 > 文档状态：部分实现
-> 最后更新：2026-12-31
+> 最后更新：2027-01-01
 > 上级索引：[README](../README.md)　｜　接口契约：[API_SPEC](../docs/API_SPEC.md)　｜　页面需求：[PRODUCT_PLAN §11](../docs/PRODUCT_PLAN.md)
 
 Vite、Vue、Pinia 和路由骨架已落地，登录和首页均为占位页。[访问令牌验证](../docs/TEST_PLAN.md#访问令牌验证)只覆盖后端服务。将来 access 只存内存，受限会话只展示本人最小信息、改密和退出。仅普通会话遇到 AUTH_TOKEN_EXPIRED 可进入刷新流程。AUTH_TOKEN_REVOKED 清理会话，PASSWORD_CHANGE_REQUIRED 引导改密，503 不重放请求。[首个管理员](../scripts/README.md#首个平台管理员)仅由离线工具创建，前端无初始化页面，不接收或展示初始密码。数据库改密标记已验证，受限登录和改密页面尚未联调。[登录审计](../docs/TEST_PLAN.md#登录审计写入验证)仅在服务层实测，页面不能自行声明登录结果或操作者。[密码核验与锁定](../docs/TEST_PLAN.md#登录凭证与锁定验证)已在后端独立库验证，HTTP 与页面仍待联调。登录 401 不触发静默刷新，403 按账户不可用处理。页面不能自行累计次数、判断已锁定或在 503 后自动重提密码。
@@ -50,7 +50,7 @@ Vue 3 + TypeScript + Element Plus + Pinia + Vite 的管理界面，覆盖计划�
 |---|---|
 | Access Token | 只放内存（Pinia store）。普通会话重载时须有 CSRF Cookie 且能确认同代次安全状态才尝试协调刷新。受限会话重载丢失内存后须重新登录 |
 | Refresh Token | 由 HttpOnly Cookie 承载，前端**读不到、也不得尝试读取**；任何接口都不传 refresh 明文 |
-| CSRF | 刷新及携带 refresh Cookie 退出时，将 `csrf_token` 写入 `X-CSRF-Token`。无 Cookie 的受限退出仅带 Bearer |
+| CSRF | 刷新及携带 refresh Cookie 退出时，将 `csrf_token` 写入 `X-CSRF-Token`。无 Cookie 的受限退出仅带 Bearer。是否携带 HttpOnly Cookie 由服务端判断 |
 
 ### 四层协调（缺一层就是没实现）
 
@@ -80,7 +80,8 @@ Vue 3 + TypeScript + Element Plus + Pinia + Vite 的管理界面，覆盖计划�
 
 ### 账户与成员变更（[ADR-005](../docs/adr/ADR-005-account-lifecycle-and-audit.md)，待实现）
 
-- 登录返回 `mustChangePassword=true` 时仅显示本人最小信息、改密和退出。受限令牌不续期，不广播为普通令牌。后端独立校验每个请求。
+- 登录返回 `mustChangePassword=true` 时仅显示本人最小信息、改密和退出。受限令牌不续期，不广播为普通令牌。
+- [当前登录退出](../docs/TEST_PLAN.md#登出撤销验证)仅服务层已验。客户端仍须串行协调刷新与退出，清空该代次的内存令牌、租户选择与缓存并通知其他标签。普通退出不影响其他独立登录。已有 access 最多仍可用 15 分钟。退出完成的 204 不表示所有设备失效，结果不明不得重试旧凭证或恢复旧页面。后端独立校验每个请求。
 - 改密成功后清除旧令牌、租户选择与缓存，广播退出并提示用新密码登录。各标签丢弃旧会话发出的请求结果及迟到的刷新广播，禁止恢复已清空的权限。前端 `generation` 只协调刷新，服务端 `auth_version` 决定旧令牌能否使用。
 - 平台解锁操作只向有 `user:write` 的其他平台管理员展示，提交安全原因。解锁后不自动登录。成员移除后刷新列表与权限，重加须显式选择角色并使用服务端返回的新成员 ID。
 
@@ -175,6 +176,8 @@ npx playwright test --headed         # 观察并发时序
 见 [DEVELOPMENT_PLAN](../docs/DEVELOPMENT_PLAN.md) P0-07 与各阶段的前端任务。
 
 ## 变更记录
+
+- 2027-01-01 · V1.21 · 明确退出后的客户端清理责任与访问令牌剩余窗口。
 
 - 2026-12-31 · V1.20 · 区分后端严格重放实测与前端协调待验。
 

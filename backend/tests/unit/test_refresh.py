@@ -116,7 +116,7 @@ async def test_alerts_do_not_log_input(fmt, monkeypatch, restore_logging, capsys
             user_agent="private-marker",
         )
     outage.assert_awaited_once()
-    await refresh._alert("refresh_replay")
+    await refresh.alert("refresh_replay")
     output = capsys.readouterr().out
     assert "refresh_unavailable" in output and "refresh_replay" in output
     rendered = output + "".join(traceback.format_exception(exc.value))

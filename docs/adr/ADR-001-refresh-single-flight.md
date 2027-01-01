@@ -1,8 +1,8 @@
 # ADR-001 前端会话协调：同标签单飞 + 跨标签互斥，服务端严格轮转
 
-> 文档版本：V1.5
+> 文档版本：V1.6
 > 文档状态：部分实现
-> 最后更新：2026-12-31
+> 最后更新：2027-01-01
 > 上级索引：[INDEX.md](../INDEX.md)
 > 决策状态：**已接受（Accepted）**
 > 决策编号：`DEC-010`（登记于 [ARCHITECTURE.md](../ARCHITECTURE.md) §11.2）
@@ -37,7 +37,7 @@
 [第 64 轮双请求实测](../TEST_PLAN.md#刷新轮转与重放验证)已验证两条独立连接使用同一旧值时，一次轮转，一次重放，后继被撤销。无可撤销行也要留重放审计。浏览器协调、HTTP 和 Cookie 尚未联验。
 
 - 旧 Refresh Token 在轮转成功后**立即失效**，无任何宽限窗口。
-- 已 `rotated` 的 token 被再次使用 → **立即吊销已核验的 `(user_id, family_id)` 下尚未撤销的 token，保留轮转历史**，返回 `401 REFRESH_TOKEN_REUSED`，写 `audit_logs(auth.refresh_replay)`。
+- 已 `rotated` 的 token 被再次使用 → **立即吊销已核验的 `(user_id, family_id)` 下尚未撤销的 token，保留轮转历史**，写 `audit_logs(auth.refresh_replay)`。刷新端点返回 `401 REFRESH_TOKEN_REUSED`。按 [DEC-035](ADR-005-account-lifecycle-and-audit.md#当前登录退出)，退出遇到旧值也执行同一处置并写退出审计，完成后统一 204，不泄露是否查到凭证。
 - **不引入 3–5 秒宽限窗口**。理由见 §7.1。
 - `REFRESH_TOKEN_REUSED` 是**终态**：客户端不得自动重试、不得吞掉错误，必须登出并提示重新登录。
 
@@ -189,6 +189,7 @@ frontend/src/auth/http.ts        fetch 封装：普通 access 过期 → 触发�
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2027-01-01 | V1.6 | 区分刷新重放拒绝和退出时的幂等响应。 |
 | 2026-12-31 | V1.5 | 补充后端严格轮转实测，客户端义务仍待验证。 |
 | 2026-12-31 | V1.4 | 终审 02、03 定稿。修订断网重试与独立浏览器误述，明确仅有锁和双 Cookie 的行为，尚待实现。 |
 | 2026-12-14 | V1.3 | DEC-021 补充整族清理前后刷新失败的处理 |

@@ -60,6 +60,19 @@ class Record:
     replaced_by_id: UUID | None
 
 
+async def lock_owner(session: AsyncSession, user_id: UUID) -> Owner | None:
+    owner = (
+        await session.execute(
+            select(
+                User.id, User.status, User.auth_version, User.must_change_password, User.deleted_at
+            )
+            .where(User.id == user_id)
+            .with_for_update()
+        )
+    ).one_or_none()
+    return Owner(*owner) if owner is not None else None
+
+
 async def lock_record(session: AsyncSession, digest: str) -> tuple[Owner, Record] | None:
     # 第一次查询只定位。不能先锁凭证，否则会与先锁用户的改密、锁定操作互相等待。
     pointer = (
@@ -72,15 +85,7 @@ async def lock_record(session: AsyncSession, digest: str) -> tuple[Owner, Record
     if pointer is None:
         return None
     # 包括软删除账号。提前过滤会漏掉旧凭证重放。只选列，避免复用等锁前的 ORM 对象。
-    owner = (
-        await session.execute(
-            select(
-                User.id, User.status, User.auth_version, User.must_change_password, User.deleted_at
-            )
-            .where(User.id == pointer.user_id)
-            .with_for_update()
-        )
-    ).one_or_none()
+    owner = await lock_owner(session, pointer.user_id)
     if owner is None:
         return None
     row = (
@@ -103,7 +108,7 @@ async def lock_record(session: AsyncSession, digest: str) -> tuple[Owner, Record
             .with_for_update()
         )
     ).one_or_none()
-    return (Owner(*owner), Record(*row)) if row is not None else None
+    return (owner, Record(*row)) if row is not None else None
 
 
 async def mark_rotated(session: AsyncSession, old: Record, successor: UUID, now: datetime) -> None:
@@ -138,3 +143,22 @@ async def revoke_family(session: AsyncSession, old: Record, now: datetime) -> No
     # 已无可撤销行也可能是再次重放。只有仍有活跃行时才拒绝确认处置。
     if await session.scalar(select(RefreshToken.id).where(*active).limit(1)) is not None:
         raise RuntimeError("刷新记录撤销不完整")
+
+
+async def revoke_current(session: AsyncSession, current: Record, now: datetime) -> None:
+    # 退出只改刚刚锁定的有效行。必须确认写入，否则不能记为成功撤销。
+    rows = await session.execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.id == current.id,
+            RefreshToken.user_id == current.user_id,
+            RefreshToken.family_id == current.family_id,
+            RefreshToken.revoked_at.is_(None),
+            RefreshToken.revoked_reason.is_(None),
+            RefreshToken.replaced_by_id.is_(None),
+            RefreshToken.expires_at > now,
+        )
+        .values(revoked_at=now, revoked_reason="logout")
+        .returning(RefreshToken.id)
+    )
+    rows.scalar_one()

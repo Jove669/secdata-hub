@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from enum import Enum
 from hashlib import sha256
 from ipaddress import IPv4Address, IPv6Address
+from typing import Literal
 from uuid import UUID, uuid4
 
 from pydantic import SecretBytes, SecretStr
@@ -113,7 +114,9 @@ async def _rotate_locked(
     return Refreshed(access, token)
 
 
-async def _alert(event: str) -> None:
+async def alert(
+    event: Literal["refresh_replay", "refresh_unavailable", "logout_unavailable"],
+) -> None:
     # 只发已登记的固定事件。运行日志输出故障不改变已提交的拒绝结果。
     with suppress(Exception):
         log = get_logger()
@@ -121,6 +124,14 @@ async def _alert(event: str) -> None:
             await log.aerror(event)
         else:
             await log.acritical(event)
+
+
+def refresh_digest(token: SecretStr | None) -> str | None:
+    # 32 字节的无填充 URL 安全编码恰好占 43 个字符。非法输入不查库。
+    raw = token.get_secret_value() if isinstance(token, SecretStr) else None
+    if type(raw) is not str or not re.fullmatch(r"[a-zA-Z0-9_-]{43}", raw):
+        return None
+    return sha256(raw.encode("ascii")).hexdigest()
 
 
 async def rotate(
@@ -132,11 +143,9 @@ async def rotate(
     user_agent: str | None,
 ) -> Refreshed | Rejected:
     """供通过来源和 CSRF 校验的入口调用。peer_ip 必须来自已核验的连接。"""
-    # 32 字节的无填充 URL 安全编码恰好占 43 个字符。非法输入不查库。
-    raw = token.get_secret_value() if isinstance(token, SecretStr) else None
-    if type(raw) is not str or not re.fullmatch(r"[a-zA-Z0-9_-]{43}", raw):
+    digest = refresh_digest(token)
+    if digest is None:
         return Rejected.INVALID
-    digest = sha256(raw.encode("ascii")).hexdigest()
     target = None
     try:
         async with factory() as session, session.begin():
@@ -156,8 +165,8 @@ async def rotate(
                     await record_refresh_outage(audit, target)
                 raise
     except Exception:
-        await _alert("refresh_unavailable")
+        await alert("refresh_unavailable")
         raise RefreshUnavailable("DEPENDENCY_UNAVAILABLE") from None
     if result is Rejected.REUSED:
-        await _alert("refresh_replay")
+        await alert("refresh_replay")
     return result

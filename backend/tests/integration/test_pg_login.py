@@ -1,6 +1,6 @@
 """TC-AUTH-006、007、031、042～046、054、055、061、065、067、TC-LOG-013 的服务层部分。
 
-每例新建模式 B 独立库。
+含当前登录退出 TC-AUTH-068，每例新建模式 B 独立库。
 """
 
 import asyncio
@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
-from app.services import access, audit, login, refresh
+from app.services import access, audit, login, logout, refresh
 from app.services.access import AccessError, Action, Identity, authenticate
 from app.services.audit import LoginOutcome
 from app.services.login import LoginUnavailable, Verified
@@ -696,7 +696,7 @@ async def test_rotation_same_cookie_serializes(factory, access_key, monkeypatch)
     original, family = await _ordinary(factory, access_key)
     before = await _chain(factory, family)
     alert = AsyncMock()
-    monkeypatch.setattr(refresh, "_alert", alert)
+    monkeypatch.setattr(refresh, "alert", alert)
     async with asyncio.TaskGroup() as tasks, factory.begin() as blocker:
         await blocker.execute(text("SELECT id FROM users WHERE username='other' FOR UPDATE"))
         attempts = [
@@ -867,7 +867,7 @@ async def test_rotation_failure_boundaries(factory, access_key, monkeypatch, sta
         assert isinstance(await _refresh(factory, access_key, token), Refreshed)
     before = await _chain(factory, family)
     alert = AsyncMock()
-    monkeypatch.setattr(refresh, "_alert", alert)
+    monkeypatch.setattr(refresh, "alert", alert)
 
     async def fail_audit(session, **kwargs):
         await session.execute(text("SELECT 1/0"))
@@ -948,3 +948,286 @@ async def test_rotation_non_replay_denials(factory, access_key):
     with pytest.raises(RefreshUnavailable):
         await _refresh(factory, access_key, original, peer=ip_address("fe80::1%private-marker"))
     assert await _chain(factory, family) == prior and await _replays(factory) == []
+
+
+async def _logout(factory, key, cookie=None, bearer=None, *, origin=True, csrf=True):
+    return await logout.logout(
+        factory,
+        cookie=cookie,
+        bearer=bearer,
+        secret=key,
+        origin_valid=origin,
+        csrf_valid=csrf,
+        peer_ip=PEER,
+        user_agent=None,
+    )
+
+
+async def _logout_logs(factory):
+    async with factory.begin() as session:
+        return (
+            await session.execute(
+                text("""
+            SELECT resource_type,resource_id,actor_id,actor_username,result,detail,
+                   tenant_id,ip_address,user_agent
+            FROM audit_logs WHERE action='auth.logout' ORDER BY created_at
+        """)
+            )
+        ).all()
+
+
+def _logged(reason, target=None, actor=None, name=None, result="success"):
+    return ("user", target, actor, name, result, {"reason": reason}, None, None, None)
+
+
+async def test_logout_only_current_and_repeat(factory, access_key):
+    first = await login.login_with_access(factory, "other", RIGHT, secret=access_key)
+    cookie = first.refresh_token
+    family = await _initial_record(factory, cookie)
+    second, other_family = await _ordinary(factory, access_key)
+    other = await _chain(factory, other_family)
+    before = await _state(factory, "other")
+    # 提供另一个账号的 Bearer，退出仍只能以 Cookie 定位。
+    restricted = await login.login_with_access(factory, "lin", RIGHT, secret=access_key)
+    assert await _logout(factory, access_key, cookie, restricted.access_token) is None
+    (row,) = await _chain(factory, family)
+    assert row.revoked_reason == "logout" and row.revoked_at is not None
+    assert await _refresh(factory, access_key, cookie) is Rejected.REVOKED
+    assert await _logout(factory, access_key, cookie) is None
+    assert await _chain(factory, family) == [row]
+    assert await _chain(factory, other_family) == other
+    assert (await _state(factory, "other"))[0] == before[0]
+    assert await _logout_logs(factory) == [
+        _logged("CURRENT_REVOKED", OTHER, OTHER, "other"),
+        _logged("NO_CHANGE", OTHER),
+    ]
+    assert await authenticate(factory, first.access_token, access_key, Action.BUSINESS) == Identity(
+        OTHER, 1, False
+    )
+    assert isinstance(await _refresh(factory, access_key, second), Refreshed)
+
+
+async def test_logout_bearer_identity_and_cookie_precedence(factory, access_key):
+    ordinary = await login.login_with_access(factory, "other", RIGHT, secret=access_key)
+    restricted = await login.login_with_access(factory, "lin", RIGHT, secret=access_key)
+    before = (await _state(factory))[2]
+    for value in (ordinary.access_token, restricted.access_token, SecretStr("private-marker")):
+        assert await _logout(factory, access_key, bearer=value) is None
+    assert await authenticate(factory, restricted.access_token, access_key, Action.ME) == Identity(
+        LIN, 1, True
+    )
+    for cookie, origin, csrf in (
+        (ordinary.refresh_token, False, True),
+        (ordinary.refresh_token, True, False),
+        (SecretStr(""), True, False),
+    ):
+        with pytest.raises(logout.LogoutError, match="^CSRF_TOKEN_INVALID$"):
+            await _logout(
+                factory, access_key, cookie, ordinary.access_token, origin=origin, csrf=csrf
+            )
+    for cookie in (SecretStr(""), SecretStr(secrets.token_urlsafe(32))):
+        assert await _logout(factory, access_key, cookie, ordinary.access_token) is None
+    with pytest.raises(logout.LogoutError, match="^AUTH_REQUIRED$"):
+        await _logout(factory, access_key)
+    assert (await _state(factory))[2] == before
+    assert await _logout_logs(factory) == [
+        _logged("BEARER_ONLY", OTHER, OTHER, "other"),
+        _logged("BEARER_ONLY", LIN, LIN, "lin"),
+        _logged("NO_CHANGE"),
+        _logged("CSRF_TOKEN_INVALID", result="failure"),
+        _logged("CSRF_TOKEN_INVALID", result="failure"),
+        _logged("CSRF_TOKEN_INVALID", result="failure"),
+        _logged("NO_CHANGE"),
+        _logged("NO_CHANGE"),
+        _logged("AUTH_REQUIRED", result="failure"),
+    ]
+
+
+async def test_logout_bearer_changed_while_waiting(factory, access_key):
+    signed = await login.login_with_access(factory, "other", RIGHT, secret=access_key)
+    async with asyncio.TaskGroup() as tasks, factory.begin() as blocker:
+        await blocker.execute(text("UPDATE users SET auth_version=2 WHERE id=:id"), {"id": OTHER})
+        attempt = tasks.create_task(_logout(factory, access_key, bearer=signed.access_token))
+        await _wait_for_locks(factory, 1)
+    assert attempt.result() is None
+    assert await _logout_logs(factory) == [_logged("NO_CHANGE")]
+    await _initial_record(factory, signed.refresh_token)
+
+
+async def test_logout_history_and_scope(factory, access_key):
+    # 测试库里 LIN/LIN 与 OTHER/LIN 已有相同族号。注入同号、已过期的旧记录。
+    previous = (await _state(factory))[2]
+    tokens = []
+    async with factory.begin() as session:
+        for _ in range(2):
+            raw = SecretStr(secrets.token_urlsafe(32))
+            tokens.append(raw)
+            digest = sha256(raw.get_secret_value().encode("ascii")).hexdigest()
+            await session.execute(
+                text("""
+                INSERT INTO refresh_tokens(user_id,family_id,token_hash,issued_at,expires_at)
+                VALUES (:uid,:family,:digest,now()-interval '14 days',now()-interval '7 days')
+            """),
+                {"uid": OTHER, "family": LIN, "digest": digest},
+            )
+        await session.execute(
+            text("""
+            UPDATE refresh_tokens SET revoked_at=now()-interval '10 days',revoked_reason='rotated'
+            WHERE token_hash=:digest
+        """),
+            {"digest": digest},
+        )
+    before = (await _state(factory))[2]
+    assert await _logout(factory, access_key, tokens[0]) is None
+    assert (await _state(factory))[2] == before
+    with pytest.raises(logout.LogoutError, match="^CSRF_TOKEN_INVALID$"):
+        await _logout(factory, access_key, tokens[1], csrf=False)
+    assert (await _state(factory))[2] == before and not await _replays(factory)
+    assert await _logout(factory, access_key, tokens[1]) is None
+    after = (await _state(factory))[2]
+    assert {k: v for k, v in after.items() if k[0] == LIN} == {
+        k: v for k, v in previous.items() if k[0] == LIN
+    }
+    assert after[OTHER, None, None] == 0
+    assert len(await _replays(factory)) == 1
+    assert await _logout_logs(factory) == [
+        _logged("NO_CHANGE", OTHER),
+        _logged("CSRF_TOKEN_INVALID", result="failure"),
+        _logged("REPLAY_HANDLED", OTHER),
+    ]
+
+
+@pytest.mark.parametrize("refresh_first", [True, False])
+async def test_logout_and_rotation_lock_order(factory, access_key, monkeypatch, refresh_first):
+    cookie, family = await _ordinary(factory, access_key)
+    _, separate = await _ordinary(factory, access_key)
+    untouched = await _chain(factory, separate)
+    before = await _chain(factory, family)
+    module, name = (refresh, "mark_rotated") if refresh_first else (logout, "revoke_current")
+    write = getattr(module, name)
+    held, release = asyncio.Event(), asyncio.Event()
+    alert = AsyncMock()
+    monkeypatch.setattr(logout, "alert", alert)
+
+    async def pause(*args, **kwargs):
+        await write(*args, **kwargs)
+        held.set()
+        await release.wait()
+
+    monkeypatch.setattr(module, name, pause)
+    first, second = (_refresh, _logout) if refresh_first else (_logout, _refresh)
+    async with asyncio.timeout(15), asyncio.TaskGroup() as tasks:
+        a = tasks.create_task(first(factory, access_key, cookie))
+        await held.wait()
+        b = tasks.create_task(second(factory, access_key, cookie))
+        await _wait_for_locks(factory, 1)
+        assert await _chain(factory, family) == before and not await _logout_logs(factory)
+        release.set()
+    rotation, exit_task = (a, b) if refresh_first else (b, a)
+    assert exit_task.result() is None
+    assert await _chain(factory, separate) == untouched
+    assert (await _state(factory, "other"))[0].auth_version == 1
+    rows = await _chain(factory, family)
+    if refresh_first:
+        signed = rotation.result()
+        assert isinstance(signed, Refreshed)
+        assert [row.revoked_reason for row in rows] == ["rotated", "reuse_detected"]
+        assert rows[0].replaced_by_id == rows[1].id and rows[1].parent_id == rows[0].id
+        assert await _refresh(factory, access_key, signed.refresh_token) is Rejected.REVOKED
+        assert len(await _replays(factory)) == 1
+        assert await _logout_logs(factory) == [_logged("REPLAY_HANDLED", OTHER)]
+        alert.assert_awaited_once_with("refresh_replay")
+    else:
+        assert rotation.result() is Rejected.REVOKED
+        assert [row.revoked_reason for row in rows] == ["logout"]
+        assert await _replays(factory) == []
+        assert await _logout_logs(factory) == [_logged("CURRENT_REVOKED", OTHER, OTHER, "other")]
+        alert.assert_not_awaited()
+
+
+@pytest.mark.parametrize("stage", ["write", "audit", "replay_audit", "second_audit", "commit"])
+async def test_logout_atomic_failures(factory, access_key, monkeypatch, stage):
+    cookie, family = await _ordinary(factory, access_key)
+    if stage in ("replay_audit", "second_audit", "commit"):
+        assert isinstance(await _refresh(factory, access_key, cookie), Refreshed)
+    before = await _chain(factory, family)
+    alert = AsyncMock()
+    monkeypatch.setattr(logout, "alert", alert)
+
+    visible = []
+
+    async def fail(session, *args, **kwargs):
+        if stage == "second_audit":
+            inside = await session.scalar(
+                text("""
+                SELECT count(*) FROM audit_logs WHERE action='auth.refresh_replay'
+            """)
+            )
+            visible.append((inside, len(await _replays(factory))))
+        await session.execute(text("SELECT 1/0"))
+
+    def lost_ack(session):
+        raise SQLAlchemyError("private-marker")
+
+    failure = AsyncMock(side_effect=fail)
+    if stage == "commit":
+        event.listen(Session, "after_commit", lost_ack)
+    elif stage == "write":
+        monkeypatch.setattr(logout, "revoke_current", failure)
+    else:
+        method = "insert_refresh_failure" if stage == "replay_audit" else "insert_logout"
+        monkeypatch.setattr(audit, method, failure)
+    try:
+        with pytest.raises(logout.LogoutError, match="^DEPENDENCY_UNAVAILABLE$"):
+            await _logout(factory, access_key, cookie)
+    finally:
+        if stage == "commit":
+            event.remove(Session, "after_commit", lost_ack)
+    alert.assert_awaited_once_with("logout_unavailable")
+    if stage == "commit":
+        assert [r.revoked_reason for r in await _chain(factory, family)] == [
+            "rotated",
+            "reuse_detected",
+        ]
+        assert len(await _replays(factory)) == 1
+        assert await _logout_logs(factory) == [_logged("REPLAY_HANDLED", OTHER)]
+    else:
+        failure.assert_awaited_once()
+        if stage == "second_audit":
+            assert visible == [(1, 0)]
+        assert await _chain(factory, family) == before
+        assert await _replays(factory) == []
+        expected = (
+            [_logged("DEPENDENCY_UNAVAILABLE", OTHER, result="failure")] if stage == "write" else []
+        )
+        assert await _logout_logs(factory) == expected
+
+
+async def test_logout_bearer_key_outage_records_anonymous_failure(factory, access_key):
+    signed = await login.login_with_access(factory, "other", RIGHT, secret=access_key)
+    before = (await _state(factory, "other"))[2]
+    # 签验配置故障时业务事务尚未启动，审计库仍可用。
+    short_key = SecretBytes(secrets.token_bytes(16))
+    with pytest.raises(logout.LogoutError, match="^DEPENDENCY_UNAVAILABLE$"):
+        await _logout(factory, short_key, bearer=signed.access_token)
+    assert (await _state(factory, "other"))[2] == before
+    logs = await _logout_logs(factory)
+    assert logs == [_logged("DEPENDENCY_UNAVAILABLE", result="failure")]
+
+
+async def test_concurrent_logouts(factory, access_key):
+    cookie, family = await _ordinary(factory, access_key)
+    async with asyncio.TaskGroup() as tasks, factory.begin() as blocker:
+        await blocker.execute(text("SELECT id FROM users WHERE username='other' FOR UPDATE"))
+        attempts = [tasks.create_task(_logout(factory, access_key, cookie)) for _ in range(2)]
+        await _wait_for_locks(factory, 2)
+        assert await _logout_logs(factory) == []
+    assert all(task.result() is None for task in attempts)
+    (row,) = await _chain(factory, family)
+    assert row.revoked_reason == "logout" and row.revoked_at is not None
+    # 请求开始时间并不保证锁的获取顺序。两次退出都留痕，但只能撤销一次。
+    records = await _logout_logs(factory)
+    assert len(records) == 2
+    assert _logged("CURRENT_REVOKED", OTHER, OTHER, "other") in records
+    assert _logged("NO_CHANGE", OTHER) in records
+    assert await _replays(factory) == []
