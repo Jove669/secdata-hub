@@ -1,8 +1,8 @@
 # backend —— 管理 API
 
-> 文档版本：V1.54
+> 文档版本：V1.55
 > 文档状态：部分实现
-> 最后更新：2027-01-01
+> 最后更新：2027-01-02
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
 
 已实现 FastAPI 探针、异步数据库与 Redis 基础配置、Alembic 空基线及首批业务表。`/api/v1` 暂无业务路由，P1 起逐步实现。
@@ -19,7 +19,11 @@
 
 [0007](migrations/versions/0007_audit_logs.py) 完成 P1-01 九表。独立库已验证[审计外键、结果、成功批次与索引](../docs/TEST_PLAN.md#审计日志迁移验证)。降至 0006 会永久丢失审计及批次证据。审计表不会自动记录操作。P7 才提供查询。
 
-[P1-02 初始化](../scripts/README.md#预置权限初始化)通过[服务](app/services/role_seed.py)控制一次事务，[仓储](app/repositories/role_seed.py)只读写全局角色、权限与两者的映射。[真实库已核对](../docs/TEST_PLAN.md#预置权限验证)五角色的完整清单和冲突回滚。[首个管理员服务](app/services/bootstrap.py)在[独立库](../docs/TEST_PLAN.md#首个平台管理员验证)验证了空库首建、平台角色绑定、改密标记和审计。启动工具不提供恢复或改密。目标租户上下文和逐请求判权待 P1-11、12。
+[P1-02 初始化](../scripts/README.md#预置权限初始化)通过[服务](app/services/role_seed.py)控制一次事务，[仓储](app/repositories/role_seed.py)只读写全局角色、权限与两者的映射。[真实库已核对](../docs/TEST_PLAN.md#预置权限验证)五角色的完整清单和冲突回滚。[首个管理员服务](app/services/bootstrap.py)在[独立库](../docs/TEST_PLAN.md#首个平台管理员验证)验证了空库首建、平台角色绑定、改密标记和审计。启动工具不提供恢复或改密。[首批请求范围](app/services/authorization.py#L179)已在[独立库](../docs/TEST_PLAN.md#请求级授权上下文验证)验证。
+
+未来的管理入口按路由固定 Operation，向 request_scope 传入会话工厂、Bearer、签验密钥、原始路径参数、保留重复项的 query_params.multi_items() 和模型丢弃额外字段前的 JSON。使用 async with 取得同一事务的 session 与 RequestScope，只能在块内使用。禁止传前端角色、跨租户权限并集或上一次请求的范围。USERS 省略租户仅表达平台用户列表，不能把空值解释成全租户。写操作不要在块内提前提交，任何业务失败都须回滚。退出上下文的提交故障由上层脱敏，禁止自动重试。
+
+覆盖用户列表、租户详情与修改、修改成员的内部依据。P1-12 仍须接权限依赖及审计。列表和总数必须同范围，平台跨租户成功或拒绝都须留证。未接入前不开放业务路由。
 
 [P1-15 登录审计](app/services/audit.py) 接收调用方的活动事务、内部判定结果和已定位账号编号。成功按编号读取用户名，拒绝不填操作人，未定位账号时目标也留空。[数据访问层](app/repositories/audit.py) 只追加并返回编号。调用方须在成功或预期拒绝时提交，写入错误须停止操作并回滚。已用[真实 PostgreSQL](../docs/TEST_PLAN.md#登录审计写入验证)验证提交前后及回滚。HTTP 错误映射与其他业务动作仍待接入。
 
@@ -148,6 +152,8 @@ P8 开头按[分版本验证](../docs/TEST_PLAN.md#分版本验证)恢复本节�
 见 [DEVELOPMENT_PLAN](../docs/DEVELOPMENT_PLAN.md) 的 P0-02~P0-05、P1~P7。
 
 ## 变更记录
+
+- 2027-01-02 · V1.55 · 说明请求范围的调用方、事务寿命和未验边界。
 
 - 2027-01-01 · V1.54 · 列出刷新与退出请求适配器、配置来源和调用边界。
 

@@ -1,8 +1,8 @@
 # SecData Hub API 接口规范
 
-> 文档版本：V1.34
+> 文档版本：V1.35
 > 文档状态：部分实现
-> 最后更新：2027-01-01
+> 最后更新：2027-01-02
 > 上级索引：[INDEX.md](INDEX.md)　｜　架构依据：[ARCHITECTURE.md](ARCHITECTURE.md)　｜　数据结构：[DATA_MODEL.md](DATA_MODEL.md)
 
 本文件是**对外契约**。接口行为一旦实现，本文件必须与代码一致；行为变更先改本文件并记录，再改代码。FastAPI 自动生成的 OpenAPI 是本文档的机械视图，**业务语义、错误码、权限要求以本文件为准**。
@@ -181,6 +181,8 @@
 | 路径 | `/tenants/{tenantId}/…` 中的目标 | 先校验目标租户，再核对成员、设备等子资源确属该租户 |
 | 查询 | 必填一个 `?tenantId=<uuid>` | 列表、创建、指标等只作用于该租户。明确列出的例外见各节 |
 | 资源 | 在授权集合内按资源 ID 定位 | 按实际归属重新判权。子版本、详情关联、过滤条件、统计与导出都受相同范围限制 |
+
+[首批后端上下文](TEST_PLAN.md#请求级授权上下文验证)覆盖 §2.6 用户列表、§2.7 修改成员和 §3 租户详情与修改。仅验证内部范围与事务，端点、实际分页与平台跨租户审计待接。
 
 **拒绝规则**　先认证，再校验参数和范围，最后检查目标内权限与业务状态。禁止默认首个租户或默认全量。
 
@@ -386,7 +388,7 @@ Cache-Control: no-store
 | POST | `/users/{userId}/reset-password` | `user:write` | 平台 | 必记 | 管理员重置密码：撤销全部 refresh、写审计、强制下次登录改密 |
 | PUT | `/users/{userId}/platform-roles` | `user:write` + 平台级 | 平台 | 必记 | 授予/收回 `platform_admin`（同步 `is_platform_admin`） |
 
-`GET /users` 省略租户参数时仅限平台管理员。带 `tenantId` 时另需该租户 `member:read`，只返回其成员，分页总数也按租户计算。租户管理员不得由此访问平台用户详情或更改账号。
+`GET /users` 省略租户参数时仅限平台管理员。带 `tenantId` 时另需该租户 `member:read`，与 `user:read` 必须由同一目标成员角色或同一有效平台角色同时提供。只返回其成员，分页总数也按租户计算。租户管理员不得由此访问平台用户详情或更改账号。
 
 规则：
 
@@ -417,7 +419,7 @@ Cache-Control: no-store
 - `roleCode` 必须是 `scope='tenant'` 的角色；把 `platform_admin` 塞进成员关系一律 `VALIDATION_ERROR`。
 - 添加成员必须显式提交 `userId` 与租户级 `roleCode`。用户不存在返回 400 `VALIDATION_ERROR`，已禁用或锁定返回 403 `ACCOUNT_LOCKED`。已存在有效关系或并发重复创建返回 409 `CONFLICT`。
 - 成员关系变更写审计（`member.add` / `member.update` / `member.remove`，含 from/to 角色）。
-- 移除成功返回 204，保留旧行并写入 `removed_at` 和 `removed_by`。列表和总数排除已移除记录。重复删除、修改旧 ID 或访问其他租户下的成员 ID，按 §1.6 在已获授权的路径内统一返回 404 `RESOURCE_NOT_FOUND`。
+- 移除成功返回 204，保留旧行并写入 `removed_at` 和 `removed_by`。列表和总数排除已移除记录。修改成员时，已在目标租户范围内但缺少 `member:write` 则先返回 403 `AUTHZ_FORBIDDEN`，不查子目标。重复删除、修改旧 ID 或访问其他租户下的成员 ID，按 §1.6 在已获授权的路径内统一返回 404 `RESOURCE_NOT_FOUND`。
 - 重新加入生成新 `memberId`，按本次角色生效。改角色或移除提交后，下一请求按最新有效关系重算。仅成员变更不递增全局认证版本，不影响其他租户。
 
 ---
@@ -428,7 +430,7 @@ Cache-Control: no-store
 |---|---|---|---|---|---|
 | POST | `/tenants` | `tenant:write` | 平台 | 必记 | 创建客户租户 |
 | GET | `/tenants` | `tenant:read` | 可见集合 | 按需 | 列表；平台管理员可见全部 |
-| GET | `/tenants/{tenantId}` | `tenant:read` | 路径 | 按需 | 详情（含设备数、事件量摘要） |
+| GET | `/tenants/{tenantId}` | `tenant:read` | 路径 | 按需 | 详情（含设备数、事件量摘要），显式越界按 §1.6 拒绝 |
 | PATCH | `/tenants/{tenantId}` | `tenant:write` | 路径 | 必记 | 修改名称/联系方式/时区 |
 | POST | `/tenants/{tenantId}/disable` | `tenant:write` | 路径 | 必记 | 停用（不删数据），需二次确认参数 `confirm=true` |
 
@@ -902,6 +904,7 @@ Syslog 的 `delivered` 仅表示本地发送完成。`lastHttpStatus`、`httpSta
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2027-01-02 | V1.35 | 明确首批授权路径的错误顺序与同一来源判权要求。 |
 | 2027-01-01 | V1.34 | 明确校验次序、歧义字段和退出拒绝的审计要求。 |
 | 2027-01-01 | V1.33 | 补充本人改密的密码条件与失效、失败和前端约定。 |
 | 2027-01-01 | V1.32 | 明确退出时空 Cookie、重放、无效 Bearer 和必需审计边界。 |

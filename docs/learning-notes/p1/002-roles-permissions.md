@@ -1,16 +1,16 @@
 # P1 认证、租户与权限 / 角色与权限
 
-> 文档版本：V1.6
+> 文档版本：V1.7
 > 文档状态：部分实现
-> 最后更新：2026-12-30
-> 上级索引：[学习地图](../README.md)　｜　[开发计划 · P1-01、02](../../DEVELOPMENT_PLAN.md#p1-认证租户与权限)
+> 最后更新：2027-01-02
+> 上级索引：[学习地图](../README.md)　｜　[开发计划 · P1-01、02、11](../../DEVELOPMENT_PLAN.md#p1-认证租户与权限)
 
 ```mermaid
 flowchart LR
     cli["初始化脚本"] --> svc["seed_roles 核对整套清单"]
     svc --> repo["仓储读写 PostgreSQL"]
     repo --> tables["角色、权限、角色权限关系"]
-    tables -.-> check["后续请求还要查谁属于哪家客户"]
+    tables -.-> check["请求时重查目标公司的当前成员及角色"]
 ```
 
 ## 为什么权限码唯一还不够
@@ -30,7 +30,7 @@ flowchart TD
     member --> role["roles 角色 · 已建表"]
     role --> link["role_permissions 角色权限关系 · 已建表"]
     link --> perm["permissions 权限 · 已建表"]
-    perm --> decision["后端核对完整权限码和访问范围 · 待实现"]
+    perm --> decision["后端核对完整权限码和访问范围 · 首批服务已验"]
 ```
 
 上图只画单租户查询的设计。单做迁移，两张字典表仍是空的。如何填入权限见[本轮初始化](#为什么重跑初始化不能自动补回权限)。下面直接测试权限表，输入是几行合成记录，输出是新记录的 UUID 或数据库拒绝的原因。UUID 可以理解为数据库生成的一串唯一编号。
@@ -254,7 +254,73 @@ flowchart TD
 
 **可选练习**　把三组集合换成“只有一个角色，其余为空”，试着说出会抛哪个异常，以及为什么不能把 any 换成 all。
 
+## 为什么在甲公司能管理成员到乙公司却只能查看
+
+**P1-11 · 角色与权限 · 后端服务与 PostgreSQL · 首批授权依据已实测，HTTP 和页面待联验**　[请求入口](../../../backend/app/services/authorization.py#L179) · [数据库证据](../../TEST_PLAN.md#请求级授权上下文验证)
+
+### 两个标签页，同一个小林
+
+小林在甲公司担任 MSSP 管理员，在乙公司是客户查看者。甲和乙就是这里的两个租户。小林开了两个 Vue 标签页，登录身份没变，两个标签分别选择甲和乙。
+
+先看一个容易写错的教学示例。假设前端把所有公司的权限合并到一个数组，再执行 `permissions.includes("member:write")`，小林在两个页面都会得到 true。因为甲授予了这个权限，合并后已经看不出它属于哪家公司。即使乙的页面把按钮隐藏了，后端仍须独立检查请求。
+
+| 小林的请求 | 目标和依据 | 结果 |
+|---|---|---|
+| 在甲查用户列表 | 甲的管理员角色有 user:read 和 member:read | 允许进入甲的查询范围 |
+| 在乙查用户列表 | 乙的查看者缺少上述权限 | AUTHZ_FORBIDDEN |
+| 在乙读租户详情 | 乙的查看者有 tenant:read | 允许进入乙的详情范围 |
+| 不选公司查用户列表 | 该请求要求平台授权，小林没有 | AUTHZ_FORBIDDEN |
+
+“进入范围”只表示后端已核对谁在操作、目标是什么、依据来自哪里。实际列表和总数还要加同一个租户过滤条件。表中是[服务测试](../../../backend/tests/integration/test_pg_authorization.py#L224)的判断，尚未通过浏览器访问这些接口。
+
+### 后端怎样做一次判断
+
+未来的路由根据操作选定 Operation，传入 Bearer、路径、保留重复项的查询参数和原始 JSON。服务先验身份，再看目标是否合法。给甲的路径附上另一个 tenantId，或者把 tenant_id 藏在嵌套对象里，都会得到 VALIDATION_ERROR。只有服务端确认过的目标才能用于写入。
+
+[仓储](../../../backend/app/repositories/authorization.py#L51)用用户编号、目标租户和 removed_at IS NULL 查当前成员。服务只保留实际授权和预置矩阵都允许的权限。以下摘录来自 [_resolve](../../../backend/app/services/authorization.py#L142-L154)，保留原语句，另加教学注释。
+
+```python
+    # 字典把路由操作映射到所需的权限集合，最后按 operation 取出本次那一项。
+    required = {
+        # 有租户时查成员，要求两个权限。省略目标时只能从平台身份取 user:read。
+        Operation.USERS: {"user:read", "member:read"} if tenant_id is not None else {"user:read"},
+        # 以下三项分别是查看租户、修改租户、修改成员。
+        Operation.TENANT_READ: {"tenant:read"},
+        Operation.TENANT_UPDATE: {"tenant:write"},
+        Operation.MEMBER_UPDATE: {"member:write"},
+    }[operation]
+    # local 是本次目标下的 (角色码, 权限集合)，也可能为空。<= 对集合表示“是子集”。
+    if local and required <= local[1]:
+        # 取元组中第一个值作为角色码，同时记下依据来自成员身份。
+        role, via_platform = local[0], False
+    # 只有经过核验的平台角色，才有资格单独尝试满足整组条件。
+    elif platform and required <= platform[1]:
+        role, via_platform = platform[0], True
+    # 两边都没凑齐，立即抛出固定错误，后面的写入不会执行。
+    else:
+        raise ScopeError("AUTHZ_FORBIDDEN")
+```
+
+把子集判断翻译成 JS，大致是 `[...required].every(code => localPermissions.has(code))`。这里的 localPermissions 必须只来自当前公司。代码不会把两个集合合并，哪怕两个集合各自只缺一项。
+
+### 小林的管理员权限刚被收回
+
+沿用同一枚令牌。把小林在甲的角色降为查看者，再修改甲会收到 AUTHZ_FORBIDDEN。移除他在甲的成员关系后，他仍是乙的成员，此时再选甲会收到 TENANT_SCOPE_DENIED。以后重新加入甲，要用新的成员编号和本次指定的角色。旧权限不会自动回来。
+
+还有一个时间差。小林准备保存甲的修改时，管理员同时将他从甲移除。[双连接测试](../../../backend/tests/integration/test_pg_authorization.py#L374)让两边分别先拿锁，第三条连接确认另一方确实在等待。
+
+- 移除先提交，修改方等到锁后找不到有效成员，甲的名称保持 alpha。
+- 修改先持锁，移除方必须等待。修改提交后名称变为 changed，随后移除生效。再发请求就被拒绝，访问乙仍可用。
+
+这里用一次性测试库中的名称充当观察标记。持锁让检查和写入保持同一个先后顺序，代价是同一租户的敏感操作可能排队。真实业务还需要审计，不能把测试中的直接更新搬到路由里。
+
+**思考题**　小林查甲的用户列表时，假设甲角色只有 member:read，平台角色只有 user:read。两边加起来正好满足要求，可以放行吗？
+
+**参考答案**　不可以。两个角色分别检查都缺少一项，服务应返回 AUTHZ_FORBIDDEN。[缺权对照测试](../../../backend/tests/integration/test_pg_authorization.py#L328)还确认同一平台身份仍能在省略租户时取得平台列表依据，排除了账号整体失效造成的假通过。
+
 ## 变更记录
+
+- 2027-01-02 · V1.7 · 用同一身份在不同公司查用户解释权限集合与撤权锁序。
 
 - 2026-12-30 · V1.6 · 第 59 轮，用一条缺失的授权解释怎样安全重跑初始化。
 
