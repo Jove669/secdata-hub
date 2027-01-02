@@ -32,6 +32,14 @@ class AccessError(Exception):
     """只携带可映射至 API 契约的固定错误码。"""
 
 
+class RestrictedAccess(AccessError):
+    """仅在账户和令牌均已核实后，供受限操作的拒绝审计使用。"""
+
+    def __init__(self, user_id: UUID):
+        super().__init__("PASSWORD_CHANGE_REQUIRED")
+        self.user_id = user_id
+
+
 @dataclass(frozen=True)
 class Identity:
     user_id: UUID
@@ -136,9 +144,9 @@ async def authenticate(
     if not isinstance(action, Action) or (
         identity.must_change_password and action not in _RESTRICTED
     ):
-        raise AccessError(
-            "PASSWORD_CHANGE_REQUIRED" if identity.must_change_password else "AUTHZ_FORBIDDEN"
-        )
+        if identity.must_change_password:
+            raise RestrictedAccess(identity.user_id)
+        raise AccessError("AUTHZ_FORBIDDEN")
     return identity
 
 

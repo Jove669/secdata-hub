@@ -120,3 +120,18 @@ async def grants(
     if not rows:
         return None
     return rows[0][0], frozenset(code for _, code in rows if code is not None)
+
+
+async def member_role(session: AsyncSession, tenant_id: UUID, member_id: UUID) -> str | None:
+    # 仅在已授权并锁定子目标后读取，变更前后都按实际归属查库。
+    return await session.scalar(
+        select(Role.code)
+        .join(TenantMember, TenantMember.role_id == Role.id)
+        .where(
+            TenantMember.id == member_id,
+            TenantMember.tenant_id == tenant_id,
+            TenantMember.removed_at.is_(None),
+            Role.scope == "tenant",
+            Role.is_system.is_(True),
+        )
+    )

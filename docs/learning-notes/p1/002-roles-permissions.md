@@ -1,9 +1,9 @@
 # P1 认证、租户与权限 / 角色与权限
 
-> 文档版本：V1.7
+> 文档版本：V1.8
 > 文档状态：部分实现
 > 最后更新：2027-01-02
-> 上级索引：[学习地图](../README.md)　｜　[开发计划 · P1-01、02、11](../../DEVELOPMENT_PLAN.md#p1-认证租户与权限)
+> 上级索引：[学习地图](../README.md)　｜　[开发计划 · P1-01、02、11、12](../../DEVELOPMENT_PLAN.md#p1-认证租户与权限)
 
 ```mermaid
 flowchart LR
@@ -256,7 +256,7 @@ flowchart TD
 
 ## 为什么在甲公司能管理成员到乙公司却只能查看
 
-**P1-11 · 角色与权限 · 后端服务与 PostgreSQL · 首批授权依据已实测，HTTP 和页面待联验**　[请求入口](../../../backend/app/services/authorization.py#L179) · [数据库证据](../../TEST_PLAN.md#请求级授权上下文验证)
+**P1-11 · 角色与权限 · 后端服务与 PostgreSQL · 首批授权依据已实测，HTTP 和页面待联验**　[请求入口](../../../backend/app/services/authorization.py#L207) · [数据库证据](../../TEST_PLAN.md#请求级授权上下文验证)
 
 ### 两个标签页，同一个小林
 
@@ -271,13 +271,13 @@ flowchart TD
 | 在乙读租户详情 | 乙的查看者有 tenant:read | 允许进入乙的详情范围 |
 | 不选公司查用户列表 | 该请求要求平台授权，小林没有 | AUTHZ_FORBIDDEN |
 
-“进入范围”只表示后端已核对谁在操作、目标是什么、依据来自哪里。实际列表和总数还要加同一个租户过滤条件。表中是[服务测试](../../../backend/tests/integration/test_pg_authorization.py#L224)的判断，尚未通过浏览器访问这些接口。
+“进入范围”只表示后端已核对谁在操作、目标是什么、依据来自哪里。实际列表和总数还要加同一个租户过滤条件。表中是[服务测试](../../../backend/tests/integration/test_pg_authorization.py#L239)的判断，尚未通过浏览器访问这些接口。
 
 ### 后端怎样做一次判断
 
 未来的路由根据操作选定 Operation，传入 Bearer、路径、保留重复项的查询参数和原始 JSON。服务先验身份，再看目标是否合法。给甲的路径附上另一个 tenantId，或者把 tenant_id 藏在嵌套对象里，都会得到 VALIDATION_ERROR。只有服务端确认过的目标才能用于写入。
 
-[仓储](../../../backend/app/repositories/authorization.py#L51)用用户编号、目标租户和 removed_at IS NULL 查当前成员。服务只保留实际授权和预置矩阵都允许的权限。以下摘录来自 [_resolve](../../../backend/app/services/authorization.py#L142-L154)，保留原语句，另加教学注释。
+[仓储](../../../backend/app/repositories/authorization.py#L51)用用户编号、目标租户和 removed_at IS NULL 查当前成员。服务只保留实际授权和预置矩阵都允许的权限。以下摘录来自 [_resolve](../../../backend/app/services/authorization.py#L168-L180)，保留原语句，另加教学注释。
 
 ```python
     # 字典把路由操作映射到所需的权限集合，最后按 operation 取出本次那一项。
@@ -307,7 +307,7 @@ flowchart TD
 
 沿用同一枚令牌。把小林在甲的角色降为查看者，再修改甲会收到 AUTHZ_FORBIDDEN。移除他在甲的成员关系后，他仍是乙的成员，此时再选甲会收到 TENANT_SCOPE_DENIED。以后重新加入甲，要用新的成员编号和本次指定的角色。旧权限不会自动回来。
 
-还有一个时间差。小林准备保存甲的修改时，管理员同时将他从甲移除。[双连接测试](../../../backend/tests/integration/test_pg_authorization.py#L374)让两边分别先拿锁，第三条连接确认另一方确实在等待。
+还有一个时间差。小林准备保存甲的修改时，管理员同时将他从甲移除。[双连接测试](../../../backend/tests/integration/test_pg_authorization.py#L389)让两边分别先拿锁，第三条连接确认另一方确实在等待。
 
 - 移除先提交，修改方等到锁后找不到有效成员，甲的名称保持 alpha。
 - 修改先持锁，移除方必须等待。修改提交后名称变为 changed，随后移除生效。再发请求就被拒绝，访问乙仍可用。
@@ -316,9 +316,75 @@ flowchart TD
 
 **思考题**　小林查甲的用户列表时，假设甲角色只有 member:read，平台角色只有 user:read。两边加起来正好满足要求，可以放行吗？
 
-**参考答案**　不可以。两个角色分别检查都缺少一项，服务应返回 AUTHZ_FORBIDDEN。[缺权对照测试](../../../backend/tests/integration/test_pg_authorization.py#L328)还确认同一平台身份仍能在省略租户时取得平台列表依据，排除了账号整体失效造成的假通过。
+**参考答案**　不可以。两个角色分别检查都缺少一项，服务应返回 AUTHZ_FORBIDDEN。[缺权对照测试](../../../backend/tests/integration/test_pg_authorization.py#L343)还确认同一平台身份仍能在省略租户时取得平台列表依据，排除了账号整体失效造成的假通过。
+
+## 按钮还在为什么保存会被拒绝
+
+**P1-12 · 角色与权限 · FastAPI 与 PostgreSQL · 测试入口已验，正式接口和页面待验**　[依赖入口](../../../backend/app/api/v1/permissions.py#L83) · [实际请求](../../../backend/tests/integration/test_pg_authorization.py#L621) · [验证记录](../../TEST_PLAN.md#权限依赖与审计验证)
+
+### 先预测一次保存
+
+假设你在 Vue 中用 `v-if="canEdit"` 控制保存按钮。甲公司的管理员打开编辑页后，另一位管理员把他降为查看者。页面没有重新加载，按钮还在，访问令牌也没过期。只检查按钮或登录状态就保存，会把一项已经收回的权限继续交给用户。
+
+[测试](../../../backend/tests/integration/test_pg_authorization.py#L621)用 OTHER 表示这个人，在同一个租户、同一个路径、同一份请求头下观察权限变化。角色是一组权限的名称，tenant:write 是其中一个权限码，TENANT_UPDATE 是这次保存对应的后端操作。每次请求都重新查甲的当前角色。查看者可以读，但没有 tenant:write。
+
+| 只改变甲的成员角色 | 依赖能否调用修改函数 | 测试入口返回 | 数据库审计 |
+|---|---|---|---|
+| mssp_admin | 能 | 200 | tenant.update 成功 |
+| customer_viewer | 不能 | 403 AUTHZ_FORBIDDEN | tenant.update 失败 |
+
+测试用合成名称观察写入。真实页面没有上线。对照中第一次修改后的名字可能已是 changed，单看名字不能证明第二次被拦截，还要查状态码和新增的审计记录。
+
+### 谁决定业务函数能不能执行
+
+[permission_scope](../../../backend/app/services/authorization.py#L323-L334) 先用 _resolve 检查用户、目标与权限，下面是它做出判断后的真实代码。保留原缩进，补入教学注释。denial 为 None 表示尚未发现拒绝原因。
+
+```python
+            # is not None 判断是否已有固定错误码。权限不足会走这一侧。
+            if denial is not None:
+                # 查询若已回滚，就不能再用这笔事务插入记录，后面会另开事务。
+                if not rolled_back:
+                    # await 等待写入完成。session 是本次会话，evidence 只含核实过的字段。
+                    await _record(session, evidence, denial)
+            # 只有未被拒绝的请求能进入这里。
+            else:
+                # 三元表达式记录是哪种身份提供了完整权限。
+                evidence.source = "platform" if ctx.via_platform else "member"
+                # 本例改租户，保持 None。改成员时才需要读旧角色以便核对变化。
+                before = None
+                if operation is Operation.MEMBER_UPDATE:
+                    before = await _member_role(session, evidence)
+                # try 包住执行和写入，以便发生异常时回滚。
+                try:
+                    # yield 暂停在这里，把会话、已核实范围、请求体交给调用方。
+                    yield session, ctx, body
+                    # 调用方正常结束后才继续。flush 把待写操作发给数据库，尚未提交。
+                    await session.flush()
+```
+
+这和 JS 的 await 都会暂停当前函数，但这里的 yield 还把控制权交给了 [async with 内部的 handle](../../../backend/app/api/v1/permissions.py#L92)。它返回成功 JSON 后，服务才能继续写成功审计、提交并关闭连接。拒绝分支不执行 yield，先退出事务提交失败记录，再抛出固定错误，入口把它转为 403。代价是一次被拒的请求也可能需要写库。
+
+```mermaid
+sequenceDiagram
+    participant A as 权限依赖
+    participant D as PostgreSQL
+    A->>D: 查询甲的当前角色和权限
+    alt 有修改权限
+        A->>D: 执行修改并写成功审计
+        D-->>A: 提交确认后可返回 200
+    else 仅有查看权限
+        A->>D: 只写拒绝审计
+        D-->>A: 提交确认后可返回 403
+    end
+```
+
+**思考题**　只把第二次请求的令牌换成同一个人重新登录得到的普通令牌，角色仍为查看者，保存能成功吗？如果拒绝审计也写失败，前端会收到什么？
+
+**参考答案**　仍是 403。重新登录能重新证明身份，不能恢复被收回的 tenant:write。若必需审计失败，返回 503，业务仍未执行。另一个[提交确认丢失的测试](../../../backend/tests/integration/test_pg_authorization.py#L760)也返回 503，但库中已经有修改和一条成功记录。所以客户端不能见到 503 就自动重发写请求。
 
 ## 变更记录
+
+- 2027-01-02 · V1.8 · 用同一令牌降权前后的保存请求解释权限依赖和拒绝审计。
 
 - 2027-01-02 · V1.7 · 用同一身份在不同公司查用户解释权限集合与撤权锁序。
 

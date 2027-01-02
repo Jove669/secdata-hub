@@ -1,6 +1,6 @@
 # SecData Hub 测试规范与验收
 
-> 文档版本：V1.70
+> 文档版本：V1.71
 > 文档状态：部分实现
 > 最后更新：2027-01-02
 > 上级索引：[INDEX.md](INDEX.md)　｜　要求来源：[PRODUCT_PLAN.md](PRODUCT_PLAN.md) 第 14 章　｜　关键行为：[ARCHITECTURE.md](ARCHITECTURE.md) §5–6
@@ -121,11 +121,11 @@ P0.6-07 排至 P8 开头，按[验收记录模板](#真实环境验收记录模�
 | ID | 用例 | 期望 | 状态 |
 |---|---|---|---|
 | TC-AUTH-033 | 逐一比对五角色种子与 DATA_MODEL §3.6 的每个权限码 | 授权与拒绝均匹配，未登记权限默认拒绝。`event:read` 不能推导 `event:read:all` | 🟩 [预置权限验证](#预置权限验证) |
-| TC-AUTH-034 | 无成员普通用户访问本人、平台及租户接口 | 本人信息和会话操作可用，租户与平台访问均为 403。未认证访问受保护资源为 401 | [内部范围部分](#请求级授权上下文验证) |
-| TC-AUTH-035 | MSSP 管理员查用户和角色、创建租户、授予平台角色 | 带目标只见本租户成员及四个租户角色。平台列表、创建租户、平台授权均为 403。平台管理员按权限可操作 | [内部范围部分](#请求级授权上下文验证) |
-| TC-AUTH-036 | 沿用原令牌，先将 A 的管理员降为只读，再移除 A 成员，保留 B 权限 | 每次提交后发起新请求，A 修改先返回 403 `AUTHZ_FORBIDDEN`，移除后显式访问 A 返回 403 `TENANT_SCOPE_DENIED`。B 权限不变 | [内部范围部分](#请求级授权上下文验证) |
-| TC-AUTH-037 | 只有管理员标记、角色与标记不符、缺操作权限或授权存储离线 | 前三种均不能获得平台权限。存储离线返回 503，不使用缓存放行 | [内部范围部分](#请求级授权上下文验证) |
-| TC-AUTH-038 | 同一租户路径混入查询选择、传重复目标或错误的成员 ID | 冲突或重复参数为 400，其他租户成员 ID 与不存在的 ID 均为 404，成员数据不变 | [内部范围部分](#请求级授权上下文验证) |
+| TC-AUTH-034 | 无成员普通用户访问本人、平台及租户接口 | 本人信息和会话操作可用，租户与平台访问均为 403。未认证访问受保护资源为 401 | [内部范围](#请求级授权上下文验证)及[依赖部分](#权限依赖与审计验证) |
+| TC-AUTH-035 | MSSP 管理员查用户和角色、创建租户、授予平台角色 | 带目标只见本租户成员及四个租户角色。平台列表、创建租户、平台授权均为 403。平台管理员按权限可操作 | [内部范围](#请求级授权上下文验证)及[依赖部分](#权限依赖与审计验证) |
+| TC-AUTH-036 | 沿用原令牌，先将 A 的管理员降为只读，再移除 A 成员，保留 B 权限 | 每次提交后发起新请求，A 修改先返回 403 `AUTHZ_FORBIDDEN`，移除后显式访问 A 返回 403 `TENANT_SCOPE_DENIED`。B 权限不变 | [内部范围](#请求级授权上下文验证)及[依赖部分](#权限依赖与审计验证) |
+| TC-AUTH-037 | 只有管理员标记、角色与标记不符、缺操作权限或授权存储离线 | 前三种均不能获得平台权限。存储离线返回 503，不使用缓存放行 | [内部范围](#请求级授权上下文验证)及[依赖部分](#权限依赖与审计验证) |
+| TC-AUTH-038 | 同一租户路径混入查询选择、传重复目标或错误的成员 ID | 冲突或重复参数为 400，其他租户成员 ID 与不存在的 ID 均为 404，成员数据不变 | [内部范围](#请求级授权上下文验证)及[依赖部分](#权限依赖与审计验证) |
 | TC-AUTH-039 | Vitest 模拟切换 A→B、旧响应迟到和刷新重放 | 视图、缓存按账号与租户隔离，旧响应不覆盖 B，重放不改目标。同租户换号或同号重登后旧请求不重放，迟到广播不采纳，403/404 不刷新 | ⬜ |
 | TC-AUTH-040 | Playwright Chromium 同一 `browserContext` 两个 `page` 分选 A/B，并发刷新后再登出 | 请求仍各自指向 A/B，刷新一次，两页登出均清空选择与缓存，不串数据。另验两页同租户换号，延迟返回不在新账号下写入或展示 | ⬜ |
 
@@ -168,10 +168,11 @@ P1 已验证迁移与登录审计写入，登录接口、账户状态流转和�
 | TC-AUTH-069 | P1 · Pytest + PG · 本人改密服务 | 受限与普通会话、输入拒绝、并发改密、刷新竞争、旧凭证失效与事务故障 | 🟩 [本人改密验证](#本人改密验证) |
 | TC-AUTH-070 | P1 · Pytest + PG · 请求适配器 | 来源与双提交、重复字段、重放边界、退出审计和配置传递 | 🟩 [请求来源与双提交验证](#请求来源与双提交验证) |
 | TC-AUTH-071 | P1 · Pytest + PG · 请求级授权上下文 | 目标、同一授权来源、子成员归属、撤权锁序和事务失败 | 🟩 [请求级授权上下文验证](#请求级授权上下文验证) |
+| TC-AUTH-072 | P1 · Pytest + ASGI + PG · 首批权限依赖 | 当前授权、拒绝证据、业务回滚及提交确认异常 | 🟩 [权限依赖与审计验证](#权限依赖与审计验证) |
 
 ### 3.2 租户隔离负向测试 `TC-TEN`
 
-首批[请求级授权上下文验证](#请求级授权上下文验证)仅覆盖 001、006、007、008 的部分后端判断。005 列表和总数以及全部 HTTP 与审计联验仍开放。
+首批[请求级授权上下文验证](#请求级授权上下文验证)仅覆盖 001、006、007、008 的部分后端判断。[权限依赖与审计验证](#权限依赖与审计验证)补充 007、008 的进程内对照。005 列表和总数、正式接口和业务审计联验仍开放。
 
 **阶段通过条件**　P1 必须完成 001、005、007 以及 006、008 的 P1 分支。P2 至 P7 每阶段必须验证下表中当期新增的分支，并重跑此前所有到期分支。P8 用完整环境重新执行全部 14 条及 §7 第 3 项关联测试。原用例的预期结果始终有效。
 
@@ -1442,16 +1443,27 @@ npx playwright show-report                   # HTML 报告（A5/A6 的证据）
 
 ### 8.3 CI
 
+#### 权限依赖与审计验证
+
+**第 69 轮 · P1-12 · TC-AUTH-072 · 2027-01-02 本地验证**　基线 `3953572`，受检代码树 `9175cde8354d483348dd7d90e6800c2681f04f33`。Windows、FastAPI、httpx ASGITransport、真实 PostgreSQL 16 模式 B。没有启动应用端口，依赖注册于测试应用，使用合成查询回执和写入。按 [DEC-039](adr/ADR-003-tenant-authorization-context.md#首批权限依赖与审计) 验证，非生产路由或 CI 结果。
+
+- **入口**　[12 项新单测](../backend/tests/unit/test_permissions.py)核对单一 Bearer、重复头、无损解析、取消和错误绑定。认证优先于参数检查。[请求实测](../backend/tests/integration/test_pg_authorization.py#L674)覆盖无凭证与畸形 JSON 同时出现、重复查询、嵌套声明、错租户及不存在成员。相同有效受限身份先得 403 并记操作者，认证版本改变后旧令牌得 401 且匿名，未核实的目标不进审计。
+- **平台与成员**　[成功对照](../backend/tests/integration/test_pg_authorization.py#L534)中，甲成员读取无额外审计。平台访问丙与平台用户列表记录操作者、范围、资源、结果和固定摘要，平台总表无单一租户。[缺权对照](../backend/tests/integration/test_pg_authorization.py#L580)中，平台和目标角色各有部分权限仍拒绝。缺 member:write 时现存及不存在的子编号同为 403，失败记录均不含子编号。[改角色](../backend/tests/integration/test_pg_authorization.py#L621)从查看者到管理员记录库中 from/to，原令牌修改从 403 变 200，再降级回到 403。停用后有权读仍为 200，写为 400。每次连接均复核应用列权限，新授予用户名快照读取及审计必需列插入、回读。
+- **故障**　[真实 SQL 除零及提交后注入异常](../backend/tests/integration/test_pg_authorization.py#L760)均检查 503 与独立回读。业务 SQL 失败、误返回错误响应或[授权查询失败](../backend/tests/integration/test_pg_authorization.py#L813)后，原事务回滚，只有失败审计。成功或拒绝审计写入失败时无新增记录，名称仍为 alpha。after_commit 抛错时名称已是 changed，仅一条成功记录，不另写失败。未模拟实际网络中断。
+- **复现与修正**　首次专项 `r69-d27be233a5` 输出 `10 passed, 10 deselected, 1 error`。提交确认异常后拆库报 `cleanup_busy`，智能停服等待超时。随后只读确认服务日志为 `database system is shut down`、无该实例 PID 文件与对应进程。原目录只留待环境负责人复核，不复用、不清理。拆开会话与事务退出后，该例通过且临时目录余 0。同期新增受限身份断言在 `r69-42c88fb81b` 复现匿名误记，改为仅从核验后的专用异常取操作者，`r69-6cdac9c902` 复验 `2 passed, 19 deselected in 5.68s`。
+- **回归**　按 CONTRIBUTING §3 独立分配 D 盘临时目录与缓存。专项单测 `32 passed in 0.22s`。完整门禁 `./scripts/check.sh --full` 通过，`608 passed, 171 deselected in 64.36s`，Vite 提示分块超过 500 kB。设置 SECDATA_INTEGRATION=1，执行 `python -m pytest -q -x --tb=short -m integration backend/tests/integration --ignore=backend/tests/integration/test_dependencies.py --pg-bin=.venv/pg16-tc002/pgsql/bin`，得到 `168 passed in 411.42s`，比上轮新增 10 项真实库用例，本次临时目录余 0 项。门禁和 PostgreSQL 的本地输出分别在已忽略的 tmp/codex-work/Output 下 `r69-074df70ead` 和 `r69-5fe8ef30fd` 的 verification.log。另 3 项 PostgreSQL 与 Redis 联合探活留 P8。
+- **待验**　正式业务字段、列表数据和总数、正式 HTTP 入口、代理、浏览器及部署告警链路。不能据此勾选整项 TC-AUTH-034～038 或 TC-TEN-007。
+
 #### 请求级授权上下文验证
 
 **第 68 轮 · P1-11 · TC-AUTH-071 · 2027-01-02 本地验证**　基线提交 `72548c2`，受检代码树 `3d67e8f8fc8a52c000bd4c7832f1e00a3dbf5641`。以下是服务与仓储证据，未注册业务路由，不能计作 GitHub CI 或接口验收。按 [DEC-038](adr/ADR-003-tenant-authorization-context.md#单请求授权依据) 执行。
 
 - **环境与命令**　Windows、PostgreSQL 16、模式 B。按 CONTRIBUTING §3 独立分配临时目录和缓存。设置 SECDATA_INTEGRATION=1，执行 `python -m pytest -q -x --tb=short -m integration backend/tests/integration --ignore=backend/tests/integration/test_dependencies.py --pg-bin=.venv/pg16-tc002/pgsql/bin`。每例 [mode_b_scope](../backend/tests/integration/test_pg_authorization.py) 仅从独立空库升级至 0007，逐连接核对身份和列权限。合成用户用服务签发的测试令牌，不模拟真实登录，不读密码。使用测试库刻意构造的缺权、额外错绑及未知内置角色，非生产数据。
-- **034～036、TC-TEN-001**　[同一枚 access](../backend/tests/integration/test_pg_authorization.py#L224)在甲可取管理员用户查询范围，在乙可读详情但不能查成员，丙越界。无成员身份拒绝租户访问。受限身份先于参数拒绝，嵌套归属声明被拒。甲降为查看者后不能改，移除后选甲得到 TENANT_SCOPE_DENIED，乙的成员编号不变。重新加入甲取得新 ID 和指定角色，无旧授权。
-- **037、TC-TEN-007、008 服务部分**　[平台标记和关系](../backend/tests/integration/test_pg_authorization.py#L304)不一致时不授平台权限。平台单独完备可选丙，甲的成员权限完整时优先使用成员身份。[两处各缺一项](../backend/tests/integration/test_pg_authorization.py#L328)不能拼出列表权限。错绑超出矩阵的写权限仍被拒。停用甲后按原授权能取得读取范围，修改拒绝，原本无权修改者仍先得到权限错误。[实际 SQL 故障](../backend/tests/integration/test_pg_authorization.py#L436)在仓储替换点执行除零，错误映射为依赖不可用，不沿用上次结果。未实际停库，未实现跨租户业务数据返回及成功和拒绝审计。
-- **038、TC-TEN-006 成员分支**　[单测](../backend/tests/unit/test_authorization.py)核对参数冲突、重复、缺失、原始 JSON 嵌套、错误脱敏、取消及生成 SQL。[直接查仓储](../backend/tests/integration/test_pg_authorization.py#L286)先在甲返回目标，再只改租户为乙，结果仅有本人在乙的有效成员行。甲的管理员选错租户的成员、缺失或已移除 ID 均得到 RESOURCE_NOT_FOUND。其他租户行仍有效。未运行 P2～P6 的其他资源分支。
-- **评审复验**　`r68-8a92983af9` 首批 `2 failed, 6 passed in 22.37s`。未知内置角色错误计入有效关系，另有缺少成员修改授权的部分平台角色对有效与缺失 ID 返回不同拒绝码。统一角色上限，先核对操作权限再查子目标。[未知角色](../backend/tests/integration/test_pg_authorization.py#L338)与[成员可见性](../backend/tests/integration/test_pg_authorization.py#L351)复验 `r68-7d77dc3a21` 得到 `2 passed, 6 deselected in 5.28s`，补测乙的查看者也无法通过拒绝码分辨成员是否存在。
-- **058、写事务**　[两种锁序](../backend/tests/integration/test_pg_authorization.py#L374)由独立观察连接查询 pg_blocking_pids。移除只争用调用人的成员行，先提交时名称保持 alpha。修改先取锁时移除等待，名称为 changed，随后新请求修改被拒。两个分支均复查乙授权。[子目标锁等待](../backend/tests/integration/test_pg_authorization.py#L417)期间调整测试时钟，过期拒绝，新令牌通过。[业务异常](../backend/tests/integration/test_pg_authorization.py#L449)时另一连接看不到未提交名称，回滚后原值不变。标记写入只用于观察事务，不包含正式修改、并发加入或审计。
+- **034～036、TC-TEN-001**　[同一枚 access](../backend/tests/integration/test_pg_authorization.py#L239)在甲可取管理员用户查询范围，在乙可读详情但不能查成员，丙越界。无成员身份拒绝租户访问。受限身份先于参数拒绝，嵌套归属声明被拒。甲降为查看者后不能改，移除后选甲得到 TENANT_SCOPE_DENIED，乙的成员编号不变。重新加入甲取得新 ID 和指定角色，无旧授权。
+- **037、TC-TEN-007、008 服务部分**　[平台标记和关系](../backend/tests/integration/test_pg_authorization.py#L319)不一致时不授平台权限。平台单独完备可选丙，甲的成员权限完整时优先使用成员身份。[两处各缺一项](../backend/tests/integration/test_pg_authorization.py#L343)不能拼出列表权限。错绑超出矩阵的写权限仍被拒。停用甲后按原授权能取得读取范围，修改拒绝，原本无权修改者仍先得到权限错误。[实际 SQL 故障](../backend/tests/integration/test_pg_authorization.py#L451)在仓储替换点执行除零，错误映射为依赖不可用，不沿用上次结果。未实际停库，未实现跨租户业务数据返回及成功和拒绝审计。
+- **038、TC-TEN-006 成员分支**　[单测](../backend/tests/unit/test_authorization.py)核对参数冲突、重复、缺失、原始 JSON 嵌套、错误脱敏、取消及生成 SQL。[直接查仓储](../backend/tests/integration/test_pg_authorization.py#L301)先在甲返回目标，再只改租户为乙，结果仅有本人在乙的有效成员行。甲的管理员选错租户的成员、缺失或已移除 ID 均得到 RESOURCE_NOT_FOUND。其他租户行仍有效。未运行 P2～P6 的其他资源分支。
+- **评审复验**　`r68-8a92983af9` 首批 `2 failed, 6 passed in 22.37s`。未知内置角色错误计入有效关系，另有缺少成员修改授权的部分平台角色对有效与缺失 ID 返回不同拒绝码。统一角色上限，先核对操作权限再查子目标。[未知角色](../backend/tests/integration/test_pg_authorization.py#L353)与[成员可见性](../backend/tests/integration/test_pg_authorization.py#L366)复验 `r68-7d77dc3a21` 得到 `2 passed, 6 deselected in 5.28s`，补测乙的查看者也无法通过拒绝码分辨成员是否存在。
+- **058、写事务**　[两种锁序](../backend/tests/integration/test_pg_authorization.py#L389)由独立观察连接查询 pg_blocking_pids。移除只争用调用人的成员行，先提交时名称保持 alpha。修改先取锁时移除等待，名称为 changed，随后新请求修改被拒。两个分支均复查乙授权。[子目标锁等待](../backend/tests/integration/test_pg_authorization.py#L432)期间调整测试时钟，过期拒绝，新令牌通过。[业务异常](../backend/tests/integration/test_pg_authorization.py#L464)时另一连接看不到未提交名称，回滚后原值不变。标记写入只用于观察事务，不包含正式修改、并发加入或审计。
 - **回归结果**　专项单测 `20 passed in 0.10s`。`r68-60784c7d53` 的 `./scripts/check.sh --full` 通过，`596 passed, 161 deselected in 64.61s`，新增 20 项单测。Vite 提示分块超过 500 kB。独立 PostgreSQL 回归 `r68-e483b70acb` 得到 `158 passed in 387.40s`，新增 11 项，临时目录剩余 0 项。3 项 PostgreSQL 与 Redis 联合探活留至 P8。
 - **仍待验**　P1-12 权限依赖和跨租户审计、P1-09～13 实际业务与可见集合过滤、列表总数、HTTP 响应、浏览器切换均未联验。首批测试不能整项勾选 TC-AUTH-034～038、058 或 TC-TEN。其他阶段依 §3.2 分支恢复验证。
 
@@ -1699,6 +1711,7 @@ python -m pytest -p no:cacheprovider -q -x --tb=short -m integration backend/tes
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2027-01-02 | V1.71 | 登记权限依赖、操作审计、停服现场与回归证据。 |
 | 2027-01-02 | V1.70 | 登记请求级授权上下文、成员归属与撤权竞争的本地证据。 |
 | 2027-01-01 | V1.69 | 记录来源与双提交适配器、凭证拒绝、重放、审计及离线配置验证。 |
 | 2027-01-01 | V1.68 | 登记本人改密的输入、失效、竞争、审计和提交故障验证。 |

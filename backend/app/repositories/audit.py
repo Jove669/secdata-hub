@@ -128,3 +128,32 @@ async def insert_password_change(
         .returning(AuditLog.id)
     )
     rows.scalar_one()
+
+
+async def insert_operation(
+    session: AsyncSession,
+    *,
+    actor_id: UUID | None,
+    username: str | None,
+    tenant_id: UUID | None,
+    action: str,
+    resource_type: str,
+    resource_id: UUID | None,
+    result: str,
+    detail: dict[str, str],
+) -> None:
+    rows = await session.execute(
+        insert(AuditLog.__table__)
+        .values(
+            actor_id=actor_id,
+            actor_username=username,
+            tenant_id=tenant_id,
+            action=action,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            result=result,
+            detail=detail,
+        )
+        .returning(AuditLog.id)
+    )
+    rows.scalar_one()

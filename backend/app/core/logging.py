@@ -50,6 +50,7 @@ _OPERATIONS = {
         "login_unavailable",
         "logout_unavailable",
         "password_change_unavailable",
+        "permission_unavailable",
         "refresh_replay",
         "refresh_unavailable",
         "backend_stopped",

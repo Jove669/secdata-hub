@@ -1,8 +1,8 @@
 # P1 · 登录与刷新记录
 
-> 文档版本：V1.9
+> 文档版本：V1.10
 > 文档状态：部分实现
-> 最后更新：2027-01-01
+> 最后更新：2027-01-02
 > 上级索引：[学习地图](../README.md)
 
 ## 为什么电脑上的刷新记录不能接到手机上
@@ -157,7 +157,7 @@ async with session.begin():
 
 ## 密码正确为什么还不能查业务数据
 
-**P1-04 · 后端服务与 PostgreSQL · 签验与用途判断已实测，HTTP 待联调**　[登录签发](../../../backend/app/services/login.py#L117-L141) · [请求认证](../../../backend/app/services/access.py#L111-L142) · [真实库测试](../../../backend/tests/integration/test_pg_login.py#L424) · [实测记录](../../TEST_PLAN.md#访问令牌验证)
+**P1-04 · 后端服务与 PostgreSQL · 签验与用途判断已实测，HTTP 待联调**　[登录签发](../../../backend/app/services/login.py#L117-L141) · [请求认证](../../../backend/app/services/access.py#L119-L150) · [真实库测试](../../../backend/tests/integration/test_pg_login.py#L424) · [实测记录](../../TEST_PLAN.md#访问令牌验证)
 
 ### 从小林第一次登录说起
 
@@ -182,7 +182,7 @@ flowchart TD
 
 ### 重点观看两个判断的顺序
 
-下面摘自 [access.py 的 authenticate](../../../backend/app/services/access.py#L129-L142)。`identity` 是验签后得到的身份，`state` 是本次从用户表读到的当前状态。签名保护的是签发时的内容，无法替代对当前状态的查询。
+下面摘自 [access.py 的 authenticate](../../../backend/app/services/access.py#L137-L150)。`identity` 是验签后得到的身份，`state` 是本次从用户表读到的当前状态。签名保护的是签发时的内容，无法替代对当前状态的查询。
 
 ```python
     # 多行 if 的括号让条件可以换行。任意一项成立就进入拒绝分支。
@@ -203,10 +203,11 @@ flowchart TD
         # 对受限身份，只有集合内的三个动作能继续。
         identity.must_change_password and action not in _RESTRICTED
     ):
-        # 条件表达式类似 TS 的 condition ? a : b。受限用户查询业务时走第一项。
-        raise AccessError(
-            "PASSWORD_CHANGE_REQUIRED" if identity.must_change_password else "AUTHZ_FORBIDDEN"
-        )
+        # 受限用户的身份已经核实。专用异常仍返回原错误码，编号只交给拒绝审计。
+        if identity.must_change_password:
+            raise RestrictedAccess(identity.user_id)
+        # 无效动作不能被默认放行。
+        raise AccessError("AUTHZ_FORBIDDEN")
     # 返回身份给后续处理。这里没有授予任何租户角色。
     return identity
 ```
@@ -507,6 +508,8 @@ flowchart TD
 **参考答案**　不能。Origin 已存在，不能再用 Referer 覆盖它。只看没拿到令牌也不够，真正的重放同样拿不到新令牌。还要核对错误码是 CSRF_TOKEN_INVALID、B 没被撤销、重放审计没有增加。
 
 ## 变更记录
+
+- 2027-01-02 · V1.10 · 更新用途判断源码和受限身份审计说明。
 
 - 2027-01-01 · V1.9 · 用同一枚已轮转凭证解释来源、双提交与重放处置的顺序。
 

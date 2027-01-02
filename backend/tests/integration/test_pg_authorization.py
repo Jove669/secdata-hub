@@ -1,16 +1,23 @@
-"""P1-11：真实 PostgreSQL 复核请求范围和撤权锁序，不注册业务路由。"""
+"""P1-11、12：真实 PostgreSQL 复核请求范围和撤权锁序，仅使用测试路由。"""
 
 import asyncio
 import secrets
+from unittest.mock import AsyncMock
 from uuid import UUID
 
+import httpx
 import pytest
 import pytest_asyncio
+from fastapi import Depends, FastAPI
+from fastapi.responses import JSONResponse
 from pydantic import SecretBytes
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
+from app.api.v1.permissions import require_permission
+from app.repositories import audit
 from app.repositories import authorization as store
 from app.services.access import AccessError, Identity, issue_access
 from app.services.authorization import Operation, ScopeError, request_scope
@@ -93,9 +100,13 @@ async def _prepare(db, secret, variant):
             await conn.execute("""
                 INSERT INTO roles(code,name,scope,is_system)
                     VALUES ('drift','Unexpected','tenant',true);
-                GRANT SELECT(id,status,deleted_at,auth_version,must_change_password,
+                GRANT SELECT(id,username,status,deleted_at,auth_version,must_change_password,
                     is_platform_admin),
                     UPDATE(is_platform_admin,status,auth_version) ON users TO qa_app;
+                GRANT SELECT(id,action,actor_id,actor_username,tenant_id,resource_type,
+                    resource_id,result,detail),
+                    INSERT(action,actor_id,actor_username,tenant_id,resource_type,resource_id,
+                           result,detail) ON audit_logs TO qa_app;
                 GRANT SELECT(id,status,deleted_at,name), UPDATE(status,name) ON tenants TO qa_app;
                 GRANT SELECT(id,user_id,tenant_id,role_id,removed_at),
                     UPDATE(role_id,removed_at,removed_by),INSERT(id,user_id,tenant_id,role_id)
@@ -137,9 +148,13 @@ async def _verify(conn):
             SELECT EXISTS(SELECT FROM pg_catalog.pg_class WHERE relnamespace='public'::regnamespace
                 AND relkind='r' AND has_table_privilege(oid,'DELETE,TRUNCATE,TRIGGER'))
         """)
+    fields = "action actor_id actor_username tenant_id resource_type resource_id result detail"
     columns = {
         "SELECT": {
-            "users": "id status deleted_at auth_version must_change_password is_platform_admin",
+            "audit_logs": "id " + fields,
+            "users": (
+                "id username status deleted_at auth_version must_change_password is_platform_admin"
+            ),
             "tenants": "id status deleted_at name",
             "tenant_members": "id user_id tenant_id role_id removed_at",
             "user_roles": "user_id role_id",
@@ -153,7 +168,7 @@ async def _verify(conn):
             "tenant_members": "role_id removed_at removed_by",
             "user_roles": "role_id",
         },
-        "INSERT": {"tenant_members": "id user_id tenant_id role_id"},
+        "INSERT": {"audit_logs": fields, "tenant_members": "id user_id tenant_id role_id"},
     }
     expected = {
         (table, col, priv)
@@ -455,3 +470,365 @@ async def test_business_exception_rolls_back_in_same_session(factory):
             assert await _name(factory) == "alpha"
             raise RuntimeError("business_rejected")
     assert await _name(factory) == "alpha"
+
+
+# 只注册进程内测试入口。用合成写入和查询回执核对事务，不提供用户或成员管理接口。
+TENANTS = "/api/v1/tenants"
+USERS = "/api/v1/users"
+
+
+def _client(factory, handle):
+    app = FastAPI()
+
+    def register(method, path, op):
+        dependency = require_permission(op, factory=factory, secret=KEY, handle=handle)
+
+        @app.api_route(path, methods=[method])
+        async def deliver(result=Depends(dependency)):
+            return result
+
+    register("GET", USERS, Operation.USERS)
+    register("GET", TENANTS + "/{tenantId}", Operation.TENANT_READ)
+    register("PATCH", TENANTS + "/{tenantId}", Operation.TENANT_UPDATE)
+    register("PATCH", TENANTS + "/{tenantId}/members/{memberId}", Operation.MEMBER_UPDATE)
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+
+
+def _headers(uid=LIN):
+    return {"Authorization": "Bearer " + _token(uid).get_secret_value()}
+
+
+async def _logs(factory):
+    async with factory() as session:
+        rows = await session.execute(
+            text(
+                "SELECT actor_id,actor_username,tenant_id,action,resource_type,resource_id,result,"
+                "detail FROM audit_logs"
+            )
+        )
+        return rows.all()
+
+
+def _error(response, status, code):
+    assert response.status_code == status
+    assert response.json()["error"]["code"] == code
+    assert "private-marker" not in response.text
+
+
+async def _business(session, ctx, body):
+    if ctx.operation is Operation.TENANT_UPDATE:
+        await session.execute(
+            text("UPDATE tenants SET name='changed' WHERE id=:id"), {"id": ctx.tenant_id}
+        )
+    if ctx.operation is Operation.MEMBER_UPDATE:
+        await session.execute(
+            text(
+                "UPDATE tenant_members SET role_id=(SELECT id FROM roles WHERE code='mssp_admin') "
+                "WHERE tenant_id=:t AND id=:m AND removed_at IS NULL"
+            ),
+            {"t": ctx.tenant_id, "m": ctx.target_member_id},
+        )
+    return JSONResponse({"platform": ctx.via_platform})
+
+
+async def test_permission_platform_success(factory):
+    async with _client(factory, _business) as client:
+        headers = _headers(ADMIN)
+        assert (await client.get(f"{TENANTS}/{A}", headers=headers)).json() == {"platform": False}
+        assert await _logs(factory) == []
+        assert (await client.get(f"{TENANTS}/{C}", headers=headers)).json() == {"platform": True}
+        assert await _logs(factory) == [
+            (
+                ADMIN,
+                "admin",
+                C,
+                "tenant.read",
+                "tenant",
+                C,
+                "success",
+                {"scope": "platform", "reason": "COMPLETED"},
+            )
+        ]
+        assert (await client.get(USERS, headers=headers)).json() == {"platform": True}
+        logs = await _logs(factory)
+        assert len(logs) == 2
+        assert (
+            ADMIN,
+            "admin",
+            None,
+            "users.list",
+            "user",
+            None,
+            "success",
+            {"scope": "platform", "reason": "COMPLETED"},
+        ) in logs
+        response = await client.get(USERS, params={"tenantId": str(C)}, headers=headers)
+        assert response.json() == {"platform": True}
+        assert (
+            ADMIN,
+            "admin",
+            C,
+            "users.list",
+            "user",
+            None,
+            "success",
+            {"scope": "platform", "reason": "COMPLETED"},
+        ) in await _logs(factory)
+
+
+@pytest.mark.parametrize("scope_db", ["split"], indirect=True)
+async def test_permission_platform_denial(factory):
+    handle = AsyncMock()
+    async with _client(factory, handle) as client:
+        headers = _headers(ADMIN)
+        for child in (FOREIGN, UUID(int=99)):
+            response = await client.patch(f"{TENANTS}/{B}/members/{child}", headers=headers)
+            _error(response, 403, "AUTHZ_FORBIDDEN")
+        assert (
+            await _logs(factory)
+            == [
+                (
+                    ADMIN,
+                    "admin",
+                    B,
+                    "member.update",
+                    "member",
+                    None,
+                    "failure",
+                    {"scope": "tenant", "reason": "AUTHZ_FORBIDDEN"},
+                )
+            ]
+            * 2
+        )
+        _error(
+            await client.get(USERS, params={"tenantId": str(A)}, headers=headers),
+            403,
+            "AUTHZ_FORBIDDEN",
+        )
+        assert (
+            ADMIN,
+            "admin",
+            A,
+            "users.list",
+            "user",
+            None,
+            "failure",
+            {"scope": "tenant", "reason": "AUTHZ_FORBIDDEN"},
+        ) in await _logs(factory)
+    handle.assert_not_called()
+
+
+async def test_permission_role_change(factory):
+    path = f"{TENANTS}/{A}"
+    headers = _headers(OTHER)
+    async with _client(factory, _business) as client:
+        _error(await client.patch(path, headers=headers), 403, "AUTHZ_FORBIDDEN")
+        response = await client.patch(f"{path}/members/{CHILD}", headers=_headers())
+        assert response.status_code == 200
+        assert (
+            LIN,
+            "lin",
+            A,
+            "member.update",
+            "member",
+            CHILD,
+            "success",
+            {
+                "scope": "member",
+                "reason": "COMPLETED",
+                "from": "customer_viewer",
+                "to": "mssp_admin",
+            },
+        ) in await _logs(factory)
+        assert (await client.patch(path, headers=headers)).status_code == 200
+        async with factory.begin() as session:
+            await session.execute(
+                text(
+                    "UPDATE tenant_members SET role_id=(SELECT id FROM roles "
+                    "WHERE code='customer_viewer') WHERE id=:id"
+                ),
+                {"id": CHILD},
+            )
+        _error(await client.patch(path, headers=headers), 403, "AUTHZ_FORBIDDEN")
+        async with factory.begin() as session:
+            await session.execute(
+                text("UPDATE tenants SET status='disabled' WHERE id=:id"), {"id": A}
+            )
+        assert (await client.get(path, headers=_headers())).status_code == 200
+        _error(await client.patch(path, headers=_headers()), 400, "INVALID_STATE_TRANSITION")
+    logs = await _logs(factory)
+    assert len(logs) == 5
+    assert sum(row.actor_id == OTHER and row.result == "failure" for row in logs) == 2
+    assert (
+        LIN,
+        "lin",
+        A,
+        "tenant.update",
+        "tenant",
+        A,
+        "failure",
+        {"scope": "tenant", "reason": "INVALID_STATE_TRANSITION"},
+    ) in logs
+
+
+async def test_permission_invalid_targets(factory):
+    handle = AsyncMock()
+    path = f"{TENANTS}/{A}"
+    async with _client(factory, handle) as client:
+        _error(await client.patch(path, content=b"{"), 401, "AUTH_REQUIRED")
+        assert await _logs(factory) == [
+            (
+                None,
+                None,
+                None,
+                "tenant.update",
+                "tenant",
+                None,
+                "failure",
+                {"scope": "unverified", "reason": "AUTH_REQUIRED"},
+            )
+        ]
+        _error(
+            await client.get(path, headers=_headers(RESTRICTED)), 403, "PASSWORD_CHANGE_REQUIRED"
+        )
+        assert any(
+            row.actor_id == RESTRICTED and row.detail["reason"] == "PASSWORD_CHANGE_REQUIRED"
+            for row in await _logs(factory)
+        )
+        invalid = _headers(RESTRICTED)
+        async with factory.begin() as session:
+            await session.execute(
+                text("UPDATE users SET auth_version=2 WHERE id=:id"), {"id": RESTRICTED}
+            )
+        _error(await client.get(path, headers=invalid), 401, "AUTH_TOKEN_REVOKED")
+        assert any(
+            row.actor_id is None and row.detail["reason"] == "AUTH_TOKEN_REVOKED"
+            for row in await _logs(factory)
+        )
+        headers = _headers()
+        _error(
+            await client.get(f"{USERS}?tenantId={A}&tenantId={A}", headers=headers),
+            400,
+            "VALIDATION_ERROR",
+        )
+        _error(
+            await client.patch(
+                path, headers=headers, json={"x": [{"tenant_id": "private-marker"}]}
+            ),
+            400,
+            "VALIDATION_ERROR",
+        )
+        for child in (FOREIGN, UUID(int=99)):
+            _error(
+                await client.patch(f"{path}/members/{child}", headers=headers),
+                404,
+                "RESOURCE_NOT_FOUND",
+            )
+        _error(
+            await client.get(f"{TENANTS}/{UUID(int=99)}", headers=_headers(ADMIN)),
+            404,
+            "RESOURCE_NOT_FOUND",
+        )
+    logs = await _logs(factory)
+    assert len(logs) == 8 and "private-marker" not in str(logs)
+    assert [row for row in logs if row.action == "member.update"] == [
+        (
+            LIN,
+            "lin",
+            A,
+            "member.update",
+            "member",
+            None,
+            "failure",
+            {"scope": "tenant", "reason": "RESOURCE_NOT_FOUND"},
+        )
+    ] * 2
+    assert (
+        ADMIN,
+        "admin",
+        None,
+        "tenant.read",
+        "tenant",
+        None,
+        "failure",
+        {"scope": "unverified", "reason": "RESOURCE_NOT_FOUND"},
+    ) in logs
+    handle.assert_not_called()
+
+
+@pytest.mark.parametrize("stage", ["business", "response", "audit", "denial", "commit"])
+async def test_permission_failure(factory, monkeypatch, stage):
+    async def fault(session, *args, **kwargs):
+        await session.execute(text("SELECT 1/0"))
+
+    async def handle(session, ctx, body):
+        response = await _business(session, ctx, body)
+        if stage == "business":
+            await fault(session)
+        if stage == "response":
+            return JSONResponse({"error": "private-marker"}, status_code=400)
+        return response
+
+    def lost_ack(session):
+        raise RuntimeError("private-marker")
+
+    failure = AsyncMock(side_effect=fault)
+    if stage in ("audit", "denial"):
+        monkeypatch.setattr(audit, "insert_operation", failure)
+    if stage == "commit":
+        event.listen(Session, "after_commit", lost_ack)
+    try:
+        async with _client(factory, handle) as client:
+            response = await client.patch(
+                f"{TENANTS}/{A}", headers=_headers(OTHER if stage == "denial" else LIN)
+            )
+            _error(response, 503, "DEPENDENCY_UNAVAILABLE")
+    finally:
+        if stage == "commit":
+            event.remove(Session, "after_commit", lost_ack)
+    assert await _name(factory) == ("changed" if stage == "commit" else "alpha")
+    logs = await _logs(factory)
+    if stage in ("audit", "denial"):
+        failure.assert_awaited_once()
+        assert logs == []
+    else:
+        confirmed = stage == "commit"
+        assert logs == [
+            (
+                LIN,
+                "lin",
+                A,
+                "tenant.update",
+                "tenant",
+                A,
+                "success" if confirmed else "failure",
+                {
+                    "scope": "member",
+                    "reason": "COMPLETED" if confirmed else "DEPENDENCY_UNAVAILABLE",
+                },
+            )
+        ]
+
+
+async def test_permission_query_rollback(factory, monkeypatch):
+    async def fault(session, *args, **kwargs):
+        await session.execute(text("SELECT 1/0"))
+
+    handle = AsyncMock()
+    monkeypatch.setattr(store, "grants", fault)
+    async with _client(factory, handle) as client:
+        response = await client.patch(f"{TENANTS}/{A}", headers=_headers(ADMIN))
+        _error(response, 503, "DEPENDENCY_UNAVAILABLE")
+    handle.assert_not_called()
+    assert await _logs(factory) == [
+        (
+            ADMIN,
+            "admin",
+            None,
+            "tenant.update",
+            "tenant",
+            None,
+            "failure",
+            {"scope": "unverified", "reason": "DEPENDENCY_UNAVAILABLE"},
+        )
+    ]

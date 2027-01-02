@@ -1,8 +1,8 @@
 # P1 · 审计日志
 
-> 文档版本：V1.8
+> 文档版本：V1.9
 > 文档状态：部分实现
-> 最后更新：2027-01-01
+> 最后更新：2027-01-02
 > 上级索引：[学习地图](../README.md)
 
 ## 为什么同一批清理可以失败多次却只能成功一次
@@ -201,7 +201,11 @@ async def test_login_visibility(audit_engine, outcome, target, commit):
 
 **第 67 轮 · 请求校验**　[同一条旧刷新记录](../../../backend/tests/integration/test_pg_login.py#L1544)遇到错误来源时，刷新拒绝且不记重放。退出拒绝则多一条匿名 auth.logout 失败，原因只有 CSRF_TOKEN_INVALID。若写审计时[注入依赖异常](../../../backend/tests/integration/test_pg_login.py#L1629)，服务报告依赖故障，真实库里没有多出的撤销或审计。见[验证范围](../../TEST_PLAN.md#请求来源与双提交验证)。
 
+**第 69 轮 · 权限依赖**　[平台读取](../../../backend/tests/integration/test_pg_authorization.py#L534)核实操作者与单一租户，平台用户总表无单一目标。拒绝修改时不为补齐资源编号额外查询成员。[同样返回 503](../../../backend/tests/integration/test_pg_authorization.py#L760)，查库可能得到三种结果。业务 SQL 失败且确认回滚时只有独立失败记录。审计插入失败时修改也回滚，没有成功记录。数据库已提交但确认丢失时，修改和单条成功记录都在，不能补写失败。见[保存按钮的例子](002-roles-permissions.md#按钮还在为什么保存会被拒绝)。
+
 ## 变更记录
+
+- 2027-01-02 · V1.9 · 补充权限拒绝、业务回滚和提交未知的审计对照。
 
 - 2027-01-01 · V1.8 · 记录来源拒绝时刷新与退出的不同审计结果。
 
