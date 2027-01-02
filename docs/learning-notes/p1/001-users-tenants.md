@@ -1,9 +1,9 @@
 # P1 认证、租户与权限 / 用户与租户
 
-> 文档版本：V1.11
+> 文档版本：V1.12
 > 文档状态：部分实现
-> 最后更新：2027-01-01
-> 上级索引：[学习地图](../README.md)　｜　[开发计划 · P1-01、02](../../DEVELOPMENT_PLAN.md#p1-认证租户与权限)
+> 最后更新：2027-01-02
+> 上级索引：[学习地图](../README.md)　｜　[开发计划 · P1-01、02、09](../../DEVELOPMENT_PLAN.md#p1-认证租户与权限)
 
 假设小林可以切换到甲、乙两家公司。`users` 记录小林这个账号，`tenants` 记录两家公司。小林能进入哪家公司由 `tenant_members` 记录，实际访问还须后端判权。
 
@@ -306,7 +306,75 @@ async def bootstrap_admin(
 
 **可选练习**　只读[独立盐测试](../../../backend/tests/unit/test_bootstrap.py)，找出哪两条断言能同时证明“结果不同”和“原密码都能通过验证”。
 
+## 为什么用户列表的总数也要检查权限
+
+**P1-09 · 用户与租户 · FastAPI、SQLAlchemy 和 PostgreSQL · 已在进程内挂载路由并验证真实库，默认应用和页面待接入**　[请求入口](../../../backend/app/api/v1/users.py) · [服务](../../../backend/app/services/users.py) · [真实库测试](../../../backend/tests/integration/test_pg_authorization.py#L886) · [验证边界](../../TEST_PLAN.md#用户列表验证)
+
+### 页面只显示两个人，分页器却说有六个人
+
+小林是甲公司的管理员，查看用户列表时，Vue 表格需要两份信息。data 是当前页的行，page.total 是总共能看到多少人。假设每页显示两人，试着预测页数。
+
+[测试数据](../../../backend/tests/integration/test_pg_authorization.py)里有 6 个未软删除的账户，其中甲公司有 lin、other、admin。lin 和 other 同时属于乙。另有一条已软删除的用户记录仍关联甲，不能出现在任何一份名册。other 虽然被禁用，仍是甲的成员。能不能登录和是否还在名册里，是两个问题。
+
+下面是容易写错的 **JS 教学示例**。all 代表平台的 6 人，假设已按编号排好序。
+
+```js
+const visible = all.filter(user => user.inCompanyA)
+const data = visible.slice(0, 2)
+const total = all.length
+```
+
+第一页确实只显示 lin、other，但分页器显示 6 人、3 页。小林由此知道平台还有 3 个甲以外的账户。仅凭这个数字无法确定它们都属于乙。即使把 total 改为 data.length，得到的 2 也只是本页人数，第二页的 admin 就被漏掉了。应当取 visible.length。这个类比只解释顺序，真实系统不能把其他公司的数据发到浏览器再过滤。
+
+### 后端怎样让两个数字来自同一批人
+
+[路由](../../../backend/app/api/v1/users.py)固定使用 Operation.USERS。权限依赖核实小林在甲同时有 user:read 和 member:read。[仓储的 tenant_users](../../../backend/app/repositories/users.py#L12)用 EXISTS 检查此人是否仍有甲的有效成员关系，再排除软删除账户。传给 _page 的 visible 是这条查询的描述，此时尚未把所有用户加载到 Python。
+
+下面是 [repositories/users.py 的 _page](../../../backend/app/repositories/users.py#L38-L52) 中的实际语句，保留原缩进并加上教学注释。先用第 1 页走一遍，size 为 2，offset 为 0。
+
+```python
+    # cte 给这次查询中的可见范围取名，后面两处都引用它，不会创建永久表。
+    scoped = visible.cte("visible_users")
+    # 对三名可见用户做 COUNT(*)。label 命名结果列，subquery 让它能被外层查询引用。
+    totals = select(func.count().label("total")).select_from(scoped).subquery()
+    # 从同一个范围取一页。括号让调用可以分行书写。
+    page = (
+        select(scoped)
+        # .c 访问列。用户编号唯一，避免同名的人在排序时互换位置。
+        .order_by(scoped.c.id)
+        # 第 1 页跳过 0 行。bindparam 绑定参数，BigInteger 可容纳大页码产生的偏移。
+        .offset(bindparam("row_offset", offset, type_=BigInteger))
+        # 最多取两行，再把这一页作为子查询。
+        .limit(size)
+        .subquery()
+    )
+    # 左侧的总数只有一行。ON true 让它配上每个用户，右侧空时仍保留总数。
+    statement = (
+        select(totals.c.total, page).select_from(totals.outerjoin(page, true())).order_by(page.c.id)
+    )
+    # 到这里才真正执行一条 SQL，等待数据库结果。all 只取这条语句返回的行。
+    rows = (await session.execute(statement)).all()
+    # 取第一行的总数。列表推导式跳过空页占位行，避免返回一个编号为空的假用户。
+    return rows[0].total, [row for row in rows if row.id is not None]
+```
+
+为什么把两部分放进一条 SQL？如果先数出 3 人，另一位管理员随后移除了 admin，再单独查第 2 页，就可能得到总数 3、第二页却空的结果。单条查询让这次计数和本页基于同一份数据库快照。精确统计仍有成本，而且翻到下一页是新请求，成员关系可能已经变化。
+
+| 只改变 page | 跳过几行 | 返回的用户名 | total | totalPages |
+|---|---:|---|---:|---:|
+| 1 | 0 | lin、other | 3 | 2 |
+| 2 | 2 | admin | 3 | 2 |
+| 3 | 4 | 空数组 | 3 | 2 |
+
+[分页测试](../../../backend/tests/integration/test_pg_authorization.py#L886)逐页核对了上表。第 3 页在数据库里还有一行 total=3、用户编号为空的结果。最后一行 Python 代码把它转成总数 3 和空数组。作为对照，[平台管理员查询没有成员的丙](../../../backend/tests/integration/test_pg_authorization.py#L918)，数据同样为空，但 total 和 totalPages 都为 0。
+
+**思考题**　只把 other 从甲移除，保留他在乙的身份。小林再次请求甲的第 2 页，每页 2 人。data、total 和 totalPages 分别是什么？重新加入甲后呢？
+
+**参考答案**　移除后甲只剩 lin、admin。第 2 页为空，total 为 2，totalPages 为 1。重加后第 2 页恢复 admin，总数 3、共 2 页。旧成员关系仍有 removed_at，新关系才有效。[移除与重加测试](../../../backend/tests/integration/test_pg_authorization.py#L952)直接核对了两家公司的名册和甲的总数。这里的第 2 页结果由实测成员和排序规则推导。
+
 ## 变更记录
+
+- 2027-01-02 · V1.12 · 用甲公司名册、空页和重加讲解同范围计数。
 
 - 2027-01-01 · V1.11 · 更新首建代码定位，区分共享密码规则和入口校验。
 

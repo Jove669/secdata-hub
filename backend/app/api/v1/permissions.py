@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import SecretBytes, SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.api.errors import _error_response, _record_failure
+from app.api.errors import _error_response, _internal_error, _record_failure
 from app.services.authorization import Operation, RequestScope, ScopeError, permission_scope
 
 _ROUTES = {
@@ -100,6 +100,8 @@ def require_permission(
             return response
         except ScopeError as exc:
             code = str(exc)
+        if code == "INTERNAL_ERROR":
+            return await _internal_error()
         if code in _ERRORS:
             status, message = _ERRORS[code]
             return _error_response(status, code, message)

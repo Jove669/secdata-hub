@@ -7,6 +7,7 @@ from enum import Enum
 from uuid import UUID
 
 from pydantic import SecretBytes, SecretStr
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.repositories import audit
@@ -35,6 +36,12 @@ class ScopeError(Exception):
 
 
 @dataclass(frozen=True)
+class UserPage:
+    number: int
+    size: int
+
+
+@dataclass(frozen=True)
 class RequestScope:
     actor_id: UUID
     operation: Operation
@@ -44,6 +51,7 @@ class RequestScope:
     role: str
     required: frozenset[str]
     via_platform: bool
+    page: UserPage | None = None
 
 
 @dataclass
@@ -128,6 +136,8 @@ async def _resolve(
     token: SecretStr,
     secret: SecretBytes,
     evidence: _Evidence | None = None,
+    *,
+    page: UserPage | None,
 ) -> RequestScope:
     writing = operation in (Operation.TENANT_UPDATE, Operation.MEMBER_UPDATE)
     user_id = identity.user_id
@@ -200,6 +210,7 @@ async def _resolve(
         role,
         frozenset(required),
         via_platform,
+        page,
     )
 
 
@@ -217,12 +228,13 @@ async def request_scope(
     """调用方按路由固定操作，传原始路径、查询项及解析后的 JSON，业务与必需审计用同一会话。"""
     identity = await authenticate(factory, token, secret, Action.BUSINESS)
     tenant_id, member_id = _target(operation, path, query, body)
+    page = _pagination(operation, query)
     # 身份核验的连接已释放。业务成功与否交给外层事务，不能在 yield 前释放授权锁。
     entered = False
     try:
         async with factory() as session, session.begin():
             context = await _resolve(
-                session, identity, operation, tenant_id, member_id, token, secret
+                session, identity, operation, tenant_id, member_id, token, secret, page=page
             )
             entered = True
             yield session, context
@@ -299,6 +311,7 @@ async def permission_scope(
             # 认证优先，等待请求体时不占数据库连接。
             body = await read_body()
             tenant, member = _target(operation, path, query, body)
+            page = _pagination(operation, query)
         except (ScopeError, AccessError) as exc:
             denial = str(exc)
             if isinstance(exc, RestrictedAccess):
@@ -309,7 +322,15 @@ async def permission_scope(
             if denial is None:
                 try:
                     ctx = await _resolve(
-                        session, identity, operation, tenant, member, token, secret, evidence
+                        session,
+                        identity,
+                        operation,
+                        tenant,
+                        member,
+                        token,
+                        secret,
+                        evidence,
+                        page=page,
                     )
                 except (ScopeError, AccessError) as exc:
                     denial = str(exc)
@@ -336,18 +357,7 @@ async def permission_scope(
                     # 只有此处明确回滚完成才能另记失败。不能把提交异常当作未生效。
                     await session.rollback()
                     rolled_back = True
-                    denial = (
-                        str(exc)
-                        if isinstance(exc, ScopeError)
-                        and str(exc)
-                        in {
-                            "VALIDATION_ERROR",
-                            "RESOURCE_NOT_FOUND",
-                            "INVALID_STATE_TRANSITION",
-                            "AUTHZ_FORBIDDEN",
-                        }
-                        else "DEPENDENCY_UNAVAILABLE"
-                    )
+                    denial = _business_failure(exc)
                 else:
                     if ctx.via_platform or operation in (
                         Operation.TENANT_UPDATE,
@@ -362,3 +372,42 @@ async def permission_scope(
         denial = "DEPENDENCY_UNAVAILABLE"
     if denial is not None:
         raise ScopeError(denial)
+
+
+def _pagination(operation: Operation, query: Sequence[tuple[str, str]]) -> UserPage | None:
+    if operation is not Operation.USERS:
+        return None
+    # 保留重复项，先限制位数再转换，不能把越界值截成恰好合法的页长。
+    values = {}
+    for name, raw in query:
+        if name == "tenantId":
+            continue
+        if (
+            name in values
+            or not isinstance(raw, str)
+            or not 1 <= len(raw) <= 10
+            or not raw.isascii()
+            or not raw.isdecimal()
+            or raw.startswith("0")
+        ):
+            raise ScopeError("VALIDATION_ERROR")
+        value = int(raw)
+        if value > (100 if name == "pageSize" else 2_147_483_647):
+            raise ScopeError("VALIDATION_ERROR")
+        values[name] = value
+    return UserPage(values.get("page", 1), values.get("pageSize", 20))
+
+
+def _business_failure(exc: Exception) -> str:
+    # 仅在业务回调已回滚后分类，禁止把原异常内容写入审计或发给客户端。
+    if isinstance(exc, ScopeError) and str(exc) in {
+        "VALIDATION_ERROR",
+        "RESOURCE_NOT_FOUND",
+        "INVALID_STATE_TRANSITION",
+        "AUTHZ_FORBIDDEN",
+        "DEPENDENCY_UNAVAILABLE",
+    }:
+        return str(exc)
+    if isinstance(exc, (SQLAlchemyError, AuditWriteError, TimeoutError, ConnectionError)):
+        return "DEPENDENCY_UNAVAILABLE"
+    return "INTERNAL_ERROR"

@@ -1,6 +1,6 @@
 # backend —— 管理 API
 
-> 文档版本：V1.56
+> 文档版本：V1.57
 > 文档状态：部分实现
 > 最后更新：2027-01-02
 > 上级索引：[README](../README.md)　｜　设计：[ARCHITECTURE §3](../docs/ARCHITECTURE.md)　｜　接口：[API_SPEC](../docs/API_SPEC.md)　｜　表：[DATA_MODEL](../docs/DATA_MODEL.md)
@@ -19,11 +19,13 @@
 
 [0007](migrations/versions/0007_audit_logs.py) 完成 P1-01 九表。独立库已验证[审计外键、结果、成功批次与索引](../docs/TEST_PLAN.md#审计日志迁移验证)。降至 0006 会永久丢失审计及批次证据。审计表不会自动记录操作。P7 才提供查询。
 
-[P1-02 初始化](../scripts/README.md#预置权限初始化)通过[服务](app/services/role_seed.py)控制一次事务，[仓储](app/repositories/role_seed.py)只读写全局角色、权限与两者的映射。[真实库已核对](../docs/TEST_PLAN.md#预置权限验证)五角色的完整清单和冲突回滚。[首个管理员服务](app/services/bootstrap.py)在[独立库](../docs/TEST_PLAN.md#首个平台管理员验证)验证了空库首建、平台角色绑定、改密标记和审计。启动工具不提供恢复或改密。[首批请求范围](app/services/authorization.py#L207)已在[独立库](../docs/TEST_PLAN.md#请求级授权上下文验证)验证。
+[P1-02 初始化](../scripts/README.md#预置权限初始化)通过[服务](app/services/role_seed.py)控制一次事务，[仓储](app/repositories/role_seed.py)只读写全局角色、权限与两者的映射。[真实库已核对](../docs/TEST_PLAN.md#预置权限验证)五角色的完整清单和冲突回滚。[首个管理员服务](app/services/bootstrap.py)在[独立库](../docs/TEST_PLAN.md#首个平台管理员验证)验证了空库首建、平台角色绑定、改密标记和审计。启动工具不提供恢复或改密。[首批请求范围](app/services/authorization.py#L218)已在[独立库](../docs/TEST_PLAN.md#请求级授权上下文验证)验证。
 
 [权限依赖](app/api/v1/permissions.py)由服务器固定 Operation、会话工厂、签验密钥及异步业务函数 handle。只支持用户列表、租户详情及修改、成员修改四组方法和路径模板。端点只注入这一个 Depends 结果并原样返回，禁止额外参数校验、后置依赖或再次执行业务，以免提交后又因其他参数被拒。保留重复查询项，认证后解析原始 JSON，业务字段仍须在 handle 内校验。
 
-handle(session, context, body) 仅使用本次事务和已核实范围，不自行提交、回滚或返回流。完成业务后构造成功 JSONResponse，拒绝时抛约定的 ScopeError。平台读取和两种修改与成功审计一起提交，失败处理见 [DEC-039](../docs/adr/ADR-003-tenant-authorization-context.md#首批权限依赖与审计)。原 request_scope 只提供内部判权，不可单独充当路由依赖。[验证](../docs/TEST_PLAN.md#权限依赖与审计验证)限临时测试入口，正式列表、总数及写入接口未接。
+handle(session, context, body) 仅使用本次事务和已核实范围，不自行提交、回滚或返回流。完成业务后构造成功 JSONResponse，拒绝时抛约定的 ScopeError。平台读取和两种修改与成功审计一起提交，失败处理见 [DEC-039](../docs/adr/ADR-003-tenant-authorization-context.md#首批权限依赖与审计)。原 request_scope 只提供内部判权，不可单独充当路由依赖。[验证](../docs/TEST_PLAN.md#权限依赖与审计验证)限临时测试入口，其中使用的合成回执仅验证依赖。业务回调未知异常与响应校验失败按 API §1.2 返回 500，存储、审计和提交确认故障仍为 503。
+
+[用户列表路由](app/api/v1/users.py)由可信装配方直接在 create_app() 实例上调用 app.include_router(users_router(factory, secret))，已带完整路径 /api/v1/users。须使用应用的请求追踪上下文，不能再叠加 v1 前缀。默认应用尚未接入签验密钥和会话工厂，未对外启用。进程内[实测](../docs/TEST_PLAN.md#用户列表验证)使用真实列表和总数。[服务](app/services/users.py)优先使用本次已核实的目标，仅无目标且具备平台权限时查平台总表。[仓储](app/repositories/users.py)在同一条 SQL 内从可见用户集合分页并计数，响应按[白名单](app/schemas/users.py)构造。
 
 [P1-15 登录审计](app/services/audit.py) 接收调用方的活动事务、内部判定结果和已定位账号编号。成功按编号读取用户名，拒绝不填操作人，未定位账号时目标也留空。[数据访问层](app/repositories/audit.py) 只追加并返回编号。调用方须在成功或预期拒绝时提交，写入错误须停止操作并回滚。已用[真实 PostgreSQL](../docs/TEST_PLAN.md#登录审计写入验证)验证提交前后及回滚。HTTP 错误映射与其他业务动作仍待接入。
 
@@ -152,6 +154,8 @@ P8 开头按[分版本验证](../docs/TEST_PLAN.md#分版本验证)恢复本节�
 见 [DEVELOPMENT_PLAN](../docs/DEVELOPMENT_PLAN.md) 的 P0-02~P0-05、P1~P7。
 
 ## 变更记录
+
+- 2027-01-02 · V1.57 · 说明用户列表路由的装配、投影和分页。
 
 - 2027-01-02 · V1.56 · 记录首批权限依赖调用约束与事务责任。
 

@@ -1,4 +1,4 @@
-"""P1-11、12：真实 PostgreSQL 复核请求范围和撤权锁序，仅使用测试路由。"""
+"""P1-09、11、12：真实 PostgreSQL 复核请求范围和撤权锁序，只在进程内挂载路由。"""
 
 import asyncio
 import secrets
@@ -17,8 +17,11 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 from app.api.v1.permissions import require_permission
+from app.api.v1.users import users_router
+from app.main import create_app
 from app.repositories import audit
 from app.repositories import authorization as store
+from app.repositories import users as directory
 from app.services.access import AccessError, Identity, issue_access
 from app.services.authorization import Operation, ScopeError, request_scope
 from app.services.role_seed import expected_catalog
@@ -97,11 +100,27 @@ async def _prepare(db, secret, variant):
                     (PA, A, ADMIN, "mssp_admin"),
                 ],
             )
+            if variant == "directory":
+                # 仅读取者不获得邮件、密码、锁定计数或软删除写权限。
+                await conn.execute("""
+                    UPDATE users SET display_name='小林' WHERE username='lin';
+                    UPDATE users SET status='disabled' WHERE username='other';
+                    UPDATE users SET status='locked', failed_login_count=5,locked_at=now()
+                        WHERE username='empty';
+                    INSERT INTO users(username,password_hash,deleted_at)
+                        VALUES ('bravo-only','unusable',NULL),('deleted','unusable',now());
+                    INSERT INTO tenant_members(user_id,tenant_id,role_id)
+                        SELECT u.id,t.id,r.id FROM users u,tenants t,roles r
+                        WHERE r.code='customer_viewer' AND (
+                            (u.username='bravo-only' AND t.code='bravo')
+                            OR (u.username='deleted' AND t.code='alpha')
+                        );
+                """)
             await conn.execute("""
                 INSERT INTO roles(code,name,scope,is_system)
                     VALUES ('drift','Unexpected','tenant',true);
-                GRANT SELECT(id,username,status,deleted_at,auth_version,must_change_password,
-                    is_platform_admin),
+                GRANT SELECT(id,username,display_name,status,deleted_at,auth_version,
+                    must_change_password,is_platform_admin),
                     UPDATE(is_platform_admin,status,auth_version) ON users TO qa_app;
                 GRANT SELECT(id,action,actor_id,actor_username,tenant_id,resource_type,
                     resource_id,result,detail),
@@ -153,7 +172,8 @@ async def _verify(conn):
         "SELECT": {
             "audit_logs": "id " + fields,
             "users": (
-                "id username status deleted_at auth_version must_change_password is_platform_admin"
+                "id username display_name status deleted_at auth_version "
+                "must_change_password is_platform_admin"
             ),
             "tenants": "id status deleted_at name",
             "tenant_members": "id user_id tenant_id role_id removed_at",
@@ -832,3 +852,212 @@ async def test_permission_query_rollback(factory, monkeypatch):
             {"scope": "unverified", "reason": "DEPENDENCY_UNAVAILABLE"},
         )
     ]
+
+
+def _users_client(factory):
+    app = create_app()
+    app.include_router(users_router(factory, KEY))
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+
+
+def _page(response, names, *, total, number=1, size=20, platform=False):
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/json; charset=utf-8"
+    body = response.json()
+    assert set(body) == {"data", "page", "meta"}
+    assert body["page"] == {
+        "page": number,
+        "pageSize": size,
+        "total": total,
+        "totalPages": (total + size - 1) // size,
+    }
+    assert set(body["meta"]) == {"requestId", "traceId"}
+    assert body["meta"]["requestId"] == response.headers["x-request-id"]
+    assert UUID(body["meta"]["traceId"]).version == 4
+    assert [row["username"] for row in body["data"]] == names
+    keys = {"id", "username", "displayName"}
+    if platform:
+        keys.add("status")
+    assert all(set(row) == keys for row in body["data"])
+    return body
+
+
+@pytest.mark.parametrize("scope_db", ["directory"], indirect=True)
+async def test_users_pages(factory):
+    headers = {**_headers(), "X-Request-Id": "req-list-70"}
+    params = {"tenantId": str(A), "pageSize": 2}
+    async with _users_client(factory) as client:
+        first = _page(
+            await client.get(USERS, params=params, headers=headers),
+            ["lin", "other"],
+            total=3,
+            size=2,
+        )
+        assert first["data"] == [
+            {"id": str(LIN), "username": "lin", "displayName": "小林"},
+            {"id": str(OTHER), "username": "other", "displayName": None},
+        ]
+        assert first["meta"]["requestId"] == "req-list-70"
+        second = _page(
+            await client.get(USERS, params={**params, "page": 2}, headers=headers),
+            ["admin"],
+            total=3,
+            size=2,
+            number=2,
+        )
+        assert second["meta"]["traceId"] != first["meta"]["traceId"]
+        for page, size in ((3, 2), (2147483647, 100)):
+            response = await client.get(
+                USERS, params={**params, "page": page, "pageSize": size}, headers=headers
+            )
+            _page(response, [], total=3, size=size, number=page)
+    assert await _logs(factory) == []
+
+
+@pytest.mark.parametrize("scope_db", ["directory"], indirect=True)
+async def test_users_platform_and_tenant(factory):
+    headers = _headers(ADMIN)
+    async with _users_client(factory) as client:
+        response = await client.get(USERS, headers=headers)
+        body = response.json()
+        assert response.status_code == 200
+        expected = ["lin", "other", "admin", "empty", "restricted", "bravo-only"]
+        # 新建的乙公司用户使用随机 UUID，平台排序以实际 UUID 为准。
+        assert sorted(row["username"] for row in body["data"]) == sorted(expected)
+        assert [row["id"] for row in body["data"]] == sorted(row["id"] for row in body["data"])
+        _page(response, [row["username"] for row in body["data"]], total=6, platform=True)
+        statuses = {row["username"]: row["status"] for row in body["data"]}
+        assert statuses["other"] == "disabled" and statuses["empty"] == "locked"
+        _page(
+            await client.get(USERS, headers=headers, params={"tenantId": str(A)}),
+            ["lin", "other", "admin"],
+            total=3,
+        )
+        response = await client.get(USERS, headers=headers, params={"tenantId": str(B)})
+        names = [row["username"] for row in response.json()["data"]]
+        assert sorted(names) == ["bravo-only", "lin", "other"]
+        _page(response, names, total=3)
+        _page(await client.get(USERS, headers=headers, params={"tenantId": str(C)}), [], total=0)
+    logs = await _logs(factory)
+    assert len(logs) == 3 and {row.tenant_id for row in logs} == {None, B, C}
+    assert all(
+        row.actor_id == ADMIN
+        and row.action == "users.list"
+        and row.result == "success"
+        and row.detail == {"scope": "platform", "reason": "COMPLETED"}
+        for row in logs
+    )
+
+
+async def test_users_membership_changes(factory):
+    headers = _headers()
+    path = f"{USERS}?tenantId={A}"
+    async with _users_client(factory) as client:
+        _page(await client.get(path, headers=headers), ["lin", "other", "admin"], total=3)
+        async with factory.begin() as session:
+            await _remove(session, CHILD)
+        _page(await client.get(path, headers=headers), ["lin", "admin"], total=2)
+        _page(
+            await client.get(f"{USERS}?tenantId={B}", headers=_headers(ADMIN)),
+            ["lin", "other"],
+            total=2,
+        )
+        async with factory.begin() as session:
+            await session.execute(
+                text(
+                    "INSERT INTO tenant_members(id,user_id,tenant_id,role_id) "
+                    "SELECT :m,:u,:t,id FROM roles WHERE code='customer_viewer'"
+                ),
+                {"m": UUID(int=80), "u": OTHER, "t": A},
+            )
+        _page(await client.get(path, headers=headers), ["lin", "other", "admin"], total=3)
+        async with factory.begin() as session:
+            await _remove(session, MA)
+        response = await client.get(path, headers=headers)
+        _error(response, 403, "TENANT_SCOPE_DENIED")
+        assert "data" not in response.json() and "page" not in response.json()
+
+
+@pytest.mark.parametrize("scope_db", ["split"], indirect=True)
+async def test_users_denied_and_validation(factory):
+    headers = _headers(ADMIN)
+    async with _users_client(factory) as client:
+        _page(
+            await client.get(USERS, headers=headers),
+            ["lin", "other", "admin", "empty", "restricted"],
+            total=5,
+            platform=True,
+        )
+        for uid, query in ((ADMIN, f"tenantId={A}"), (LIN, ""), (LIN, f"tenantId={B}")):
+            response = await client.get(f"{USERS}?{query}", headers=_headers(uid))
+            _error(response, 403, "AUTHZ_FORBIDDEN")
+            assert set(response.json()) == {"error", "meta"}
+        for query in (
+            "page=0",
+            "pageSize=101",
+            "page=1&page=1",
+            "pageSize=2&pageSize=1",
+            "page=2147483648",
+            f"tenantId={A}&tenantId={A}",
+            "scope=all",
+        ):
+            response = await client.get(f"{USERS}?{query}", headers=_headers())
+            _error(response, 400, "VALIDATION_ERROR")
+            assert response.json()["meta"] == {"requestId": response.headers["x-request-id"]}
+        _error(await client.get(f"{USERS}?page=0"), 401, "AUTH_REQUIRED")
+    logs = await _logs(factory)
+    assert len(logs) == 12 and sum(row.result == "success" for row in logs) == 1
+    assert any(
+        row.actor_id == ADMIN
+        and row.tenant_id == A
+        and row.result == "failure"
+        and row.detail["reason"] == "AUTHZ_FORBIDDEN"
+        for row in logs
+    )
+
+
+@pytest.mark.parametrize("stage", ["sql", "audit", "model", "runtime", "model_audit"])
+async def test_users_failure(factory, monkeypatch, stage):
+    async def fault(session, *args, **kwargs):
+        await session.execute(text("SELECT 1/0"))
+
+    if stage == "sql":
+        monkeypatch.setattr(directory, "platform_users", fault)
+    if stage in {"audit", "model_audit"}:
+        monkeypatch.setattr(audit, "insert_operation", fault)
+    if stage in {"model", "model_audit"}:
+        # 让响应缺失必需字段，不得把原始错误或不完整的结果发出去。
+        monkeypatch.setattr(
+            directory,
+            "platform_users",
+            AsyncMock(return_value=(1, [{"username": "private-marker"}])),
+        )
+    if stage == "runtime":
+        monkeypatch.setattr(
+            directory, "platform_users", AsyncMock(side_effect=RuntimeError("private-marker"))
+        )
+
+    async with _users_client(factory) as client:
+        response = await client.get(USERS, headers=_headers(ADMIN))
+    if stage in {"model", "runtime"}:
+        _error(response, 500, "INTERNAL_ERROR")
+    else:
+        _error(response, 503, "DEPENDENCY_UNAVAILABLE")
+    assert set(response.json()) == {"error", "meta"}
+    assert response.json()["meta"] == {"requestId": response.headers["x-request-id"]}
+    logs = await _logs(factory)
+    if stage in {"audit", "model_audit"}:
+        assert logs == []
+    else:
+        assert logs == [
+            (
+                ADMIN,
+                "admin",
+                None,
+                "users.list",
+                "user",
+                None,
+                "failure",
+                {"scope": "platform", "reason": response.json()["error"]["code"]},
+            )
+        ]
